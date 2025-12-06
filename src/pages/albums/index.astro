@@ -1,0 +1,50 @@
+---
+import { getCollection } from 'astro:content';
+import Layout from '../../layouts/Layout.astro';
+import AlbumCard from '../../components/AlbumCard.astro';
+
+const albums = await getCollection('albums');
+
+// Sort albums by date, most recent first
+const sortedAlbums = albums.sort((a, b) => 
+  b.data.date.getTime() - a.data.date.getTime()
+);
+---
+
+<Layout title="Albums | Photo Portfolio" description="Browse photo albums" currentPath="/albums">
+  <main>
+    <header class="page-header">
+      <h1 class="page-header__title">Albums</h1>
+      <p class="page-header__description">
+        Browse through curated collections of photographs.
+      </p>
+    </header>
+
+    {sortedAlbums.length > 0 ? (
+      <div class="album-grid">
+        {sortedAlbums.map((album) => (
+          <AlbumCard
+            slug={album.id}
+            title={album.data.title}
+            description={album.data.description}
+            date={album.data.date}
+            cover={album.data.cover}
+          />
+        ))}
+      </div>
+    ) : (
+      <div class="empty-state">
+        <p>No albums yet. Add your first album to get started.</p>
+      </div>
+    )}
+  </main>
+</Layout>
+
+<style>
+  .empty-state {
+    text-align: center;
+    padding: var(--space-3xl) var(--space-lg);
+    color: var(--color-text-muted);
+  }
+</style>
+

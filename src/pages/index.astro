@@ -1,0 +1,100 @@
+---
+import { getCollection } from 'astro:content';
+import { getImage } from 'astro:assets';
+import Layout from '../layouts/Layout.astro';
+import { Gallery } from '../components/Gallery';
+import type { GalleryImage } from '../components/Gallery';
+
+// Get featured collection metadata
+const featuredCollection = await getCollection('featured');
+const featuredData = featuredCollection[0]?.data ?? { title: 'Photo Portfolio', subtitle: 'A collection of moments' };
+
+// Import all images from the featured images folder
+const allImages = import.meta.glob<{ default: ImageMetadata }>(
+  '/src/content/featured/images/*.{jpg,jpeg,png,webp,avif,gif}',
+  { eager: true }
+);
+
+// Generate optimized images with responsive sizes
+const galleryImages: GalleryImage[] = await Promise.all(
+  Object.entries(allImages).map(async ([path, module], index) => {
+    const image = module.default;
+    
+    // Generate full-size image for lightbox
+    const fullImage = await getImage({
+      src: image,
+      format: 'webp',
+      quality: 85,
+    });
+
+    // Generate thumbnail for gallery
+    const thumbImage = await getImage({
+      src: image,
+      width: 800,
+      format: 'webp',
+      quality: 80,
+    });
+
+    // Generate srcset for responsive loading
+    const widths = [320, 640, 800];
+    const srcSetImages = await Promise.all(
+      widths.map(async (width) => {
+        const img = await getImage({
+          src: image,
+          width,
+          format: 'webp',
+          quality: 80,
+        });
+        return `${img.src} ${width}w`;
+      })
+    );
+
+    // Extract filename for alt text
+    const filename = path.split('/').pop()?.replace(/\.[^/.]+$/, '') ?? `Image ${index + 1}`;
+
+    return {
+      src: fullImage.src,
+      thumbSrc: thumbImage.src,
+      alt: filename.replace(/[-_]/g, ' '),
+      width: thumbImage.attributes.width as number,
+      height: thumbImage.attributes.height as number,
+      srcSet: srcSetImages.join(', '),
+      sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
+    };
+  })
+);
+---
+
+<Layout title={featuredData.title} description={featuredData.subtitle} currentPath="/">
+  <main>
+    <header class="page-header">
+      <h1 class="page-header__title">{featuredData.title}</h1>
+      {featuredData.subtitle && (
+        <p class="page-header__description">{featuredData.subtitle}</p>
+      )}
+    </header>
+
+    {galleryImages.length > 0 ? (
+      <Gallery images={galleryImages} client:load />
+    ) : (
+      <div class="empty-state">
+        <p>Add photos to <code>src/content/featured/images/</code> to display them here.</p>
+      </div>
+    )}
+  </main>
+</Layout>
+
+<style>
+  .empty-state {
+    text-align: center;
+    padding: var(--space-3xl) var(--space-lg);
+    color: var(--color-text-muted);
+  }
+
+  .empty-state code {
+    background-color: var(--color-bg-elevated);
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+  }
+</style>

@@ -1,0 +1,38 @@
+---
+import { Image } from 'astro:assets';
+
+interface Props {
+  slug: string;
+  title: string;
+  description?: string;
+  date: Date;
+  cover: ImageMetadata;
+}
+
+const { slug, title, description, date, cover } = Astro.props;
+
+const formattedDate = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: 'long',
+}).format(date);
+---
+
+<a href={`/albums/${slug}`} class="album-card">
+  <Image
+    src={cover}
+    alt={`Cover image for ${title}`}
+    class="album-card__image"
+    widths={[320, 640, 800]}
+    sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+    loading="lazy"
+    decoding="async"
+  />
+  <div class="album-card__overlay">
+    <h2 class="album-card__title">{title}</h2>
+    <p class="album-card__meta">
+      {formattedDate}
+      {description && <span> · {description}</span>}
+    </p>
+  </div>
+</a>
+
