@@ -29,9 +29,12 @@ async function scanDirectory(dirPath: string): Promise<string[]> {
     
     if (entry.isDirectory()) {
       const subImages = await scanDirectory(fullPath);
+
       images.push(...subImages);
+
     } else if (entry.isFile()) {
       const ext = extname(entry.name).toLowerCase();
+		
       if (IMAGE_EXTENSIONS.includes(ext)) {
         images.push(fullPath);
       }

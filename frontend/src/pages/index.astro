@@ -1,13 +1,13 @@
 ---
-import { getCollection } from 'astro:content';
 import { getImage } from 'astro:assets';
-import Layout from '../layouts/Layout.astro';
-import { Gallery } from '../components/Gallery';
+import { getCollection } from 'astro:content';
 import type { GalleryImage } from '../components/Gallery';
+import { Gallery } from '../components/Gallery';
+import Layout from '../layouts/Layout.astro';
 
 // Get featured collection metadata
 const featuredCollection = await getCollection('featured');
-const featuredData = featuredCollection[0]?.data ?? { title: 'Photo Portfolio', subtitle: 'A collection of moments' };
+const featuredData = featuredCollection[0]?.data ?? { title: 'Photo Portfolio', subtitle: 'A little bit of this, a little bit of that.' };
 
 // Import all images from the featured images folder
 const allImages = import.meta.glob<{ default: ImageMetadata }>(

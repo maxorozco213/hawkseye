@@ -16,12 +16,13 @@ A minimal, responsive photo portfolio built with Astro and React.
 ### 1. Install Dependencies
 
 ```bash
+cd frontend
 npm install
 ```
 
 ### 2. Configure Image Directory
 
-Create a `.env` file in the project root:
+Create a `.env` file in `frontend/`:
 
 ```bash
 IMAGE_DIRECTORY=/path/to/your/images
@@ -75,7 +76,7 @@ npm run build
 
 The build process automatically runs the scan script before building.
 
-## Scripts
+## Scripts (run from `frontend/`)
 
 - `npm run dev` - Start development server
 - `npm run build` - Build for production (includes image scan)

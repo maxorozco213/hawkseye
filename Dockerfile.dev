@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+
+FROM node:20-alpine AS dev
+WORKDIR /app
+
+# Enable dev-friendly settings so HMR works over Docker
+ENV NODE_ENV=development \
+    CHOKIDAR_USEPOLLING=1 \
+    CHOKIDAR_INTERVAL=300 \
+    HOST=0.0.0.0 \
+    PORT=8080
+
+# Install dependencies first for better layer caching
+COPY frontend/package*.json ./
+RUN npm ci
+
+# Bring in the source
+COPY frontend/. .
+
+EXPOSE 8080
+
+# Run Astro dev with explicit host/port so the websocket is reachable
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "8080"]
