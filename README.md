@@ -1,43 +1,133 @@
-# Astro Starter Kit: Minimal
+# Photo Portfolio
 
-```sh
-npm create astro@latest -- --template minimal
+A minimal, responsive photo portfolio built with Astro and React.
+
+## Features
+
+- **Pinterest-style masonry gallery** with responsive columns
+- **Lightbox viewer** with keyboard navigation and touch gestures
+- **External image directory** - images stored outside the repository
+- **Automatic album scanning** from external directory
+- **Dark minimal aesthetic**
+- **Fully responsive** - mobile, tablet, and desktop
+
+## Setup
+
+### 1. Install Dependencies
+
+```bash
+npm install
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+### 2. Configure Image Directory
 
-## 🚀 Project Structure
+Create a `.env` file in the project root:
 
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
+```bash
+IMAGE_DIRECTORY=/path/to/your/images
 ```
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+**Directory Structure:**
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
+Your external image directory should be organized like this:
 
-Any static assets, like images, can be placed in the `public/` directory.
+```
+/path/to/your/images/
+├── featured/          # Images for the home page
+│   ├── image1.jpg
+│   ├── image2.jpg
+│   └── ...
+├── album-name-1/     # Album folders
+│   ├── photo1.jpg
+│   ├── photo2.jpg
+│   └── ...
+└── album-name-2/
+    ├── photo1.jpg
+    └── ...
+```
 
-## 🧞 Commands
+### 3. Scan Images
 
-All commands are run from the root of the project, from a terminal:
+Scan your external image directory to generate albums:
 
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
+```bash
+npm run scan
+```
 
-## 👀 Want to learn more?
+This will:
+- Create album metadata files in `src/content/albums/`
+- Create symlinks to your external images
+- Preserve existing album metadata (title, description, date, etc.)
 
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+### 4. Development
+
+```bash
+npm run dev
+```
+
+The site will be available at `http://localhost:3000`
+
+### 5. Build
+
+```bash
+npm run build
+```
+
+The build process automatically runs the scan script before building.
+
+## Scripts
+
+- `npm run dev` - Start development server
+- `npm run build` - Build for production (includes image scan)
+- `npm run preview` - Preview production build
+- `npm run scan` - Scan external image directory
+- `npm run scan:watch` - Watch mode for scanning (useful during development)
+
+### Environment Variables
+
+- `IMAGE_DIRECTORY` - Path to external image directory (required for scanning)
+- `SKIP_SCAN` - Set to `true` to skip image scanning (useful in CI/CD)
+
+## How It Works
+
+1. **External Images**: Images are stored in a directory outside the repository (configured via `IMAGE_DIRECTORY` env var)
+2. **Symlinks**: The scan script creates symlinks from `src/content/albums/[name]/images/` to your external images
+3. **Metadata**: Album metadata is stored in `src/content/albums/[name]/index.md`
+4. **No Git Commits**: Since images are symlinked, you don't need to commit them to git
+
+## Customizing Albums
+
+After running the scan, you can edit the album metadata files in `src/content/albums/[name]/index.md`:
+
+```markdown
+---
+title: "My Album Title"
+description: "Album description"
+date: 2024-12-01
+cover: ./images/cover.jpg
+featured: false
+---
+
+Optional markdown content about the album.
+```
+
+The scan script will preserve your customizations when you run it again.
+
+## Adding New Images
+
+1. Add images to your external directory (either in album folders or `featured/`)
+2. Run `npm run scan` to update the portfolio
+3. The changes will be reflected immediately
+
+**Note:** The scan script will:
+- Create new albums for new folders
+- Update existing albums with new images
+- Remove symlinks for deleted images
+- Preserve your custom album metadata (title, description, etc.)
+
+## Tech Stack
+
+- **Astro** - Static site generator
+- **React** - UI components (Gallery, Lightbox)
+- **TypeScript** - Type safety
+- **CSS** - Custom responsive styles with CSS variables

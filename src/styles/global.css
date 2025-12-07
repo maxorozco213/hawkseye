@@ -191,6 +191,12 @@ h1, h2, h3, h4, h5, h6 {
   letter-spacing: -0.02em;
 }
 
+/* Fancy cursive for headers */
+h1, h2, h3 {
+  font-family: 'Great Vibes', cursive;
+  font-weight: 400;
+}
+
 h1 {
   font-size: var(--font-size-3xl);
 }
@@ -276,24 +282,8 @@ p {
   column-gap: var(--gallery-gap);
   width: 100%;
   display: block;
-}
-
-@media (min-width: 768px) {
-  .gallery {
-    padding: var(--space-lg) var(--space-xl);
-  }
-}
-
-@media (min-width: 1024px) {
-  .gallery {
-    padding: var(--space-xl) var(--space-2xl);
-  }
-}
-
-@media (min-width: 1400px) {
-  .gallery {
-    padding: var(--space-xl) var(--space-3xl);
-  }
+  margin: 0;
+  padding: 0;
 }
 
 .gallery-item {
