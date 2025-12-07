@@ -9,7 +9,7 @@ const { currentPath = '/' } = Astro.props;
 <header class="site-header">
   <div class="site-header__inner">
     <a href="/" class="site-header__logo">
-      Portfolio
+      Maximilian H. Orozco
     </a>
     
     <nav class="site-header__nav" aria-label="Main navigation">
@@ -24,12 +24,6 @@ const { currentPath = '/' } = Astro.props;
         class:list={["site-header__link", { "is-active": currentPath.startsWith("/albums") }]}
       >
         Albums
-      </a>
-      <a 
-        href="/about" 
-        class:list={["site-header__link", { "is-active": currentPath === "/about" }]}
-      >
-        About
       </a>
     </nav>
   </div>
