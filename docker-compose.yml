@@ -8,18 +8,7 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - ../source:/app/content/imgs:ro
     environment:
       - NODE_ENV=development
-
-      # - BACKEND_HOST=backend
-      # - BACKEND_PORT=4000
-    # Uncomment when backend is added
-    # depends_on:
-    #   - backend
-
-  # backend:
-  #   image: your-backend-image
-  #   expose:
-  #     - "4000"
-  #   environment:
-  #     - NODE_ENV=production
+      - IMAGE_DIRECTORY=/app/content/imgs

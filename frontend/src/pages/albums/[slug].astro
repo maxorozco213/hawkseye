@@ -35,48 +35,55 @@ const albumImages = Object.entries(allImages)
   .map(([_, module]) => module.default);
 
 // Generate optimized images with responsive sizes
-const galleryImages: GalleryImage[] = await Promise.all(
-  albumImages.map(async (image, index) => {
-    // Generate full-size image for lightbox
-    const fullImage = await getImage({
-      src: image,
-      format: 'webp',
-      quality: 85,
-    });
-
-    // Generate thumbnail for gallery
-    const thumbImage = await getImage({
-      src: image,
-      width: 800,
-      format: 'webp',
-      quality: 80,
-    });
-
-    // Generate srcset for responsive loading
-    const widths = [320, 640, 800];
-    const srcSetImages = await Promise.all(
-      widths.map(async (width) => {
-        const img = await getImage({
+const galleryImages: GalleryImage[] = (
+  await Promise.all(
+    albumImages.map(async (image, index) => {
+      try {
+        // Generate full-size image for lightbox
+        const fullImage = await getImage({
           src: image,
-          width,
+          format: 'webp',
+          quality: 85,
+        });
+
+        // Generate thumbnail for gallery
+        const thumbImage = await getImage({
+          src: image,
+          width: 800,
           format: 'webp',
           quality: 80,
         });
-        return `${img.src} ${width}w`;
-      })
-    );
 
-    return {
-      src: fullImage.src,
-      thumbSrc: thumbImage.src,
-      alt: `${album.data.title} - Image ${index + 1}`,
-      width: thumbImage.attributes.width as number,
-      height: thumbImage.attributes.height as number,
-      srcSet: srcSetImages.join(', '),
-      sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
-    };
-  })
-);
+        // Generate srcset for responsive loading
+        const widths = [320, 640, 800];
+        const srcSetImages = await Promise.all(
+          widths.map(async (width) => {
+            const img = await getImage({
+              src: image,
+              width,
+              format: 'webp',
+              quality: 80,
+            });
+            return `${img.src} ${width}w`;
+          })
+        );
+
+        return {
+          src: fullImage.src,
+          thumbSrc: thumbImage.src,
+          alt: `${album.data.title} - Image ${index + 1}`,
+          width: thumbImage.attributes.width as number,
+          height: thumbImage.attributes.height as number,
+          srcSet: srcSetImages.join(', '),
+          sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
+        };
+      } catch (error) {
+        console.warn(`Skipping image for album "${album.id}" (index ${index + 1}):`, error);
+        return null;
+      }
+    })
+  )
+).filter(Boolean) as GalleryImage[];
 
 const formattedDate = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',

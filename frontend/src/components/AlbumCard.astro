@@ -1,12 +1,15 @@
 ---
-import { Image } from 'astro:assets';
+import { getImage } from 'astro:assets';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 interface Props {
   slug: string;
   title: string;
   description?: string;
   date: Date;
-  cover: ImageMetadata;
+  cover: string;
 }
 
 const { slug, title, description, date, cover } = Astro.props;
@@ -15,18 +18,46 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   month: 'long',
 }).format(date);
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+let coverImage: Awaited<ReturnType<typeof getImage>> | null = null;
+
+if (cover) {
+  const coverPath = resolve(__dirname, `../content/albums/${slug}`, cover);
+
+  if (existsSync(coverPath)) {
+    try {
+      coverImage = await getImage({
+        src: coverPath,
+        widths: [320, 640, 800],
+        format: 'webp',
+        quality: 80,
+      });
+    } catch (error) {
+      console.warn(`Album "${title}": could not process cover ${coverPath}`, error);
+    }
+  } else {
+    console.warn(`Album "${title}": cover not found at ${coverPath}`);
+  }
+}
 ---
 
 <a href={`/albums/${slug}`} class="album-card">
-  <Image
-    src={cover}
-    alt={`Cover image for ${title}`}
-    class="album-card__image"
-    widths={[320, 640, 800]}
-    sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
-    loading="lazy"
-    decoding="async"
-  />
+  {coverImage ? (
+    <img
+      src={coverImage.src}
+      alt={`Cover image for ${title}`}
+      class="album-card__image"
+      width={coverImage.attributes.width as number}
+      height={coverImage.attributes.height as number}
+      loading="lazy"
+      decoding="async"
+    />
+  ) : (
+    <div class="album-card__image album-card__image--placeholder" aria-label={`Cover image for ${title} is missing`} />
+  )}
   <div class="album-card__overlay">
     <h2 class="album-card__title">{title}</h2>
     <p class="album-card__meta">
@@ -35,4 +66,10 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
     </p>
   </div>
 </a>
+
+<style>
+  .album-card__image--placeholder {
+    background: linear-gradient(135deg, #1f2937, #111827);
+  }
+</style>
 
