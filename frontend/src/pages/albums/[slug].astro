@@ -4,6 +4,7 @@ import type { CollectionEntry } from 'astro:content';
 import { getCollection, render } from 'astro:content';
 import type { GalleryImage } from '../../components/Gallery';
 import { Gallery } from '../../components/Gallery';
+import ArrowLeftIcon from '../../components/icons/ArrowLeft.astro';
 import Layout from '../../layouts/Layout.astro';
 
 interface Props {
@@ -87,9 +88,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 <Layout title={`${album.data.title} | Photo Portfolio`} description={album.data.description} currentPath={`/albums/${album.id}`}>
   <main>
     <a href="/" class="back-link">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="15 18 9 12 15 6" />
-      </svg>
+      <ArrowLeftIcon />
       Back to albums
     </a>
 
