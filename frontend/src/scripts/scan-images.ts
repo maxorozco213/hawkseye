@@ -213,8 +213,9 @@ async function main() {
   const projectRoot = join(__dirname, '../..');
   config({ path: join(projectRoot, '.env') });
   
-  const imageDir = process.env.IMAGE_DIRECTORY;
-  
+//   const imageDir = process.env.IMAGE_DIRECTORY;
+  const imageDir = "../source";
+
   if (!imageDir || imageDir.trim() === '') {
     // If not set, check if we're in a CI/build environment
     const isCI = process.env.CI === 'true';

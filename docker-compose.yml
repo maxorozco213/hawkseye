@@ -8,7 +8,5 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
-      - ../source:/app/content/imgs:ro
     environment:
       - NODE_ENV=development
-      - IMAGE_DIRECTORY=/app/content/imgs
