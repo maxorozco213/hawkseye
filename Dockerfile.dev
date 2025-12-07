@@ -5,7 +5,6 @@ WORKDIR /app
 
 # Enable dev-friendly settings so HMR works over Docker
 ENV NODE_ENV=development \
-    SKIP_SCAN=true \
     CHOKIDAR_USEPOLLING=1 \
     CHOKIDAR_INTERVAL=300 \
     HOST=0.0.0.0 \

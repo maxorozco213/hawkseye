@@ -3,9 +3,6 @@
 FROM node:18-alpine AS build
 WORKDIR /app
 
-# Skip image scan during container builds unless overridden
-ENV SKIP_SCAN=true
-
 # Install dependencies
 COPY frontend/package*.json ./
 RUN npm ci
@@ -13,6 +10,7 @@ RUN npm ci
 # Copy source and build
 COPY frontend/. .
 RUN npm run build
+RUN npm run scan:watch
 
 # Serve with Nginx
 FROM nginx:1.27-alpine AS runner
