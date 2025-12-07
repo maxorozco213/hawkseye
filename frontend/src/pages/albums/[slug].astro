@@ -1,13 +1,18 @@
 ---
-import { getCollection, render } from 'astro:content';
 import { getImage } from 'astro:assets';
-import Layout from '../../layouts/Layout.astro';
-import { Gallery } from '../../components/Gallery';
+import type { CollectionEntry } from 'astro:content';
+import { getCollection, render } from 'astro:content';
 import type { GalleryImage } from '../../components/Gallery';
+import { Gallery } from '../../components/Gallery';
+import Layout from '../../layouts/Layout.astro';
+
+interface Props {
+  album: CollectionEntry<'albums'>;
+}
 
 export async function getStaticPaths() {
   const albums = await getCollection('albums');
-  return albums.map((album) => ({
+  return albums.map((album: CollectionEntry<'albums'>) => ({
     params: { slug: album.id },
     props: { album },
   }));

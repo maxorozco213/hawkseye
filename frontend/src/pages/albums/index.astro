@@ -1,12 +1,13 @@
 ---
+import type { CollectionEntry } from 'astro:content';
 import { getCollection } from 'astro:content';
-import Layout from '../../layouts/Layout.astro';
 import AlbumCard from '../../components/AlbumCard.astro';
+import Layout from '../../layouts/Layout.astro';
 
 const albums = await getCollection('albums');
 
 // Sort albums by date, most recent first
-const sortedAlbums = albums.sort((a, b) => 
+const sortedAlbums = albums.sort((a: CollectionEntry<'albums'>, b: CollectionEntry<'albums'>) => 
   b.data.date.getTime() - a.data.date.getTime()
 );
 ---
@@ -22,7 +23,7 @@ const sortedAlbums = albums.sort((a, b) =>
 
     {sortedAlbums.length > 0 ? (
       <div class="album-grid">
-        {sortedAlbums.map((album) => (
+        {sortedAlbums.map((album: CollectionEntry<'albums'>) => (
           <AlbumCard
             slug={album.id}
             title={album.data.title}
