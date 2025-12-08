@@ -1,112 +1,128 @@
 ---
 interface Props {
-  currentPath?: string;
+   currentPath?: string
 }
 
-const { currentPath = '/' } = Astro.props;
+const { currentPath = '/' } = Astro.props
 ---
 
 <header class="site-header">
-  <div class="site-header__inner">
-    <a href="/" class="site-header__logo">
-      Maximilian H. Orozco
-    </a>
-    
-    <nav class="site-header__nav" aria-label="Main navigation">
-      <a 
-        href="/" 
-        class:list={["site-header__link", { "is-active": currentPath === "/" }]}
-      >
-        Home
-      </a>
-      <a 
-        href="/albums" 
-        class:list={["site-header__link", { "is-active": currentPath.startsWith("/albums") }]}
-      >
-        Albums
-      </a>
-    </nav>
-  </div>
+   <div class="site-header__inner">
+      <div class="site-header__logo-container">
+         <img
+            class="site-header__logo"
+            src="/favicon.png"
+            alt="Maximilian H. Orozco"
+         />
+         <a href="/"> Maximilian H. Orozco </a>
+      </div>
+
+      <nav class="site-header__nav" aria-label="Main navigation">
+         <a
+            href="/"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath === '/' },
+            ]}
+         >
+            Home
+         </a>
+         <a
+            href="/albums"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath.startsWith('/albums') },
+            ]}
+         >
+            Albums
+         </a>
+      </nav>
+   </div>
 </header>
 
 <style>
-  .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    background-color: rgba(10, 10, 10, 0.9);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--color-border-subtle);
-  }
+   .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background-color: rgba(10, 10, 10, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--color-border-subtle);
+   }
 
-  .site-header__inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: var(--space-sm) var(--space-md);
-  }
-
-  @media (min-width: 768px) {
-    .site-header__inner {
-      padding: var(--space-md) var(--space-lg);
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .site-header__inner {
-      padding: var(--space-md) var(--space-xl);
-    }
-  }
-
-  .site-header__logo {
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    color: var(--color-text);
-    transition: opacity var(--transition-fast);
-  }
-
-  .site-header__logo:hover {
-    opacity: 0.8;
-  }
-
-  .site-header__nav {
-    display: flex;
-    align-items: center;
-    gap: var(--space-xs);
-  }
-
-  @media (min-width: 768px) {
-    .site-header__nav {
-      gap: var(--space-sm);
-    }
-  }
-
-  .site-header__link {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-    padding: var(--space-xs) var(--space-sm);
-    border-radius: var(--radius-sm);
-    transition: color var(--transition-fast), background-color var(--transition-fast);
-  }
-
-  @media (min-width: 768px) {
-    .site-header__link {
+   .site-header__inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1400px;
+      margin: 0 auto;
       padding: var(--space-sm) var(--space-md);
-    }
-  }
+   }
 
-  .site-header__link:hover {
-    color: var(--color-text);
-    background-color: var(--color-bg-elevated);
-  }
+   @media (min-width: 768px) {
+      .site-header__inner {
+         padding: var(--space-md) var(--space-lg);
+      }
+   }
 
-  .site-header__link.is-active {
-    color: var(--color-text);
-    background-color: var(--color-bg-elevated);
-  }
+   @media (min-width: 1024px) {
+      .site-header__inner {
+         padding: var(--space-md) var(--space-xl);
+      }
+   }
+
+   .site-header__logo {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 50px;
+      font-size: var(--font-size-lg);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--color-text);
+      transition: opacity var(--transition-fast);
+   }
+
+   .site-header__logo:hover {
+      opacity: 0.8;
+   }
+
+   .site-header__logo-container {
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
+   }
+
+   @media (min-width: 768px) {
+      .site-header__nav {
+         gap: var(--space-sm);
+      }
+   }
+
+   .site-header__link {
+      font-size: var(--font-size-sm);
+      color: var(--color-text-muted);
+      padding: var(--space-xs) var(--space-sm);
+      border-radius: var(--radius-sm);
+      transition:
+         color var(--transition-fast),
+         background-color var(--transition-fast);
+   }
+
+   @media (min-width: 768px) {
+      .site-header__link {
+         padding: var(--space-sm) var(--space-md);
+      }
+   }
+
+   .site-header__link:hover {
+      color: var(--color-text);
+      background-color: var(--color-bg-elevated);
+   }
+
+   .site-header__link.is-active {
+      color: var(--color-text);
+      background-color: var(--color-bg-elevated);
+   }
 </style>
-

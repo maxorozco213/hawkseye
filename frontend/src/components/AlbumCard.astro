@@ -1,8 +1,5 @@
 ---
 import { getImage } from 'astro:assets';
-import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 interface Props {
   slug: string;
@@ -19,27 +16,44 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
   month: 'long',
 }).format(date);
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+// Import all images from album folders
+const allAlbumImages = import.meta.glob<{ default: ImageMetadata }>(
+  '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
+  { eager: true }
+);
 
 let coverImage: Awaited<ReturnType<typeof getImage>> | null = null;
 
 if (cover) {
-  const coverPath = resolve(__dirname, `../content/albums/${slug}`, cover);
+  // Normalize the cover path - remove leading ./ if present
+  const normalizedCover = cover.startsWith('./') ? cover.slice(2) : cover;
+  
+  // Build the expected path for this album's cover image
+  const expectedPath = `/src/content/albums/${slug}/${normalizedCover}`;
+  
+  // Find the matching image - check for exact match first, then fallback to filename match
+  const imageEntry = Object.entries(allAlbumImages).find(([path]) => {
+    // Exact path match
+    if (path === expectedPath) return true;
+    // Match by album slug and filename
+    const filename = normalizedCover.split('/').pop();
+    return path.includes(`/albums/${slug}/`) && path.endsWith(`/${filename}`);
+  });
 
-  if (existsSync(coverPath)) {
+  if (imageEntry) {
     try {
+      const imageMetadata = imageEntry[1].default;
       coverImage = await getImage({
-        src: coverPath,
+        src: imageMetadata,
         widths: [320, 640, 800],
         format: 'webp',
         quality: 80,
       });
     } catch (error) {
-      console.warn(`Album "${title}": could not process cover ${coverPath}`, error);
+      console.warn(`Album "${title}": could not process cover ${cover}`, error);
     }
   } else {
-    console.warn(`Album "${title}": cover not found at ${coverPath}`);
+    console.warn(`Album "${title}": cover image not found. Expected: ${expectedPath}`);
   }
 }
 ---
