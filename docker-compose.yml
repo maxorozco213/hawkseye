@@ -30,14 +30,14 @@ services:
     ports:
       - "4000:4000"
     depends_on:
-      - db
+      - postgres
       - garage
     volumes:
       - ./backend:/app
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/root/.cache/go-build
 
-  db:
+  postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -59,6 +59,7 @@ services:
     volumes:
       - garage_data:/var/lib/garage
       - ./infra/garage/garage.toml:/etc/garage.toml
+      - ./infra/garage/secret_file.txt:/etc/secret_file.txt
 
 volumes:
   auth_db_data:
