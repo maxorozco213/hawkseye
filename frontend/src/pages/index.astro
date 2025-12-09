@@ -8,7 +8,7 @@ import Layout from '../layouts/Layout.astro'
 // Get featured collection metadata
 const featuredCollection = await getCollection('featured')
 const featuredData = featuredCollection[0]?.data ?? {
-   title: 'Photo Portfolio',
+   title: 'Featured',
    subtitle: 'A little bit of this, a little bit of that.',
 }
 
@@ -19,57 +19,67 @@ const allImages = import.meta.glob<{ default: ImageMetadata }>(
 )
 
 // Generate optimized images with responsive sizes
-const galleryImages: GalleryImage[] = await Promise.all(
-   Object.entries(allImages).map(async ([path, module], index) => {
-      const image = module.default
+const galleryImages: GalleryImage[] = (
+   await Promise.all(
+      Object.entries(allImages).map(async ([path, module], index) => {
+         try {
+            const image = module.default
 
-      // Generate full-size image for lightbox
-      const fullImage = await getImage({
-         src: image,
-         format: 'webp',
-         quality: 85,
-      })
-
-      // Generate thumbnail for gallery
-      const thumbImage = await getImage({
-         src: image,
-         width: 800,
-         format: 'webp',
-         quality: 80,
-      })
-
-      // Generate srcset for responsive loading
-      const widths = [320, 640, 800]
-      const srcSetImages = await Promise.all(
-         widths.map(async (width) => {
-            const img = await getImage({
+            // Generate full-size image for lightbox
+            const fullImage = await getImage({
                src: image,
-               width,
+               format: 'webp',
+               quality: 85,
+            })
+
+            // Generate thumbnail for gallery
+            const thumbImage = await getImage({
+               src: image,
+               width: 800,
                format: 'webp',
                quality: 80,
             })
-            return `${img.src} ${width}w`
-         })
-      )
 
-      // Extract filename for alt text
-      const filename =
-         path
-            .split('/')
-            .pop()
-            ?.replace(/\.[^/.]+$/, '') ?? `Image ${index + 1}`
+            // Generate srcset for responsive loading
+            const widths = [320, 640, 800]
+            const srcSetImages = await Promise.all(
+               widths.map(async (width) => {
+                  const img = await getImage({
+                     src: image,
+                     width,
+                     format: 'webp',
+                     quality: 80,
+                  })
+                  return `${img.src} ${width}w`
+               })
+            )
 
-      return {
-         src: fullImage.src,
-         thumbSrc: thumbImage.src,
-         alt: filename.replace(/[-_]/g, ' '),
-         width: thumbImage.attributes.width as number,
-         height: thumbImage.attributes.height as number,
-         srcSet: srcSetImages.join(', '),
-         sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
-      }
-   })
-)
+            // Extract filename for alt text
+            const filename =
+               path
+                  .split('/')
+                  .pop()
+                  ?.replace(/\.[^/.]+$/, '') ?? `Image ${index + 1}`
+
+            return {
+               src: fullImage.src,
+               thumbSrc: thumbImage.src,
+               alt: filename.replace(/[-_]/g, ' '),
+               width: thumbImage.attributes.width as number,
+               height: thumbImage.attributes.height as number,
+               srcSet: srcSetImages.join(', '),
+               sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
+            }
+         } catch (error) {
+            console.warn(
+               `Skipping featured image ${path} (index ${index + 1}):`,
+               error
+            )
+            return null
+         }
+      })
+   )
+).filter(Boolean) as GalleryImage[]
 ---
 
 <Layout

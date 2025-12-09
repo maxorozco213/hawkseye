@@ -25,3 +25,4 @@ pnpm-debug.log*
 
 # content
 frontend/src/content/
+srv/

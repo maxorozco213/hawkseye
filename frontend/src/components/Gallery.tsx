@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -16,7 +16,21 @@ interface GalleryProps {
 }
 
 export function Gallery({ images }: GalleryProps) {
+	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+	// Reset visible images and close lightbox if the source data changes
+	useEffect(() => {
+		setVisibleImages(images);
+		setLightboxIndex(null);
+	}, [images]);
+
+	// Ensure body class is removed if lightbox closes due to an internal state change
+	useEffect(() => {
+		if (lightboxIndex === null) {
+			document.body.classList.remove('lightbox-open');
+		}
+	}, [lightboxIndex]);
 
 	const openLightbox = useCallback((index: number) => {
 		setLightboxIndex(index);
@@ -29,22 +43,44 @@ export function Gallery({ images }: GalleryProps) {
 	}, []);
 
 	const goToNext = useCallback(() => {
-		if (lightboxIndex !== null && lightboxIndex < images.length - 1) {
-			setLightboxIndex(lightboxIndex + 1);
-		}
-	}, [lightboxIndex, images.length]);
+		setLightboxIndex((current) => {
+			if (current === null) return null;
+			const nextIndex = current + 1;
+			return nextIndex < visibleImages.length ? nextIndex : current;
+		});
+	}, [visibleImages.length]);
 
 	const goToPrev = useCallback(() => {
-		if (lightboxIndex !== null && lightboxIndex > 0) {
-			setLightboxIndex(lightboxIndex - 1);
-		}
-	}, [lightboxIndex]);
+		setLightboxIndex((current) => {
+			if (current === null) return null;
+			const prevIndex = current - 1;
+			return prevIndex >= 0 ? prevIndex : current;
+		});
+	}, []);
+
+	const handleImageError = useCallback((index: number) => {
+		setVisibleImages((prev) => {
+			const next = prev.filter((_, i) => i !== index);
+
+			setLightboxIndex((current) => {
+				if (current === null) return null;
+				if (current === index) return null;
+				if (current > index) return current - 1;
+				if (current >= next.length) {
+					return next.length ? next.length - 1 : null;
+				}
+				return current;
+			});
+
+			return next;
+		});
+	}, []);
 
 	return (
 		<>
 			<div className="gallery-wrapper">
 				<div className="gallery">
-					{images.map((image, index) => (
+					{visibleImages.map((image, index) => (
 						<div
 							key={index}
 							className="gallery-item"
@@ -68,15 +104,16 @@ export function Gallery({ images }: GalleryProps) {
 								height={image.height}
 								loading="lazy"
 								decoding="async"
+								onError={() => handleImageError(index)}
 							/>
 						</div>
 					))}
 				</div>
 			</div>
 
-			{lightboxIndex !== null && (
+			{lightboxIndex !== null && visibleImages[lightboxIndex] && (
 				<Lightbox
-					images={images}
+					images={visibleImages}
 					currentIndex={lightboxIndex}
 					onClose={closeLightbox}
 					onNext={goToNext}

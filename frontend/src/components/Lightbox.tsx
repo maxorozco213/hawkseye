@@ -75,6 +75,10 @@ function LightboxContent({ images, currentIndex, onClose, onNext, onPrev }: Ligh
 	const handleImageLoad = useCallback(() => {
 		setIsLoading(false);
 	}, []);
+	const handleImageError = useCallback(() => {
+		setIsLoading(false);
+		onClose();
+	}, [onClose]);
 
 	// Touch gesture handling
 	const handleTouchStart = useCallback((e: React.TouchEvent) => {
@@ -168,6 +172,7 @@ function LightboxContent({ images, currentIndex, onClose, onNext, onPrev }: Ligh
 					src={currentImage.src}
 					alt={currentImage.alt}
 					onLoad={handleImageLoad}
+					onError={handleImageError}
 					style={{ opacity: isLoading ? 0 : 1, transition: 'opacity 200ms ease' }}
 					draggable={false}
 				/>
@@ -198,6 +203,11 @@ export function Lightbox(props: LightboxProps) {
 	useEffect(() => {
 		setMounted(true);
 	}, []);
+
+	if (!props.images.length || props.currentIndex < 0 || props.currentIndex >= props.images.length) {
+		props.onClose();
+		return null;
+	}
 
 	if (!mounted) {
 		return null;

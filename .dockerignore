@@ -9,4 +9,3 @@ frontend/.astro
 npm-debug.log*
 Dockerfile
 docker-compose.yml
-

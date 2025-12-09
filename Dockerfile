@@ -1,16 +1,21 @@
 # syntax=docker/dockerfile:1
 
-FROM node:18-alpine AS build
+FROM node:20-alpine AS build
+ENV PNPM_HOME="/usr/local/share/pnpm" \
+    PATH="$PNPM_HOME:$PATH"
+RUN corepack enable
+
 WORKDIR /app
 
-# Install dependencies
-COPY frontend/package*.json ./
-RUN npm ci
+# Install dependencies with pnpm (uses lockfile)
+COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY frontend/package.json ./package.json
+RUN pnpm install --frozen-lockfile
 
 # Copy source and build
 COPY frontend/. .
-RUN npm run build
-RUN npm run scan:watch
+RUN pnpm run build
+RUN pnpm run scan:watch
 
 # Serve with Nginx
 FROM nginx:1.27-alpine AS runner
@@ -26,4 +31,3 @@ EXPOSE 8080
 
 # Default command
 CMD ["nginx", "-g", "daemon off;"]
-
