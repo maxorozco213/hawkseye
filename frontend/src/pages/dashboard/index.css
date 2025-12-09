@@ -76,6 +76,13 @@
   gap: var(--space-xs);
 }
 
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-md);
+  align-items: start;
+}
+
 .form-label {
   font-weight: 600;
   color: var(--color-text);
@@ -338,4 +345,3 @@
   background-color: rgba(255, 255, 255, 0.08);
   border-color: var(--color-text);
 }
-

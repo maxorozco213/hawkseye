@@ -213,20 +213,46 @@ const sortedAlbums = albums.sort(
                   name="album-title"
                   type="text"
                   class="form-control"
-                  placeholder="Beach Day 2024"
                   required
                />
             </div>
 
+            <div class="form-row">
+               <div class="form-group">
+                  <label class="form-label" for="album-date">Start date</label>
+                  <input
+                     id="album-date"
+                     name="album-date"
+                     type="date"
+                     class="form-control"
+                     value={new Date().toISOString().split('T')[0]}
+                     required
+                  />
+               </div>
+
+               <div class="form-group">
+                  <label class="form-label" for="album-end-date">
+                     End date (optional)
+                  </label>
+                  <input
+                     id="album-end-date"
+                     name="album-end-date"
+                     type="date"
+                     class="form-control"
+                  />
+               </div>
+            </div>
+
             <div class="form-group">
-               <label class="form-label" for="album-date">Date</label>
+               <label class="form-label" for="album-location">
+                  Location (optional)
+               </label>
                <input
-                  id="album-date"
-                  name="album-date"
-                  type="date"
+                  id="album-location"
+                  name="album-location"
+                  type="text"
                   class="form-control"
-                  value={new Date().toISOString().split('T')[0]}
-                  required
+                  placeholder="City, venue, coordinates..."
                />
             </div>
 
@@ -239,13 +265,9 @@ const sortedAlbums = albums.sort(
                   name="album-cover"
                   type="text"
                   class="form-control"
-                  placeholder="/src/content/albums/slug/cover.jpg"
                   required
                />
-               <p class="form-help">
-                  Use a path that will exist in content; the backend will
-                  validate it.
-               </p>
+               <p class="form-help"></p>
             </div>
 
             <div class="form-group">
@@ -256,8 +278,7 @@ const sortedAlbums = albums.sort(
                   id="album-description"
                   name="album-description"
                   class="form-control"
-                  rows="2"
-                  placeholder="Sunset session at Ocean Beach"></textarea>
+                  rows="2"></textarea>
             </div>
 
             <div class="form-actions">
@@ -267,10 +288,7 @@ const sortedAlbums = albums.sort(
                <button class="button" type="button" data-album-modal-close>
                   Cancel
                </button>
-               <p class="form-help">
-                  Albums appear above once created, then you can upload to them
-                  immediately.
-               </p>
+               <p class="form-help">Albums appear above once created.</p>
             </div>
          </form>
       </div>
