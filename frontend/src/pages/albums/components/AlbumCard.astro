@@ -20,7 +20,6 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 
 // Import all images from album folders
 const allAlbumImages: Record<string, { default: ImageMetadata }> =
-   // @ts-expect-error - Astro-specific import.meta.glob
    import.meta.glob(
       '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
       { eager: true }

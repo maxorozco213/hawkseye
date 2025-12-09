@@ -1,8 +1,8 @@
-import { useRef, useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useModal } from '../lib/hooks/useModal';
+import { AlbumModal } from '../pages/albums/components/AlbumModal';
+import { AlbumsList } from '../pages/albums/components/AlbumsList';
 import { UploadForm } from './UploadForm';
-import { AlbumsList } from './AlbumsList';
-import { AlbumModal } from './AlbumModal';
 
 interface Album {
 	id: string;
@@ -38,11 +38,11 @@ export function DashboardContent({ albums }: DashboardContentProps) {
 			<section className="dashboard container">
 				<UploadForm albums={albums} />
 
-			<AlbumsList
-				albums={albums}
-				onCreateClick={handleOpenModal}
-				createButtonRef={createButtonRef}
-			/>
+				<AlbumsList
+					albums={albums}
+					onCreateClick={handleOpenModal}
+					createButtonRef={createButtonRef}
+				/>
 			</section>
 
 			<AlbumModal

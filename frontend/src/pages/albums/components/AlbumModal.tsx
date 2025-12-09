@@ -20,7 +20,7 @@ export function AlbumModal({
 	// Connect the input ref to the firstFieldRef from the hook
 	useEffect(() => {
 		if (inputRef.current && firstFieldRef) {
-			(firstFieldRef as React.MutableRefObject<HTMLElement | null>).current =
+			(firstFieldRef as React.RefObject<HTMLElement | null>).current =
 				inputRef.current;
 		}
 	}, [firstFieldRef]);

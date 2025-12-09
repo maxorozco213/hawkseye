@@ -24,7 +24,6 @@ const { album } = Astro.props
 const { Content } = await render(album)
 
 // Import all images from the album's images folder
-// @ts-expect-error - Astro-specific import.meta.glob
 const allImages: Record<string, { default: ImageMetadata }> = import.meta.glob(
    '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
    { eager: true }
