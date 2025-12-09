@@ -22,12 +22,8 @@ const sortedAlbums = albums.sort(
          <div class="card">
             <div class="card__header">
                <div>
-                  <p class="eyebrow">Upload</p>
                   <h2 class="card__title">Add new photos</h2>
-                  <p class="card__subtitle">
-                     Choose an album, drop in your images, and keep notes for
-                     context.
-                  </p>
+                  <p class="card__subtitle">Drop in images or folders</p>
                </div>
                <span class="badge">JPG · PNG · WebP</span>
             </div>
@@ -66,13 +62,6 @@ const sortedAlbums = albums.sort(
                         )
                      }
                   </div>
-                  {
-                     sortedAlbums.length === 0 && (
-                        <p class="form-help">
-                           Add an album under content to start uploading photos.
-                        </p>
-                     )
-                  }
                </div>
 
                <div class="form-group">
@@ -99,12 +88,7 @@ const sortedAlbums = albums.sort(
                      />
                      <div class="dropzone__content">
                         <p class="dropzone__title">
-                           Drag & drop photos or folders here, or click to
-                           browse
-                        </p>
-                        <p class="dropzone__subtitle">
-                           High-resolution files are optimized automatically
-                           after upload. Selecting a folder keeps its structure.
+                           Drag and drop or click to browse
                         </p>
                      </div>
                   </div>
@@ -140,11 +124,7 @@ const sortedAlbums = albums.sort(
          <aside class="card card--secondary">
             <div class="card__header">
                <div>
-                  <p class="eyebrow">Albums</p>
-                  <h2 class="card__title">Where your uploads go</h2>
-                  <p class="card__subtitle">
-                     Keep albums tidy so uploads stay grouped and easy to find.
-                  </p>
+                  <h2 class="card__title">Albums</h2>
                </div>
             </div>
 
@@ -184,11 +164,7 @@ const sortedAlbums = albums.sort(
             <div class="card__divider" aria-hidden="true"></div>
 
             <div class="album-create">
-               <p class="eyebrow">Create</p>
                <h3 class="card__title">New album</h3>
-               <p class="card__subtitle">
-                  Spin up an album so uploads have a destination right away.
-               </p>
 
                <button
                   class="button button--primary"
@@ -197,7 +173,7 @@ const sortedAlbums = albums.sort(
                   aria-expanded="false"
                   aria-controls="album-modal"
                >
-                  Start a new album
+                  Create
                </button>
             </div>
          </aside>
@@ -217,9 +193,7 @@ const sortedAlbums = albums.sort(
       <div class="modal__dialog" data-album-dialog>
          <div class="modal__header">
             <div>
-               <p class="eyebrow">Create</p>
                <h3 class="modal__title" id="album-modal-title">New album</h3>
-               <p class="card__subtitle">Create a new album.</p>
             </div>
             <button
                class="modal__close"
@@ -227,7 +201,7 @@ const sortedAlbums = albums.sort(
                data-album-modal-close
                aria-label="Close album creation"
             >
-               Close
+               X
             </button>
          </div>
 
