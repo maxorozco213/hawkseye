@@ -1,51 +1,58 @@
 ---
-import type { CollectionEntry } from 'astro:content';
-import { getCollection } from 'astro:content';
-import AlbumCard from '../../components/AlbumCard.astro';
-import Layout from '../../layouts/Layout.astro';
+import type { CollectionEntry } from 'astro:content'
+import { getCollection } from 'astro:content'
+import AlbumCard from '../../components/AlbumCard.astro'
+import Layout from '../../layouts/Layout.astro'
 
-const albums = await getCollection('albums');
+const albums = await getCollection('albums')
 
 // Sort albums by date, most recent first
-const sortedAlbums = albums.sort((a: CollectionEntry<'albums'>, b: CollectionEntry<'albums'>) => 
-  b.data.date.getTime() - a.data.date.getTime()
-);
+const sortedAlbums = albums.sort(
+   (a: CollectionEntry<'albums'>, b: CollectionEntry<'albums'>) =>
+      b.data.date.getTime() - a.data.date.getTime()
+)
 ---
 
-<Layout title="Albums | Photo Portfolio" description="Browse photo albums" currentPath="/albums">
-  <main>
-    <header class="page-header">
-      <h1 class="page-header__title">Albums</h1>
-      <p class="page-header__description">
-        Browse through curated collections of photographs.
-      </p>
-    </header>
+<Layout
+   title="Albums | Photo Portfolio"
+   description="Browse photo albums"
+   currentPath="/albums"
+>
+   <main>
+      <header class="page-header">
+         <h1 class="page-header__title">Albums</h1>
+         <p class="page-header__description">
+            Browse through curated collections of photographs.
+         </p>
+      </header>
 
-    {sortedAlbums.length > 0 ? (
-      <div class="album-grid">
-        {sortedAlbums.map((album: CollectionEntry<'albums'>) => (
-          <AlbumCard
-            slug={album.id}
-            title={album.data.title}
-            description={album.data.description}
-            date={album.data.date}
-            cover={album.data.cover}
-          />
-        ))}
-      </div>
-    ) : (
-      <div class="empty-state">
-        <p>No albums yet. Add your first album to get started.</p>
-      </div>
-    )}
-  </main>
+      {
+         sortedAlbums.length > 0 ? (
+            <div class="album-grid">
+               {sortedAlbums.map((album, index) => (
+                  <AlbumCard
+                     slug={album.id}
+                     title={album.data.title}
+                     description={album.data.description}
+                     date={album.data.date}
+                     cover={album.data.cover}
+                     priority={index < 2}
+                  />
+               ))}
+            </div>
+         ) : (
+            <div class="empty-state">
+               <p>No albums yet. Add your first album to get started.</p>
+            </div>
+         )
+      }
+   </main>
 </Layout>
 
 <style>
-  .empty-state {
-    text-align: center;
-    padding: var(--space-3xl) var(--space-lg);
-    color: var(--color-text-muted);
-  }
+   .empty-state {
+      text-align: center;
+      padding: var(--space-3xl) var(--space-lg);
+      color: var(--color-text-muted);
+   }
 </style>
-
