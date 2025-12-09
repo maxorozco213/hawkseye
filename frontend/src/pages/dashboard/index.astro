@@ -78,11 +78,6 @@ const sortedAlbums = albums.sort(
                         type="file"
                         accept="image/*"
                         multiple
-                        {...{
-                           webkitdirectory: '',
-                           mozdirectory: '',
-                           directory: '',
-                        } as any}
                         required
                         aria-label="Upload photos or folders"
                      />
@@ -92,6 +87,22 @@ const sortedAlbums = albums.sort(
                         </p>
                      </div>
                   </div>
+               </div>
+
+               <div class="form-group preview-panel" data-preview-panel hidden>
+                  <div class="preview-header">
+                     <button class="button" type="button" data-clear-previews>
+                        Clear selection
+                     </button>
+                  </div>
+                  <div class="preview-summary">
+                     <span class="pill" data-preview-photo-count>0 photos</span>
+                     <span class="pill" data-preview-folder-count
+                        >0 folders</span
+                     >
+                     <span class="pill" data-preview-total-size>0 B</span>
+                  </div>
+                  <ul class="tree tree--root" data-preview-tree></ul>
                </div>
 
                <div class="form-group">
@@ -300,16 +311,66 @@ const sortedAlbums = albums.sort(
 </style>
 
 <script>
+   interface FileNode {
+      name: string
+      path: string
+      size: number
+      type: string
+      url?: string
+   }
+
+   interface TreeNode {
+      name: string
+      children: Map<string, TreeNode>
+      files: FileNode[]
+   }
+
    const openButton = document.querySelector(
       '[data-album-modal-open]'
-   ) as HTMLElement | null
+   ) as HTMLButtonElement | null
+
    const modal = document.querySelector(
       '[data-album-modal]'
    ) as HTMLElement | null
-   const dialog = modal?.querySelector('[data-album-dialog]')
-   const closeTargets = modal?.querySelectorAll('[data-album-modal-close]')
+
+   const dialog = modal?.querySelector(
+      '[data-album-dialog]'
+   ) as HTMLElement | null
+
+   const closeTargets =
+      modal?.querySelectorAll('[data-album-modal-close]') ?? []
+
    const firstField = modal?.querySelector(
       'input, textarea, select'
+   ) as HTMLElement | null
+
+   const dropzone = document.querySelector('.dropzone') as HTMLElement | null
+   const fileInput = document.querySelector(
+      '#photos'
+   ) as HTMLInputElement | null
+
+   const previewPanel = document.querySelector(
+      '[data-preview-panel]'
+   ) as HTMLElement | null
+
+   const treeContainer = previewPanel?.querySelector(
+      '[data-preview-tree]'
+   ) as HTMLElement | null
+
+   const clearButton = previewPanel?.querySelector(
+      '[data-clear-previews]'
+   ) as HTMLButtonElement | null
+
+   const photoCountBadge = previewPanel?.querySelector(
+      '[data-preview-photo-count]'
+   ) as HTMLElement | null
+
+   const folderCountBadge = previewPanel?.querySelector(
+      '[data-preview-folder-count]'
+   ) as HTMLElement | null
+
+   const totalSizeBadge = previewPanel?.querySelector(
+      '[data-preview-total-size]'
    ) as HTMLElement | null
 
    const openModal = () => {
@@ -317,14 +378,14 @@ const sortedAlbums = albums.sort(
       modal.hidden = false
       requestAnimationFrame(() => modal.classList.add('is-open'))
       openButton?.setAttribute('aria-expanded', 'true')
-      firstField?.focus()
+      ;(firstField as HTMLElement)?.focus()
    }
 
    const closeModal = () => {
       if (!modal) return
       modal.classList.remove('is-open')
       openButton?.setAttribute('aria-expanded', 'false')
-      openButton?.focus()
+      ;(openButton as HTMLElement)?.focus()
       setTimeout(() => {
          modal.hidden = true
       }, 200)
@@ -348,5 +409,236 @@ const sortedAlbums = albums.sort(
       if (event.target === modal) {
          closeModal()
       }
+   })
+
+   const formatBytes = (bytes: number): string => {
+      if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+      const units = ['B', 'KB', 'MB', 'GB']
+      const exponent = Math.min(
+         Math.floor(Math.log(bytes) / Math.log(1024)),
+         units.length - 1
+      )
+      const value = bytes / 1024 ** exponent
+      const decimals = value >= 10 || exponent === 0 ? 0 : 1
+      return `${value.toFixed(decimals)} ${units[exponent]}`
+   }
+
+   const createNode = (name: string): TreeNode => {
+      return {
+         name,
+         children: new Map(),
+         files: [],
+      }
+   }
+
+   const objectUrls: string[] = []
+
+   const clearPreviews = () => {
+      objectUrls.forEach((url) => URL.revokeObjectURL(url))
+      objectUrls.length = 0
+      treeContainer?.replaceChildren()
+      if (previewPanel) previewPanel.hidden = true
+      if (photoCountBadge) photoCountBadge.textContent = '0 photos'
+      if (folderCountBadge) folderCountBadge.textContent = '0 folders'
+      if (totalSizeBadge) totalSizeBadge.textContent = '0 B'
+   }
+
+   const renderFile = (file: FileNode) => {
+      const li = document.createElement('li')
+
+      li.className = 'tree__file'
+      if (file.url) li.classList.add('tree__file--image')
+
+      const row = document.createElement('div')
+      row.className = 'tree__row'
+
+      if (file.url) {
+         const thumb = document.createElement('img')
+
+         thumb.className = 'tree__thumb'
+         thumb.src = `url(${file.url})`
+         console.log(thumb)
+         row.appendChild(thumb)
+      } else {
+         const marker = document.createElement('span')
+         marker.className = 'tree__marker'
+         row.appendChild(marker)
+      }
+
+      const details = document.createElement('div')
+      details.className = 'tree__details'
+
+      const name = document.createElement('div')
+      name.className = 'tree__label'
+      name.textContent = file.name
+
+      const meta = document.createElement('div')
+      meta.className = 'tree__meta'
+      meta.textContent = `${formatBytes(file.size)} · ${file.type || 'file'}`
+
+      const path = document.createElement('div')
+      path.className = 'tree__path'
+      path.textContent = file.path
+
+      details.append(name, meta, path)
+      row.appendChild(details)
+      li.appendChild(row)
+
+      return li
+   }
+
+   const renderDir = (node: TreeNode) => {
+      const li = document.createElement('li')
+      li.className = 'tree__dir'
+
+      const row = document.createElement('div')
+      row.className = 'tree__row'
+
+      const marker = document.createElement('span')
+      marker.className = 'tree__marker tree__marker--dir'
+
+      const label = document.createElement('span')
+      label.className = 'tree__label'
+      label.textContent = node.name
+
+      row.append(marker, label)
+      li.appendChild(row)
+
+      if (node.children.size || node.files.length) {
+         const inner = document.createElement('ul')
+         inner.className = 'tree'
+         const frag = document.createDocumentFragment()
+         node.children.forEach((child: TreeNode) =>
+            frag.appendChild(renderDir(child))
+         )
+         node.files.forEach((file: FileNode) =>
+            frag.appendChild(renderFile(file))
+         )
+         inner.appendChild(frag)
+         li.appendChild(inner)
+      }
+
+      return li
+   }
+
+   const isImageFile = (file: File): boolean =>
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|avif|gif|heic)$/i.test(file.name)
+
+   const renderSelections = (fileList: FileList | null) => {
+      clearPreviews()
+      if (!fileList || !treeContainer || !previewPanel) return
+
+      const files = Array.from(fileList)
+      if (files.length === 0) return
+
+      const root = createNode('root')
+      const folderPaths = new Set<string>()
+      let imageCount = 0
+      let totalSize = 0
+
+      files.forEach((file: File) => {
+         const path =
+            (file as File & { webkitRelativePath?: string })
+               .webkitRelativePath || file.name
+         const segments = path.split('/').filter(Boolean)
+         const dirSegments = segments.slice(0, -1)
+         let current = root
+         let currentPath = ''
+
+         dirSegments.forEach((segment: string) => {
+            currentPath = currentPath ? `${currentPath}/${segment}` : segment
+            folderPaths.add(currentPath)
+
+            if (!current.children.has(segment)) {
+               current.children.set(segment, createNode(segment))
+            }
+
+            current = current.children.get(segment)!
+         })
+
+         const isImage = isImageFile(file)
+
+         if (isImage) imageCount += 1
+         totalSize += file.size
+
+         const url = isImage ? URL.createObjectURL(file) : undefined
+
+         if (url) objectUrls.push(url)
+
+         current.files.push({
+            name: file.name,
+            path,
+            size: file.size,
+            type: file.type || 'file',
+            url,
+         })
+      })
+
+      const fragment = document.createDocumentFragment()
+      root.children.forEach((child: TreeNode) =>
+         fragment.appendChild(renderDir(child))
+      )
+
+      root.files.forEach((file: FileNode) =>
+         fragment.appendChild(renderFile(file))
+      )
+
+      treeContainer.appendChild(fragment)
+
+      if (photoCountBadge) {
+         photoCountBadge.textContent = `${imageCount} photo${
+            imageCount === 1 ? '' : 's'
+         }`
+      }
+      if (folderCountBadge) {
+         folderCountBadge.textContent = `${folderPaths.size} folder${
+            folderPaths.size === 1 ? '' : 's'
+         }`
+      }
+      if (totalSizeBadge) totalSizeBadge.textContent = formatBytes(totalSize)
+
+      previewPanel.hidden = false
+   }
+
+   fileInput?.addEventListener('change', () =>
+      renderSelections(fileInput.files)
+   )
+
+   const addDragState = (event: DragEvent) => {
+      event.preventDefault()
+      dropzone?.classList.add('is-dragover')
+   }
+
+   const removeDragState = (event: DragEvent) => {
+      event.preventDefault()
+      dropzone?.classList.remove('is-dragover')
+   }
+
+   dropzone?.addEventListener('dragenter', addDragState)
+   dropzone?.addEventListener('dragover', addDragState)
+   dropzone?.addEventListener('dragleave', removeDragState)
+   dropzone?.addEventListener('dragend', removeDragState)
+   dropzone?.addEventListener('drop', (event: DragEvent) => {
+      event.preventDefault()
+      dropzone?.classList.remove('is-dragover')
+      if (!event.dataTransfer?.files || event.dataTransfer.files.length === 0)
+         return
+
+      const droppedFiles = event.dataTransfer.files
+      renderSelections(droppedFiles)
+
+      if (fileInput) {
+         const dataTransfer = new DataTransfer()
+         Array.from(droppedFiles).forEach((file: File) =>
+            dataTransfer.items.add(file)
+         )
+         fileInput.files = dataTransfer.files
+      }
+   })
+
+   clearButton?.addEventListener('click', () => {
+      if (fileInput) fileInput.value = ''
+      clearPreviews()
    })
 </script>

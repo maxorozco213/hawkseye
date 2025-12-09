@@ -1,5 +1,6 @@
 ---
-import { getImage } from 'astro:assets'
+// @ts-expect-error - Astro-specific module resolution
+import { getImage, type ImageMetadata } from 'astro:assets'
 
 interface Props {
    slug: string
@@ -18,10 +19,12 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 }).format(date)
 
 // Import all images from album folders
-const allAlbumImages = import.meta.glob<{ default: ImageMetadata }>(
-   '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
-   { eager: true }
-)
+const allAlbumImages: Record<string, { default: ImageMetadata }> =
+   // @ts-expect-error - Astro-specific import.meta.glob
+   import.meta.glob(
+      '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
+      { eager: true }
+   )
 
 let coverImage: Awaited<ReturnType<typeof getImage>> | null = null
 
@@ -38,6 +41,7 @@ if (cover) {
       if (path === expectedPath) return true
       // Match by album slug and filename
       const filename = normalizedCover.split('/').pop()
+      if (!filename) return false
       return path.includes(`/albums/${slug}/`) && path.endsWith(`/${filename}`)
    })
 
@@ -50,7 +54,7 @@ if (cover) {
             format: 'webp',
             quality: 50,
          })
-      } catch (error) {
+      } catch (error: unknown) {
          console.warn(
             `Album "${title}": could not process cover ${cover}`,
             error
@@ -76,7 +80,9 @@ if (cover) {
             width={coverImage.attributes.width as number}
             height={coverImage.attributes.height as number}
             loading={priority ? 'eager' : 'lazy'}
-            fetchpriority={priority ? 'high' : 'auto'}
+            {...(priority
+               ? { fetchpriority: 'high' as const }
+               : { fetchpriority: 'auto' as const })}
             decoding="async"
          />
       ) : (
