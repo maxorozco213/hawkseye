@@ -26,3 +26,9 @@ pnpm-debug.log*
 # content
 frontend/src/content/
 srv/
+
+# garage
+secret_file.txt
+hostname
+hosts
+resolv.conf

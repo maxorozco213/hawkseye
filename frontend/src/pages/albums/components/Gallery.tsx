@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -43,7 +43,7 @@ export function Gallery({ images }: GalleryProps) {
 	}, []);
 
 	const goToNext = useCallback(() => {
-		setLightboxIndex((current) => {
+		setLightboxIndex((current: number | null) => {
 			if (current === null) return null;
 			const nextIndex = current + 1;
 			return nextIndex < visibleImages.length ? nextIndex : current;
@@ -51,7 +51,7 @@ export function Gallery({ images }: GalleryProps) {
 	}, [visibleImages.length]);
 
 	const goToPrev = useCallback(() => {
-		setLightboxIndex((current) => {
+		setLightboxIndex((current: number | null) => {
 			if (current === null) return null;
 			const prevIndex = current - 1;
 			return prevIndex >= 0 ? prevIndex : current;
@@ -59,10 +59,10 @@ export function Gallery({ images }: GalleryProps) {
 	}, []);
 
 	const handleImageError = useCallback((index: number) => {
-		setVisibleImages((prev) => {
-			const next = prev.filter((_, i) => i !== index);
+		setVisibleImages((prev: GalleryImage[]) => {
+			const next = prev.filter((_: GalleryImage, i: number) => i !== index);
 
-			setLightboxIndex((current) => {
+			setLightboxIndex((current: number | null) => {
 				if (current === null) return null;
 				if (current === index) return null;
 				if (current > index) return current - 1;
@@ -80,12 +80,12 @@ export function Gallery({ images }: GalleryProps) {
 		<>
 			<div className="gallery-wrapper">
 				<div className="gallery">
-					{visibleImages.map((image, index) => (
+					{visibleImages.map((image: GalleryImage, index: number) => (
 						<div
 							key={index}
 							className="gallery-item"
 							onClick={() => openLightbox(index)}
-							onKeyDown={(e) => {
+							onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
 								if (e.key === 'Enter' || e.key === ' ') {
 									e.preventDefault();
 									openLightbox(index);

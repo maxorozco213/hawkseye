@@ -1,13 +1,15 @@
 {
-  "extends": "./node_modules/astro/tsconfigs/strict.json",
-  "include": [
-    ".astro/types.d.ts",
-    "**/*"
-  ],
-  "exclude": [
-    "dist"
-  ],
+  "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    "jsx": "react-jsx"
-  }
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "verbatimModuleSyntax": false,
+    "baseUrl": ".",
+    "paths": {
+      "lib/*": ["src/lib/*"],
+      "components/*": ["src/components/*"],
+      "pages/*": ["src/pages/*"]
+    }
+  },
+  "include": [".astro/types.d.ts", "**/*"]
 }

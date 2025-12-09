@@ -8,6 +8,8 @@ const albums = defineCollection({
       title: z.string(),
       description: z.string().optional(),
       date: z.coerce.date(),
+      endDate: z.coerce.date().optional(),
+      location: z.string().optional(),
       // Use string instead of image() so missing/broken symlinks don't fail the build.
       cover: z.string(),
       featured: z.boolean().default(false),

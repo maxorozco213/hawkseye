@@ -22,6 +22,7 @@
 	"devDependencies": {
 		"@astrojs/check": "^0.9.6",
 		"dotenv": "^17.2.3",
+		"prettier": "^3.7.4",
 		"tsx": "^4.21.0",
 		"typescript": "^5.9.3"
 	}

@@ -1,10 +1,9 @@
-import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeftIcon } from 'components/icons/ChevronLeftIcon';
+import { ChevronRightIcon } from 'components/icons/ChevronRightIcon';
+import { CloseIcon } from 'components/icons/CloseIcon';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { GalleryImage } from './Gallery';
-import { CloseIcon } from './icons/CloseIcon';
-import { ChevronLeftIcon } from './icons/ChevronLeftIcon';
-import { ChevronRightIcon } from './icons/ChevronRightIcon';
 
 interface LightboxProps {
 	images: GalleryImage[];
@@ -81,13 +80,13 @@ function LightboxContent({ images, currentIndex, onClose, onNext, onPrev }: Ligh
 	}, [onClose]);
 
 	// Touch gesture handling
-	const handleTouchStart = useCallback((e: React.TouchEvent) => {
+	const handleTouchStart = useCallback((e: TouchEvent<HTMLDivElement>) => {
 		const touch = e.touches[0];
 		touchStartRef.current = { x: touch.clientX, y: touch.clientY };
 		touchMoveRef.current = null;
 	}, []);
 
-	const handleTouchMove = useCallback((e: React.TouchEvent) => {
+	const handleTouchMove = useCallback((e: TouchEvent<HTMLDivElement>) => {
 		const touch = e.touches[0];
 		touchMoveRef.current = { x: touch.clientX, y: touch.clientY };
 	}, []);
@@ -121,7 +120,7 @@ function LightboxContent({ images, currentIndex, onClose, onNext, onPrev }: Ligh
 	}, [hasPrev, hasNext, onPrev, onNext, onClose]);
 
 	// Handle click outside image to close
-	const handleBackdropClick = useCallback((e: React.MouseEvent) => {
+	const handleBackdropClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
 		if (e.target === containerRef.current) {
 			onClose();
 		}

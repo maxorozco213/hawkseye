@@ -1,0 +1,28 @@
+---
+import { getCollection } from 'astro:content'
+import Layout from '../../layouts/Layout.astro'
+import { DashboardContent } from './components/DashboardContent'
+
+const albums = await getCollection('albums')
+const sortedAlbums = albums.sort(
+   (a, b) => b.data.date.getTime() - a.data.date.getTime()
+)
+---
+
+<Layout
+   title="Dashboard | Photo Portfolio"
+   description="Upload new photos to your albums"
+   currentPath="/dashboard"
+>
+   <main>
+      <header class="page-header">
+         <h1 class="page-header__title">Dashboard</h1>
+      </header>
+
+      <DashboardContent client:load albums={sortedAlbums} />
+   </main>
+</Layout>
+
+<style is:global>
+   @import './index.css';
+</style>

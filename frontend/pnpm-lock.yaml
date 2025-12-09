@@ -36,6 +36,9 @@ importers:
       dotenv:
         specifier: ^17.2.3
         version: 17.2.3
+      prettier:
+        specifier: ^3.7.4
+        version: 3.7.4
       tsx:
         specifier: ^4.21.0
         version: 4.21.0

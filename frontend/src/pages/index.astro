@@ -1,9 +1,9 @@
 ---
 import { getImage } from 'astro:assets'
 import { getCollection } from 'astro:content'
-import type { GalleryImage } from '../components/Gallery'
-import { Gallery } from '../components/Gallery'
 import Layout from '../layouts/Layout.astro'
+import type { GalleryImage } from './albums/components/Gallery'
+import { Gallery } from './albums/components/Gallery'
 
 // Get featured collection metadata
 const featuredCollection = await getCollection('featured')
@@ -110,16 +110,5 @@ const galleryImages: GalleryImage[] = (
 </Layout>
 
 <style>
-   .empty-state {
-      text-align: center;
-      padding: var(--space-3xl) var(--space-lg);
-      color: var(--color-text-muted);
-   }
-
-   .empty-state code {
-      background-color: var(--color-bg-elevated);
-      padding: var(--space-xs) var(--space-sm);
-      border-radius: var(--radius-sm);
-      font-size: var(--font-size-sm);
-   }
+   @import './index.css';
 </style>

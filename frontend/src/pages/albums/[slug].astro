@@ -1,11 +1,12 @@
 ---
-import { getImage } from 'astro:assets'
+// @ts-expect-error - Astro-specific module resolution
+import { getImage, type ImageMetadata } from 'astro:assets'
 import type { CollectionEntry } from 'astro:content'
 import { getCollection, render } from 'astro:content'
-import type { GalleryImage } from '../../components/Gallery'
-import { Gallery } from '../../components/Gallery'
 import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon'
 import Layout from '../../layouts/Layout.astro'
+import type { GalleryImage } from './components/Gallery'
+import { Gallery } from './components/Gallery'
 
 interface Props {
    album: CollectionEntry<'albums'>
@@ -23,7 +24,7 @@ const { album } = Astro.props
 const { Content } = await render(album)
 
 // Import all images from the album's images folder
-const allImages = import.meta.glob<{ default: ImageMetadata }>(
+const allImages: Record<string, { default: ImageMetadata }> = import.meta.glob(
    '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
    { eager: true }
 )
@@ -32,7 +33,7 @@ const allImages = import.meta.glob<{ default: ImageMetadata }>(
 const albumPath = `/src/content/albums/${album.id}/images/`
 const albumImages = Object.entries(allImages)
    .filter(([path]) => path.startsWith(albumPath))
-   .map(([_, module]) => module.default)
+   .map(([, module]) => (module as { default: ImageMetadata }).default)
 
 // Generate optimized images with responsive sizes
 const galleryImages: GalleryImage[] = (
@@ -136,18 +137,5 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 </Layout>
 
 <style>
-   .album-content {
-      margin-bottom: var(--space-xl);
-   }
-
-   .album-content :global(p) {
-      max-width: 65ch;
-      margin: 0 auto;
-   }
-
-   .empty-state {
-      text-align: center;
-      padding: var(--space-3xl) var(--space-lg);
-      color: var(--color-text-muted);
-   }
+   @import './[slug].css';
 </style>

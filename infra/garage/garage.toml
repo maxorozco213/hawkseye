@@ -7,6 +7,7 @@ replication_factor = 1
 
 rpc_bind_addr = "[::]:3901"
 # 32-byte hex required by Garage; static value for local dev only
+rpc_secret_file = "/etc/secret_file.txt"
 bootstrap_peers = []
 
 [s3_api]
