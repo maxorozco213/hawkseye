@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useCallback, useRef, useState } from 'react';
 
 export interface FileNode {
@@ -198,4 +199,3 @@ export function useFileUpload() {
 		handleDrop,
 	};
 }
-

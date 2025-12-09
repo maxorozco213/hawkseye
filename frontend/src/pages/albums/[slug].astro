@@ -5,8 +5,8 @@ import type { CollectionEntry } from 'astro:content'
 import { getCollection, render } from 'astro:content'
 import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon'
 import Layout from '../../layouts/Layout.astro'
-import type { GalleryImage } from './components/Gallery'
-import { Gallery } from './components/Gallery'
+import type { GalleryImage } from '../../components/gallery/Gallery'
+import { Gallery } from '../../components/gallery/Gallery'
 
 interface Props {
    album: CollectionEntry<'albums'>
@@ -137,5 +137,5 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 </Layout>
 
 <style>
-   @import './[slug].css';
+   @import '../../styles/pages/albums/[slug].css';
 </style>

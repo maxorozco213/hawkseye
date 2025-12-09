@@ -2,8 +2,8 @@
 import { getImage } from 'astro:assets'
 import { getCollection } from 'astro:content'
 import Layout from '../layouts/Layout.astro'
-import type { GalleryImage } from './albums/components/Gallery'
-import { Gallery } from './albums/components/Gallery'
+import type { GalleryImage } from '../components/gallery/Gallery'
+import { Gallery } from '../components/gallery/Gallery'
 
 // Get featured collection metadata
 const featuredCollection = await getCollection('featured')
@@ -110,5 +110,5 @@ const galleryImages: GalleryImage[] = (
 </Layout>
 
 <style>
-   @import './index.css';
+   @import '../styles/pages/index.css';
 </style>

@@ -1,4 +1,4 @@
-import type { FileNode, TreeNode } from '../lib/hooks/useFileUpload';
+import type { FileNode, TreeNode } from 'lib/hooks/useFileUpload';
 
 interface FilePreviewProps {
 	tree: TreeNode | null;
@@ -133,4 +133,3 @@ export function FilePreview({
 		</div>
 	);
 }
-

@@ -2,7 +2,7 @@
 import type { CollectionEntry } from 'astro:content'
 import { getCollection } from 'astro:content'
 import Layout from '../../layouts/Layout.astro'
-import AlbumCard from './components/AlbumCard.astro'
+import AlbumCard from '../../components/albums/AlbumCard.astro'
 
 const albums = await getCollection('albums')
 
@@ -50,5 +50,5 @@ const sortedAlbums = albums.sort(
 </Layout>
 
 <style>
-   @import './index.css';
+   @import '../../styles/pages/albums/index.css';
 </style>

@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { useFileUpload } from '../../../lib/hooks/useFileUpload';
+import { useFileUpload } from 'lib/hooks/useFileUpload';
 import { FilePreview } from './FilePreview';
 
 interface Album {
@@ -169,4 +169,3 @@ export function UploadForm({ albums }: UploadFormProps) {
 		</div>
 	);
 }
-
