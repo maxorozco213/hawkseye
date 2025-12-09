@@ -89,9 +89,11 @@ const sortedAlbums = albums.sort(
                         type="file"
                         accept="image/*"
                         multiple
-                        webkitdirectory
-                        mozdirectory
-                        directory
+                        {...{
+                           webkitdirectory: '',
+                           mozdirectory: '',
+                           directory: '',
+                        } as any}
                         required
                         aria-label="Upload photos or folders"
                      />
