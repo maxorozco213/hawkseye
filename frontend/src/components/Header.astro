@@ -13,6 +13,9 @@ const { currentPath = '/' } = Astro.props
             class="site-header__logo"
             src="/favicon.png"
             alt="Maximilian H. Orozco"
+            width="48"
+            height="42"
+            fetchpriority="high"
          />
          <a href="/"> Maximilian H. Orozco </a>
       </div>
@@ -76,7 +79,8 @@ const { currentPath = '/' } = Astro.props
       display: flex;
       align-items: center;
       justify-content: center;
-      max-width: 50px;
+      width: 48px;
+      height: 42px;
       font-size: var(--font-size-lg);
       font-weight: 700;
       letter-spacing: -0.02em;

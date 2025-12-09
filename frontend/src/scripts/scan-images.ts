@@ -213,33 +213,24 @@ async function main() {
   const projectRoot = join(__dirname, '../..');
   config({ path: join(projectRoot, '.env') });
   
-//   const imageDir = process.env.IMAGE_DIRECTORY;
-  const imageDir = "../source";
+  const imageDir = process.env.IMAGE_DIRECTORY?.trim();
+  const skipScan = process.env.SKIP_SCAN === 'true';
+  const isCI = process.env.CI === 'true';
 
-  if (!imageDir || imageDir.trim() === '') {
-    // If not set, check if we're in a CI/build environment
-    const isCI = process.env.CI === 'true';
-    const skipScan = process.env.SKIP_SCAN === 'true';
-    
-    if (isCI || skipScan) {
-      console.warn('WARNING: IMAGE_DIRECTORY not set, skipping image scan');
-      console.warn('This is normal in CI environments where images are already symlinked');
-      return;
-    }
-    
-    console.error('ERROR: IMAGE_DIRECTORY environment variable is not set');
-    console.error('Please create a .env file in the project root with:');
-    console.error('IMAGE_DIRECTORY=/path/to/your/images');
-    console.error('\nOr set it as an environment variable:');
-    console.error('export IMAGE_DIRECTORY=/path/to/your/images');
-    console.error('\nTo skip scanning (e.g., in CI), set: SKIP_SCAN=true');
-    process.exit(1);
+  if (skipScan || isCI) {
+    console.warn('Skipping image scan (SKIP_SCAN=true or CI detected)');
+    return;
+  }
+
+  if (!imageDir) {
+    console.warn('IMAGE_DIRECTORY is not set. Skipping image scan. Set IMAGE_DIRECTORY in frontend/.env to enable scanning.');
+    return;
   }
 
   if (!existsSync(imageDir)) {
-    console.error(`ERROR: Image directory does not exist: ${imageDir}`);
-    console.error('Please check that the path is correct in your .env file');
-    process.exit(1);
+    console.warn(`Image directory does not exist: ${imageDir}`);
+    console.warn('Set IMAGE_DIRECTORY to a valid path or use SKIP_SCAN=true to skip scanning during builds.');
+    return;
   }
 
   const contentDir = join(process.cwd(), 'src', 'content');
@@ -348,4 +339,3 @@ main().catch((error) => {
   console.error('Error scanning images:', error);
   process.exit(1);
 });
-
