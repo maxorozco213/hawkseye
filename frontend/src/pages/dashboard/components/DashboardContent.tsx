@@ -1,7 +1,7 @@
+import { AlbumModal } from 'components/AlbumModal';
+import { AlbumsList } from 'components/AlbumsList';
+import { useModal } from 'lib/hooks/useModal';
 import { useEffect, useRef } from 'react';
-import { useModal } from '../lib/hooks/useModal';
-import { AlbumModal } from '../pages/albums/components/AlbumModal';
-import { AlbumsList } from '../pages/albums/components/AlbumsList';
 import { UploadForm } from './UploadForm';
 
 interface Album {

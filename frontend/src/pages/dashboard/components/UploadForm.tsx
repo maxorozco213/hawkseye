@@ -1,5 +1,5 @@
-import { useRef, useCallback } from 'react';
-import { useFileUpload } from '../lib/hooks/useFileUpload';
+import { useCallback, useRef } from 'react';
+import { useFileUpload } from '../../../lib/hooks/useFileUpload';
 import { FilePreview } from './FilePreview';
 
 interface Album {
