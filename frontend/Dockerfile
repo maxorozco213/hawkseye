@@ -24,7 +24,7 @@ WORKDIR /usr/share/nginx/html
 # Copy build output
 COPY --from=build /app/dist ./
 
-# Nginx config with reverse proxy placeholder for backend (/api)
+# Nginx config with reverse proxy placeholder for auth service (/api)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 8080

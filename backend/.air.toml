@@ -1,0 +1,12 @@
+# Basic Air config for local development
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/authservice ./cmd/authservice"
+bin = "tmp/authservice"
+exclude_dir = ["tmp", "vendor"]
+include_ext = ["go"]
+
+[log]
+time = true
