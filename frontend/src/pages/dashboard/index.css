@@ -118,7 +118,6 @@
 }
 
 .select-wrapper::after {
-  content: 'v';
   position: absolute;
   right: var(--space-md);
   top: 50%;
