@@ -41,7 +41,7 @@ services:
       - auth_db_data:/var/lib/postgresql/data
 
   garage:
-    image: garagehq/garage:latest
+    image: dxflrs/garage:090dbb412aff0afcbd42183ec12fa62c15bde58b
     command: ["garage", "server", "-c", "/etc/garage.toml"]
     volumes:
       - garage_data:/var/lib/garage

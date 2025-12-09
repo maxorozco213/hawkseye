@@ -49,8 +49,9 @@ services:
       - auth_db_data:/var/lib/postgresql/data
 
   garage:
-    image: garagehq/garage:latest
-    command: ["garage", "server", "-c", "/etc/garage.toml"]
+    image: dxflrs/garage:090dbb412aff0afcbd42183ec12fa62c15bde58b
+    entrypoint: ["/garage", "-c", "/etc/garage.toml"]
+    command: ["server"]
     ports:
       - "3900:3900" # S3-compatible API
       - "3901:3901" # Garage RPC
