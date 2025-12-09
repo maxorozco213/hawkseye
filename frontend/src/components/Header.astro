@@ -15,7 +15,6 @@ const { currentPath = '/' } = Astro.props
             alt="Maximilian H. Orozco"
             width="48"
             height="42"
-            fetchpriority="high"
          />
          <a href="/"> Maximilian H. Orozco </a>
       </div>
@@ -39,94 +38,28 @@ const { currentPath = '/' } = Astro.props
          >
             Albums
          </a>
+         <a
+            href="/dashboard"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath.startsWith('/dashboard') },
+            ]}
+         >
+            Dashboard
+         </a>
+         <button
+            type="button"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath === '/logout' },
+            ]}
+         >
+            Logout
+         </button>
       </nav>
    </div>
 </header>
 
 <style>
-   .site-header {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background-color: rgba(10, 10, 10, 0.9);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--color-border-subtle);
-   }
-
-   .site-header__inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: var(--space-sm) var(--space-md);
-   }
-
-   @media (min-width: 768px) {
-      .site-header__inner {
-         padding: var(--space-md) var(--space-lg);
-      }
-   }
-
-   @media (min-width: 1024px) {
-      .site-header__inner {
-         padding: var(--space-md) var(--space-xl);
-      }
-   }
-
-   .site-header__logo {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 48px;
-      height: 42px;
-      font-size: var(--font-size-lg);
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--color-text);
-      transition: opacity var(--transition-fast);
-   }
-
-   .site-header__logo:hover {
-      opacity: 0.8;
-   }
-
-   .site-header__logo-container {
-      display: flex;
-      align-items: center;
-      gap: var(--space-xs);
-   }
-
-   @media (min-width: 768px) {
-      .site-header__nav {
-         gap: var(--space-sm);
-      }
-   }
-
-   .site-header__link {
-      font-size: var(--font-size-sm);
-      color: var(--color-text-muted);
-      padding: var(--space-xs) var(--space-sm);
-      border-radius: var(--radius-sm);
-      transition:
-         color var(--transition-fast),
-         background-color var(--transition-fast);
-   }
-
-   @media (min-width: 768px) {
-      .site-header__link {
-         padding: var(--space-sm) var(--space-md);
-      }
-   }
-
-   .site-header__link:hover {
-      color: var(--color-text);
-      background-color: var(--color-bg-elevated);
-   }
-
-   .site-header__link.is-active {
-      color: var(--color-text);
-      background-color: var(--color-bg-elevated);
-   }
+   @import './Header.css';
 </style>

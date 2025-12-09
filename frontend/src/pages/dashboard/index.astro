@@ -1,0 +1,358 @@
+---
+import { getCollection } from 'astro:content'
+import Layout from '../../layouts/Layout.astro'
+
+const albums = await getCollection('albums')
+const sortedAlbums = albums.sort(
+   (a, b) => b.data.date.getTime() - a.data.date.getTime()
+)
+---
+
+<Layout
+   title="Dashboard | Photo Portfolio"
+   description="Upload new photos to your albums"
+   currentPath="/dashboard"
+>
+   <main>
+      <header class="page-header">
+         <h1 class="page-header__title">Dashboard</h1>
+      </header>
+
+      <section class="dashboard container">
+         <div class="card">
+            <div class="card__header">
+               <div>
+                  <p class="eyebrow">Upload</p>
+                  <h2 class="card__title">Add new photos</h2>
+                  <p class="card__subtitle">
+                     Choose an album, drop in your images, and keep notes for
+                     context.
+                  </p>
+               </div>
+               <span class="badge">JPG · PNG · WebP</span>
+            </div>
+
+            <form
+               class="upload-form"
+               method="post"
+               enctype="multipart/form-data"
+            >
+               <div class="form-group">
+                  <label class="form-label" for="album">Album</label>
+                  <div class="select-wrapper">
+                     {
+                        sortedAlbums.length > 0 ? (
+                           <select
+                              id="album"
+                              name="album"
+                              class="form-control"
+                              required
+                           >
+                              {sortedAlbums.map((album) => (
+                                 <option value={album.id}>
+                                    {album.data.title}
+                                 </option>
+                              ))}
+                           </select>
+                        ) : (
+                           <select
+                              id="album"
+                              name="album"
+                              class="form-control"
+                              disabled
+                           >
+                              <option>Create an album to enable uploads</option>
+                           </select>
+                        )
+                     }
+                  </div>
+                  {
+                     sortedAlbums.length === 0 && (
+                        <p class="form-help">
+                           Add an album under content to start uploading photos.
+                        </p>
+                     )
+                  }
+               </div>
+
+               <div class="form-group">
+                  <div class="form-label-row">
+                     <label class="form-label" for="photos">
+                        Photos or folders
+                     </label>
+                     <span class="pill">Files or directories</span>
+                  </div>
+                  <div class="dropzone">
+                     <input
+                        id="photos"
+                        name="photos"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        webkitdirectory
+                        mozdirectory
+                        directory
+                        required
+                        aria-label="Upload photos or folders"
+                     />
+                     <div class="dropzone__content">
+                        <p class="dropzone__title">
+                           Drag & drop photos or folders here, or click to
+                           browse
+                        </p>
+                        <p class="dropzone__subtitle">
+                           High-resolution files are optimized automatically
+                           after upload. Selecting a folder keeps its structure.
+                        </p>
+                     </div>
+                  </div>
+               </div>
+
+               <div class="form-group">
+                  <label class="form-label" for="notes">Notes (optional)</label>
+                  <textarea
+                     id="notes"
+                     name="notes"
+                     class="form-control"
+                     rows="3"
+                     placeholder="Shot list, location, lighting notes..."
+                  ></textarea>
+               </div>
+
+               <div class="form-actions">
+                  <button
+                     class="button button--primary"
+                     type="submit"
+                     disabled={sortedAlbums.length === 0}
+                  >
+                     Upload photos
+                  </button>
+                  <p class="form-help">
+                     Files are associated with the selected album. You can
+                     always reorganize later.
+                  </p>
+               </div>
+            </form>
+         </div>
+
+         <aside class="card card--secondary">
+            <div class="card__header">
+               <div>
+                  <p class="eyebrow">Albums</p>
+                  <h2 class="card__title">Where your uploads go</h2>
+                  <p class="card__subtitle">
+                     Keep albums tidy so uploads stay grouped and easy to find.
+                  </p>
+               </div>
+            </div>
+
+            {
+               sortedAlbums.length > 0 ? (
+                  <ul class="album-list">
+                     {sortedAlbums.map((album) => (
+                        <li class="album-list__item">
+                           <div class="album-list__title">
+                              {album.data.title}
+                           </div>
+                           <div class="album-list__meta">
+                              <time datetime={album.data.date.toISOString()}>
+                                 {album.data.date.toLocaleDateString('en-US', {
+                                    year: 'numeric',
+                                    month: 'short',
+                                    day: 'numeric',
+                                 })}
+                              </time>
+                              {album.data.description && (
+                                 <span>· {album.data.description}</span>
+                              )}
+                           </div>
+                        </li>
+                     ))}
+                  </ul>
+               ) : (
+                  <div class="empty-hint">
+                     <p>No albums yet.</p>
+                     <p class="form-help">
+                        Create one first so new photos have a home.
+                     </p>
+                  </div>
+               )
+            }
+
+            <div class="card__divider" aria-hidden="true"></div>
+
+            <div class="album-create">
+               <p class="eyebrow">Create</p>
+               <h3 class="card__title">New album</h3>
+               <p class="card__subtitle">
+                  Spin up an album so uploads have a destination right away.
+               </p>
+
+               <button
+                  class="button button--primary"
+                  type="button"
+                  data-album-modal-open
+                  aria-expanded="false"
+                  aria-controls="album-modal"
+               >
+                  Start a new album
+               </button>
+            </div>
+         </aside>
+      </section>
+   </main>
+
+   <div
+      class="modal"
+      id="album-modal"
+      data-album-modal
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="album-modal-title"
+      hidden
+   >
+      <div class="modal__backdrop" data-album-modal-close></div>
+      <div class="modal__dialog" data-album-dialog>
+         <div class="modal__header">
+            <div>
+               <p class="eyebrow">Create</p>
+               <h3 class="modal__title" id="album-modal-title">New album</h3>
+               <p class="card__subtitle">Create a new album.</p>
+            </div>
+            <button
+               class="modal__close"
+               type="button"
+               data-album-modal-close
+               aria-label="Close album creation"
+            >
+               Close
+            </button>
+         </div>
+
+         <form class="upload-form" method="post">
+            <div class="form-group">
+               <label class="form-label" for="album-title">Title</label>
+               <input
+                  id="album-title"
+                  name="album-title"
+                  type="text"
+                  class="form-control"
+                  placeholder="Beach Day 2024"
+                  required
+               />
+            </div>
+
+            <div class="form-group">
+               <label class="form-label" for="album-date">Date</label>
+               <input
+                  id="album-date"
+                  name="album-date"
+                  type="date"
+                  class="form-control"
+                  value={new Date().toISOString().split('T')[0]}
+                  required
+               />
+            </div>
+
+            <div class="form-group">
+               <label class="form-label" for="album-cover">
+                  Cover image path or URL
+               </label>
+               <input
+                  id="album-cover"
+                  name="album-cover"
+                  type="text"
+                  class="form-control"
+                  placeholder="/src/content/albums/slug/cover.jpg"
+                  required
+               />
+               <p class="form-help">
+                  Use a path that will exist in content; the backend will
+                  validate it.
+               </p>
+            </div>
+
+            <div class="form-group">
+               <label class="form-label" for="album-description">
+                  Description (optional)
+               </label>
+               <textarea
+                  id="album-description"
+                  name="album-description"
+                  class="form-control"
+                  rows="2"
+                  placeholder="Sunset session at Ocean Beach"></textarea>
+            </div>
+
+            <div class="form-actions">
+               <button class="button button--primary" type="submit">
+                  Create album
+               </button>
+               <button class="button" type="button" data-album-modal-close>
+                  Cancel
+               </button>
+               <p class="form-help">
+                  Albums appear above once created, then you can upload to them
+                  immediately.
+               </p>
+            </div>
+         </form>
+      </div>
+   </div>
+</Layout>
+
+<style>
+   @import './index.css';
+</style>
+
+<script>
+   const openButton = document.querySelector(
+      '[data-album-modal-open]'
+   ) as HTMLElement | null
+   const modal = document.querySelector(
+      '[data-album-modal]'
+   ) as HTMLElement | null
+   const dialog = modal?.querySelector('[data-album-dialog]')
+   const closeTargets = modal?.querySelectorAll('[data-album-modal-close]')
+   const firstField = modal?.querySelector(
+      'input, textarea, select'
+   ) as HTMLElement | null
+
+   const openModal = () => {
+      if (!modal || !dialog) return
+      modal.hidden = false
+      requestAnimationFrame(() => modal.classList.add('is-open'))
+      openButton?.setAttribute('aria-expanded', 'true')
+      firstField?.focus()
+   }
+
+   const closeModal = () => {
+      if (!modal) return
+      modal.classList.remove('is-open')
+      openButton?.setAttribute('aria-expanded', 'false')
+      openButton?.focus()
+      setTimeout(() => {
+         modal.hidden = true
+      }, 200)
+   }
+
+   openButton?.addEventListener('click', openModal)
+   closeTargets?.forEach((button) =>
+      button.addEventListener('click', (event) => {
+         event.preventDefault()
+         closeModal()
+      })
+   )
+
+   document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+         closeModal()
+      }
+   })
+
+   modal?.addEventListener('click', (event) => {
+      if (event.target === modal) {
+         closeModal()
+      }
+   })
+</script>
