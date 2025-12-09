@@ -6,19 +6,19 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/ports"
+	"github.com/maximilian/photo-portfolio/auth/internal/interfaces"
 )
 
 var ErrNotImplemented = errors.New("not implemented")
 
 type Service struct {
-	users  ports.UserRepository
-	tokens ports.TokenIssuer
-	blobs  ports.BlobStore
+	users  interfaces.UserRepository
+	tokens interfaces.TokenIssuer
+	blobs  interfaces.BlobStore
 	logger *slog.Logger
 }
 
-func NewService(users ports.UserRepository, tokens ports.TokenIssuer, blobs ports.BlobStore, logger *slog.Logger) *Service {
+func NewService(users interfaces.UserRepository, tokens interfaces.TokenIssuer, blobs interfaces.BlobStore, logger *slog.Logger) *Service {
 	return &Service{
 		users:  users,
 		tokens: tokens,
@@ -40,9 +40,9 @@ func (s *Service) Health(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) SignUp(ctx context.Context, email, password string) (ports.User, error) {
+func (s *Service) SignUp(ctx context.Context, email, password string) (interfaces.User, error) {
 	s.logger.Info("sign-up invoked", "email", email)
-	return ports.User{}, fmt.Errorf("%w: signup", ErrNotImplemented)
+	return interfaces.User{}, fmt.Errorf("%w: signup", ErrNotImplemented)
 }
 
 func (s *Service) Login(ctx context.Context, email, password string) (string, error) {
@@ -50,20 +50,20 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 	return "", fmt.Errorf("%w: login", ErrNotImplemented)
 }
 
-func (s *Service) ValidateToken(ctx context.Context, token string) (ports.User, error) {
+func (s *Service) ValidateToken(ctx context.Context, token string) (interfaces.User, error) {
 	s.logger.Info("validate token invoked")
 	userID, err := s.tokens.ValidateToken(ctx, token)
 	if err != nil {
-		return ports.User{}, err
+		return interfaces.User{}, err
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return ports.User{}, fmt.Errorf("fetch user by id: %w", err)
+		return interfaces.User{}, fmt.Errorf("fetch user by id: %w", err)
 	}
 	return user, fmt.Errorf("%w: enrich user response", ErrNotImplemented)
 }
 
 type Repository interface {
-	ports.UserRepository
+	interfaces.UserRepository
 	Close(ctx context.Context) error
 }

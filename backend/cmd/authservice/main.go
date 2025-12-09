@@ -16,7 +16,7 @@ import (
 	"github.com/maximilian/photo-portfolio/auth/internal/adapters/storage/garage"
 	"github.com/maximilian/photo-portfolio/auth/internal/adapters/token"
 	"github.com/maximilian/photo-portfolio/auth/internal/config"
-	"github.com/maximilian/photo-portfolio/auth/internal/core/auth"
+	"github.com/maximilian/photo-portfolio/auth/internal/services/auth"
 )
 
 func main() {

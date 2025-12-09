@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/core/auth"
-	"github.com/maximilian/photo-portfolio/auth/internal/ports"
+	"github.com/maximilian/photo-portfolio/auth/internal/interfaces"
+	"github.com/maximilian/photo-portfolio/auth/internal/services/auth"
 )
 
-func New(port string, authService ports.AuthService, logger Logger) *http.Server {
+func New(port string, authService interfaces.AuthService, logger Logger) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
