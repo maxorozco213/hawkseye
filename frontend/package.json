@@ -7,8 +7,8 @@
 		"build": "npm run scan || true && astro build",
 		"preview": "astro preview",
 		"astro": "astro",
-		"scan": "tsx src/scripts/scan-images.ts",
-		"scan:watch": "tsx --watch src/scripts/scan-images.ts"
+		"scan": "node --experimental-strip-types src/scripts/scan-images.ts",
+		"scan:watch": "node --experimental-strip-types --watch src/scripts/scan-images.ts"
 	},
 	"dependencies": {
 		"@astrojs/react": "^4.4.2",

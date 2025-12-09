@@ -1,6 +1,10 @@
+import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GalleryImage } from './Gallery';
+import { CloseIcon } from './icons/CloseIcon';
+import { ChevronLeftIcon } from './icons/ChevronLeftIcon';
+import { ChevronRightIcon } from './icons/ChevronRightIcon';
 
 interface LightboxProps {
 	images: GalleryImage[];
@@ -9,26 +13,6 @@ interface LightboxProps {
 	onNext: () => void;
 	onPrev: () => void;
 }
-
-// SVG Icons as components
-const CloseIcon = () => (
-	<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-		<line x1="18" y1="6" x2="6" y2="18" />
-		<line x1="6" y1="6" x2="18" y2="18" />
-	</svg>
-);
-
-const ChevronLeftIcon = () => (
-	<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-		<polyline points="15 18 9 12 15 6" />
-	</svg>
-);
-
-const ChevronRightIcon = () => (
-	<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-		<polyline points="9 6 15 12 9 18" />
-	</svg>
-);
 
 function LightboxContent({ images, currentIndex, onClose, onNext, onPrev }: LightboxProps) {
 	const [isLoading, setIsLoading] = useState(true);

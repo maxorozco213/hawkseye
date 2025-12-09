@@ -10,16 +10,3 @@ services:
       - /app/node_modules
     environment:
       - NODE_ENV=development
-
-      # - BACKEND_HOST=backend
-      # - BACKEND_PORT=4000
-    # Uncomment when backend is added
-    # depends_on:
-    #   - backend
-
-  # backend:
-  #   image: your-backend-image
-  #   expose:
-  #     - "4000"
-  #   environment:
-  #     - NODE_ENV=production
