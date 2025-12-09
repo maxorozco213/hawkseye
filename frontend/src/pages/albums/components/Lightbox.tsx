@@ -1,9 +1,9 @@
+import { ChevronLeftIcon } from 'components/icons/ChevronLeftIcon';
+import { ChevronRightIcon } from 'components/icons/ChevronRightIcon';
+import { CloseIcon } from 'components/icons/CloseIcon';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { GalleryImage } from '../pages/albums/components/Gallery';
-import { ChevronLeftIcon } from './icons/ChevronLeftIcon';
-import { ChevronRightIcon } from './icons/ChevronRightIcon';
-import { CloseIcon } from './icons/CloseIcon';
+import type { GalleryImage } from './Gallery';
 
 interface LightboxProps {
 	images: GalleryImage[];
