@@ -1,0 +1,24 @@
+# Minimal single-node Garage configuration for local development
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+# Garage >=0.9 uses replication_factor/consistency_mode instead of replication_mode
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+# 32-byte hex required by Garage; static value for local dev only
+bootstrap_peers = []
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.garage.localhost"
+index = "index.html"
+
+[admin]
+api_bind_addr = "[::]:3903"
+

@@ -6,17 +6,51 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - NODE_ENV=production
+      - NODE_ENV=${NODE_ENV}
 
-      # - BACKEND_HOST=backend
-      # - BACKEND_PORT=4000
+      # - BACKEND_HOST=${BACKEND_HOST}
+      # - BACKEND_PORT=${BACKEND_PORT}
     # Uncomment when backend is added
     # depends_on:
-    #   - backend
+    #   - auth
 
-  # backend:
-  #   image: your-backend-image
-  #   expose:
-  #     - "4000"
-  #   environment:
-  #     - NODE_ENV=production
+  auth:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      - AUTH_HTTP_PORT=${AUTH_HTTP_PORT}
+      - AUTH_DATABASE_URL=${AUTH_DATABASE_URL}
+      - AUTH_LOG_LEVEL=${AUTH_LOG_LEVEL}
+      - GARAGE_S3_ENDPOINT=${GARAGE_S3_ENDPOINT}
+      - GARAGE_ACCESS_KEY=${GARAGE_ACCESS_KEY}
+      - GARAGE_SECRET_KEY=${GARAGE_SECRET_KEY}
+    expose:
+      - "4000"
+    depends_on:
+      - db
+      - garage
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+
+  garage:
+    image: dxflrs/garage:090dbb412aff0afcbd42183ec12fa62c15bde58b
+    command: ["garage", "server", "-c", "/etc/garage.toml"]
+    volumes:
+      - garage_data:/var/lib/garage
+      - ./infra/garage/garage.toml:/etc/garage.toml
+    expose:
+      - "3900"
+      - "3901"
+      - "3902"
+
+volumes:
+  auth_db_data:
+  garage_data:

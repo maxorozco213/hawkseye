@@ -84,6 +84,15 @@ The build process automatically runs the scan script before building.
 - `npm run scan` - Scan external image directory
 - `npm run scan:watch` - Watch mode for scanning (useful during development)
 
+## Auth Service & Infra
+
+- A Go-based auth service lives in `backend/` following a ports/adapters layout (`cmd/`, `internal/core`, `internal/adapters`).
+- `docker-compose.yml` now starts the auth API on `:4000`, Postgres (`db`), and Garage object storage (`garage`) alongside the frontend.
+- Garage pulls from the official GHCR image `ghcr.io/garagehq/garage` (Docker Hub mirror: `dxflrs/garage`); using the unqualified `garagehq/garage` name on Docker Hub fails.
+- Garage uses the bundled single-node config at `infra/garage/garage.toml`; tweak secrets before exposing beyond local development.
+- Defaults are wired for local development; override env vars (`AUTH_DATABASE_URL`, `GARAGE_S3_ENDPOINT`, etc.) as needed.
+- Compose environment values live in `.env` (git-ignored); adjust values there (e.g., `NODE_ENV`, log levels, DB/garage creds) before running dev or prod compose files.
+
 ### Environment Variables
 
 - `IMAGE_DIRECTORY` - Path to external image directory (required for scanning)
