@@ -1,6 +1,6 @@
 # Auth Service (Hexagonal)
 
-Go auth API organized with a hexagonal structure: the domain lives in `services`, the edges in `adapters`, and contracts in `interfaces`. `cmd` composes everything into a running service.
+Go auth API organized with a hexagonal structure: the domain lives in `services`, the edges in `adapters`, and contracts in `interfaces`. `cmd` composes everything into a running service. Module path is `photo-portfolio/auth` (imports are local, without a GitHub prefix).
 
 ## Layout
 

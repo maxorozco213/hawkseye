@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/httpserver"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/logger"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/postgres"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/storage/garage"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/token"
-	"github.com/maximilian/photo-portfolio/auth/internal/config"
-	"github.com/maximilian/photo-portfolio/auth/internal/services/auth"
+	"photo-portfolio/auth/internal/adapters/httpserver"
+	"photo-portfolio/auth/internal/adapters/logger"
+	"photo-portfolio/auth/internal/adapters/postgres"
+	"photo-portfolio/auth/internal/adapters/storage/garage"
+	"photo-portfolio/auth/internal/adapters/token"
+	"photo-portfolio/auth/internal/config"
+	"photo-portfolio/auth/internal/services/auth"
 )
 
 func main() {

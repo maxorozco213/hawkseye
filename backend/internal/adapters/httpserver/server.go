@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/interfaces"
-	"github.com/maximilian/photo-portfolio/auth/internal/services/auth"
+	"photo-portfolio/auth/internal/interfaces"
+	"photo-portfolio/auth/internal/services/auth"
 )
 
 func New(port string, authService interfaces.AuthService, logger Logger) *http.Server {

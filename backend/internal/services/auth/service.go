@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/interfaces"
+	"photo-portfolio/auth/internal/interfaces"
 )
 
 var ErrNotImplemented = errors.New("not implemented")
