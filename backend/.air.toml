@@ -3,8 +3,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-cmd = "go build -o ./tmp/authservice ./cmd/authservice"
-bin = "tmp/authservice"
+cmd = "GOPROXY=direct GOSUMDB=off go build -o ./tmp/authservice ./cmd/authservice"
+entrypoint = "./tmp/authservice"
 exclude_dir = ["tmp", "vendor"]
 include_ext = ["go"]
 

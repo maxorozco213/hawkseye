@@ -1,0 +1,29 @@
+services:
+  frontend:
+    build:
+      network: host
+    environment:
+      - HOST_UID=${UID:-1000}
+      - HOST_GID=${GID:-1000}
+    volumes:
+      - ./frontend:/app:Z
+      - frontend_node_modules:/app/node_modules
+
+  backend:
+    build:
+      network: host
+    environment:
+      - HOME=/tmp
+      - GOCACHE=/tmp/go-build
+      - HOST_UID=${UID:-1000}
+      - HOST_GID=${GID:-1000}
+    volumes:
+      - ./backend:/app:Z
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/tmp/go-build
+
+  garage:
+    volumes:
+      - garage_data:/var/lib/garage
+      - ./infra/garage/garage.toml:/etc/garage.toml:Z
+      - ./infra/garage/secret_file.txt:/etc/garage_rpc_secret:Z

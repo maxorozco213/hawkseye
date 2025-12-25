@@ -32,3 +32,6 @@ secret_file.txt
 hostname
 hosts
 resolv.conf
+
+# temp files
+backend/tmp/

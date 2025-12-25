@@ -1,9 +1,14 @@
 # syntax=docker/dockerfile:1
 
 FROM node:20-alpine AS build
+ENV HOME="/tmp"
+ENV COREPACK_HOME="/usr/local/share/corepack"
 ENV PNPM_HOME="/usr/local/share/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN mkdir -p "$COREPACK_HOME" \
+    && corepack enable \
+    && corepack prepare "pnpm@9.12.0" --activate \
+    && chmod -R a+rX "$COREPACK_HOME"
 
 WORKDIR /app
 
@@ -15,7 +20,6 @@ RUN pnpm install --frozen-lockfile
 # Copy source and build
 COPY frontend/. .
 RUN pnpm run build
-RUN pnpm run scan:watch
 
 # Serve with Nginx
 FROM nginx:alpine AS runner
