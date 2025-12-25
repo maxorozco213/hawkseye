@@ -3,6 +3,10 @@
 FROM golang:alpine
 
 ENV CGO_ENABLED=0 \
+    GOCACHE=/tmp/go-build \
+    GOMODCACHE=/go/pkg/mod \
+    GOPROXY=direct \
+    GOSUMDB=off \
     GO111MODULE=on \
     PATH="/go/bin:${PATH}"
 
@@ -11,9 +15,16 @@ WORKDIR /app
 RUN apk add --no-cache git \
     && go install github.com/air-verse/air@latest
 
+RUN apk add --no-cache su-exec
+
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+
 # Pre-fetch modules for better reload performance
 COPY go.mod go.sum ./ 
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN mkdir -p /opt/go/pkg/mod \
+    && GOMODCACHE=/opt/go/pkg/mod go mod download
 
 # Bring in source for live reload
 COPY . .

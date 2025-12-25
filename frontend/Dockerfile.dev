@@ -1,11 +1,22 @@
 # syntax=docker/dockerfile:1
 
 FROM node:20-alpine AS dev
+ENV HOME="/tmp"
+ENV COREPACK_HOME="/usr/local/share/corepack"
 ENV PNPM_HOME="/usr/local/share/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN mkdir -p "$COREPACK_HOME" \
+    && corepack enable \
+    && corepack prepare "pnpm@9.12.0" --activate \
+    && chmod -R a+rX "$COREPACK_HOME"
 
 WORKDIR /app
+
+RUN apk add --no-cache su-exec
+
+COPY frontend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # Enable dev-friendly settings so HMR works over Docker
 ENV NODE_ENV=development \
@@ -17,7 +28,7 @@ ENV NODE_ENV=development \
 # Install dependencies first for better layer caching
 COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY frontend/package.json ./package.json
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile 
 
 # Bring in the source
 COPY frontend/. .
