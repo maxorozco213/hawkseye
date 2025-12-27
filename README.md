@@ -13,6 +13,36 @@ A minimal, responsive photo portfolio built with Astro and React.
 
 ## Setup
 
+## Quick Start (Docker, recommended)
+
+### Development (Ubuntu/Debian/etc.)
+
+```bash
+docker compose up --build
+```
+
+Visit `http://localhost:8080` (Astro dev server inside the container).
+
+### Development (Fedora / SELinux)
+
+```bash
+UID=$(id -u) GID=$(id -g) docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
+```
+
+The Fedora override:
+- applies `:Z` labels for SELinux
+- uses container entrypoints to fix volume ownership before dropping to your UID/GID
+
+### Production (Nginx)
+
+```bash
+docker compose -f docker-compose.prod.yml up --build
+```
+
+Visit `http://localhost:8080` (Nginx serves the built site).
+
+## Local Dev (no Docker)
+
 ### 1. Install Dependencies
 
 ```bash
@@ -88,15 +118,24 @@ The build process automatically runs the scan script before building.
 
 - A Go-based auth service lives in `backend/` following a ports/adapters layout (`cmd/`, `internal/core`, `internal/adapters`).
 - `docker-compose.yml` now starts the auth API on `:4000`, Postgres (`db`), and Garage object storage (`garage`) alongside the frontend.
+- Fedora (SELinux): use `docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build` to apply `:Z` relabels and host UID/GID handling.
 - Garage pulls from the official GHCR image `ghcr.io/garagehq/garage` (Docker Hub mirror: `dxflrs/garage`); using the unqualified `garagehq/garage` name on Docker Hub fails.
-- Garage uses the bundled single-node config at `infra/garage/garage.toml`; tweak secrets before exposing beyond local development.
+- Garage uses the bundled single-node config at `infra/garage/garage.toml` with the secret at `/etc/garage_rpc_secret` (bind-mounted from `infra/garage/secret_file.txt`); for local dev, `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true` is set in Compose.
 - Defaults are wired for local development; override env vars (`AUTH_DATABASE_URL`, `GARAGE_S3_ENDPOINT`, etc.) as needed.
 - Compose environment values live in `.env` (git-ignored); adjust values there (e.g., `NODE_ENV`, log levels, DB/garage creds) before running dev or prod compose files.
+- The backend dev container uses `GOPROXY=direct` and `GOSUMDB=off` to avoid blocked `proxy.golang.org`/`sum.golang.org`; override if you rely on the proxy.
 
 ### Environment Variables
 
 - `IMAGE_DIRECTORY` - Path to external image directory (required for scanning)
 - `SKIP_SCAN` - Set to `true` to skip image scanning (useful in CI/CD)
+
+### Ports
+
+- Frontend dev server: `8080`
+- Backend API: `4000`
+- Postgres: `5432`
+- Garage: `3900` (S3), `3901` (RPC), `3902` (Admin API)
 
 ## How It Works
 

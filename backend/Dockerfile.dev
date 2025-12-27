@@ -2,9 +2,7 @@
 
 FROM golang:alpine
 
-ENV CGO_ENABLED=0 \
-    GO111MODULE=on \
-    PATH="/go/bin:${PATH}"
+ENV PATH="/go/bin:${PATH}"
 
 WORKDIR /app
 
@@ -13,7 +11,7 @@ RUN apk add --no-cache git \
 
 # Pre-fetch modules for better reload performance
 COPY go.mod go.sum ./ 
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN go mod download
 
 # Bring in source for live reload
 COPY . .
