@@ -1,14 +1,9 @@
 # syntax=docker/dockerfile:1
 
 FROM node:20-alpine AS build
-ENV HOME="/tmp"
-ENV COREPACK_HOME="/usr/local/share/corepack"
-ENV PNPM_HOME="/usr/local/share/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-RUN mkdir -p "$COREPACK_HOME" \
-    && corepack enable \
-    && corepack prepare "pnpm@9.12.0" --activate \
-    && chmod -R a+rX "$COREPACK_HOME"
+
+RUN corepack enable \
+    && corepack prepare "pnpm@9.12.0" --activate
 
 WORKDIR /app
 

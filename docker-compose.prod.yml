@@ -8,9 +8,6 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV}
 
-      # - BACKEND_HOST=${BACKEND_HOST}
-      # - BACKEND_PORT=${BACKEND_PORT}
-
   backend:
     build:
       context: ./backend
