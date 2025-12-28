@@ -119,14 +119,13 @@ export function AlbumModal({
 
 					<div className="form-group">
 						<label className="form-label" htmlFor="album-cover">
-							Cover image path or URL
+							Cover image path or URL (optional)
 						</label>
 						<input
 							id="album-cover"
 							name="album-cover"
 							type="text"
 							className="form-control"
-							required
 						/>
 						<p className="form-help"></p>
 					</div>
@@ -163,4 +162,3 @@ export function AlbumModal({
 		</div>
 	);
 }
-
