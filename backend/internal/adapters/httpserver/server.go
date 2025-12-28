@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/services/auth"
 	"time"
-
-	"github.com/maximilian/photo-portfolio/auth/internal/core/auth"
-	"github.com/maximilian/photo-portfolio/auth/internal/ports"
 )
 
-func New(port string, authService ports.AuthService, logger Logger) *http.Server {
+func New(port string, authService interfaces.AuthService, logger Logger) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

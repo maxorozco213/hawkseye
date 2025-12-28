@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	users "photo-portfolio/auth/internal/core/models"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/maximilian/photo-portfolio/auth/internal/ports"
 )
 
 type Repository struct {
@@ -69,19 +68,19 @@ func (r *Repository) Health(ctx context.Context) error {
 	return r.db.PingContext(ctx)
 }
 
-func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string) (ports.User, error) {
+func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string) (users.User, error) {
 	r.logger.Info("create user placeholder", "email", email)
-	return ports.User{}, errors.New("create user not implemented")
+	return users.User{}, errors.New("create user not implemented")
 }
 
-func (r *Repository) FindByEmail(ctx context.Context, email string) (ports.User, string, error) {
+func (r *Repository) FindByEmail(ctx context.Context, email string) (users.User, string, error) {
 	r.logger.Info("find user placeholder", "email", email)
-	return ports.User{}, "", errors.New("find user not implemented")
+	return users.User{}, "", errors.New("find user not implemented")
 }
 
-func (r *Repository) FindByID(ctx context.Context, id string) (ports.User, error) {
+func (r *Repository) FindByID(ctx context.Context, id string) (users.User, error) {
 	r.logger.Info("find user by id placeholder", "id", id)
-	return ports.User{}, errors.New("find user by id not implemented")
+	return users.User{}, errors.New("find user by id not implemented")
 }
 
 type Noop struct {
@@ -98,16 +97,4 @@ func (n *Noop) Close(context.Context) error {
 
 func (n *Noop) Health(context.Context) error {
 	return errors.New("database repository not configured")
-}
-
-func (n *Noop) CreateUser(context.Context, string, string) (ports.User, error) {
-	return ports.User{}, errors.New("create user not available")
-}
-
-func (n *Noop) FindByEmail(context.Context, string) (ports.User, string, error) {
-	return ports.User{}, "", errors.New("find user not available")
-}
-
-func (n *Noop) FindByID(context.Context, string) (ports.User, error) {
-	return ports.User{}, errors.New("find user not available")
 }

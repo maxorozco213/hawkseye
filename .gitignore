@@ -33,5 +33,6 @@ hostname
 hosts
 resolv.conf
 
-# temp files
+# temporary files
 backend/tmp/
+authservice

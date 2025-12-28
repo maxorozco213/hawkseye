@@ -10,20 +10,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/httpserver"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/logger"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/postgres"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/storage/garage"
-	"github.com/maximilian/photo-portfolio/auth/internal/adapters/token"
-	"github.com/maximilian/photo-portfolio/auth/internal/config"
-	"github.com/maximilian/photo-portfolio/auth/internal/core/auth"
+	"photo-portfolio/auth/internal/adapters/httpserver"
+	"photo-portfolio/auth/internal/adapters/logger"
+	"photo-portfolio/auth/internal/adapters/postgres"
+	"photo-portfolio/auth/internal/adapters/storage/garage"
+	"photo-portfolio/auth/internal/adapters/token"
+	"photo-portfolio/auth/internal/core/services/auth"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	cfg, err := config.FromEnv()
+	cfg, err := garage.FromEnv()
 	if err != nil {
 		log.Fatalf("invalid configuration: %v", err)
 	}
@@ -58,7 +57,7 @@ func main() {
 	}
 }
 
-func connectPostgres(ctx context.Context, cfg config.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
+func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
 	log = log.With("component", "postgres")
 
 	repo, err := postgres.New(ctx, cfg.DatabaseURL, log)

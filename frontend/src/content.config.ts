@@ -11,7 +11,7 @@ const albums = defineCollection({
       endDate: z.coerce.date().optional(),
       location: z.string().optional(),
       // Use string instead of image() so missing/broken symlinks don't fail the build.
-      cover: z.string(),
+      cover: z.string().optional(),
       featured: z.boolean().default(false),
     }),
 });

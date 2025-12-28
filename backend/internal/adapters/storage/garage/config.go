@@ -1,4 +1,4 @@
-package config
+package garage
 
 import (
 	"fmt"
@@ -25,7 +25,7 @@ func FromEnv() (Config, error) {
 
 	return Config{
 		HTTPPort:        valueOrDefault("AUTH_HTTP_PORT", "4000"),
-		DatabaseURL:     valueOrDefault("AUTH_DATABASE_URL", "postgres://auth@db:5432/auth?sslmode=disable"),
+		DatabaseURL:     valueOrDefault("AUTH_DATABASE_URL", "postgres://auth:auth@db:5432/auth?sslmode=disable"),
 		GarageEndpoint:  valueOrDefault("GARAGE_S3_ENDPOINT", "http://garage:3900"),
 		GarageAccessKey: os.Getenv("GARAGE_ACCESS_KEY"),
 		GarageSecretKey: os.Getenv("GARAGE_SECRET_KEY"),

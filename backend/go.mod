@@ -1,4 +1,4 @@
-module github.com/maximilian/photo-portfolio/auth
+module photo-portfolio/auth
 
 go 1.22
 
