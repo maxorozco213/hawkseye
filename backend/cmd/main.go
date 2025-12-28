@@ -15,15 +15,14 @@ import (
 	"photo-portfolio/auth/internal/adapters/postgres"
 	"photo-portfolio/auth/internal/adapters/storage/garage"
 	"photo-portfolio/auth/internal/adapters/token"
-	"photo-portfolio/auth/internal/config"
-	"photo-portfolio/auth/internal/services/auth"
+	"photo-portfolio/auth/internal/core/services/auth"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	cfg, err := config.FromEnv()
+	cfg, err := garage.FromEnv()
 	if err != nil {
 		log.Fatalf("invalid configuration: %v", err)
 	}
@@ -58,7 +57,7 @@ func main() {
 	}
 }
 
-func connectPostgres(ctx context.Context, cfg config.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
+func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
 	log = log.With("component", "postgres")
 
 	repo, err := postgres.New(ctx, cfg.DatabaseURL, log)

@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	users "photo-portfolio/auth/internal/core/models"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"photo-portfolio/auth/internal/interfaces"
 )
 
 type Repository struct {
@@ -69,19 +68,19 @@ func (r *Repository) Health(ctx context.Context) error {
 	return r.db.PingContext(ctx)
 }
 
-func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string) (interfaces.User, error) {
+func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string) (users.User, error) {
 	r.logger.Info("create user placeholder", "email", email)
-	return interfaces.User{}, errors.New("create user not implemented")
+	return users.User{}, errors.New("create user not implemented")
 }
 
-func (r *Repository) FindByEmail(ctx context.Context, email string) (interfaces.User, string, error) {
+func (r *Repository) FindByEmail(ctx context.Context, email string) (users.User, string, error) {
 	r.logger.Info("find user placeholder", "email", email)
-	return interfaces.User{}, "", errors.New("find user not implemented")
+	return users.User{}, "", errors.New("find user not implemented")
 }
 
-func (r *Repository) FindByID(ctx context.Context, id string) (interfaces.User, error) {
+func (r *Repository) FindByID(ctx context.Context, id string) (users.User, error) {
 	r.logger.Info("find user by id placeholder", "id", id)
-	return interfaces.User{}, errors.New("find user by id not implemented")
+	return users.User{}, errors.New("find user by id not implemented")
 }
 
 type Noop struct {

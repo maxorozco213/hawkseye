@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-
-	"photo-portfolio/auth/internal/interfaces"
+	"photo-portfolio/auth/internal/core/interfaces"
+	users "photo-portfolio/auth/internal/core/models"
 )
 
 var ErrNotImplemented = errors.New("not implemented")
@@ -40,9 +40,9 @@ func (s *Service) Health(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) SignUp(ctx context.Context, email, password string) (interfaces.User, error) {
+func (s *Service) SignUp(ctx context.Context, email, password string) (users.User, error) {
 	s.logger.Info("sign-up invoked", "email", email)
-	return interfaces.User{}, fmt.Errorf("%w: signup", ErrNotImplemented)
+	return users.User{}, fmt.Errorf("%w: signup", ErrNotImplemented)
 }
 
 func (s *Service) Login(ctx context.Context, email, password string) (string, error) {
@@ -50,15 +50,15 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 	return "", fmt.Errorf("%w: login", ErrNotImplemented)
 }
 
-func (s *Service) ValidateToken(ctx context.Context, token string) (interfaces.User, error) {
+func (s *Service) ValidateToken(ctx context.Context, token string) (users.User, error) {
 	s.logger.Info("validate token invoked")
 	userID, err := s.tokens.ValidateToken(ctx, token)
 	if err != nil {
-		return interfaces.User{}, err
+		return users.User{}, err
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return interfaces.User{}, fmt.Errorf("fetch user by id: %w", err)
+		return users.User{}, fmt.Errorf("fetch user by id: %w", err)
 	}
 	return user, fmt.Errorf("%w: enrich user response", ErrNotImplemented)
 }

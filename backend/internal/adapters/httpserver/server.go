@@ -5,10 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/services/auth"
 	"time"
-
-	"photo-portfolio/auth/internal/interfaces"
-	"photo-portfolio/auth/internal/services/auth"
 )
 
 func New(port string, authService interfaces.AuthService, logger Logger) *http.Server {

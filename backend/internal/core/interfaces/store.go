@@ -1,4 +1,6 @@
-package interfaces 
+package interfaces
+
+import "context"
 
 type BlobStore interface {
 	Health(ctx context.Context) error
