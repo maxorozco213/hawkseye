@@ -1,3 +1,4 @@
+import { apiClient } from 'lib/httpClient';
 import { useEffect, useRef } from 'react';
 
 interface AlbumModalProps {
@@ -31,6 +32,17 @@ export function AlbumModal({
 		}
 	};
 
+	const handleOnSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+		e.preventDefault();
+		const formData = new FormData(e.currentTarget);
+
+		await apiClient.post('/albums', formData, {
+			headers: {
+				'Content-Type': 'multipart/form-data',
+			},
+		});
+	};
+
 	if (!isOpen) return null;
 
 	return (
@@ -61,7 +73,11 @@ export function AlbumModal({
 					</button>
 				</div>
 
-				<form className="upload-form" method="post">
+				<form
+					className="upload-form"
+					method="post"
+					onSubmit={handleOnSubmit}
+				>
 					<div className="form-group">
 						<label className="form-label" htmlFor="album-title">
 							Title
