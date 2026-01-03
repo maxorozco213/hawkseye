@@ -48,6 +48,16 @@ services:
     volumes:
       - auth_db_data:/var/lib/postgresql/data
 
+  pgadmin:
+    image: dpage/pgadmin4
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@example.com
+      - PGADMIN_DEFAULT_PASSWORD=test
+    ports:
+      - "5454:80"
+    depends_on:
+      - db
+
   garage:
     image: dxflrs/garage:090dbb412aff0afcbd42183ec12fa62c15bde58b
     entrypoint: ["/garage", "-c", "/etc/garage.toml"]

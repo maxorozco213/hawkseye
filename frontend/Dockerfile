@@ -7,6 +7,9 @@ RUN corepack enable \
 
 WORKDIR /app
 
+# Disable Astro telemetry during build.
+ENV ASTRO_TELEMETRY_DISABLED=1
+
 # Install dependencies with pnpm (uses lockfile)
 COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY frontend/package.json ./package.json
