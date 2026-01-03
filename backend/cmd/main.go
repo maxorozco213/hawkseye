@@ -12,8 +12,8 @@ import (
 
 	"photo-portfolio/auth/internal/adapters/httpserver"
 	"photo-portfolio/auth/internal/adapters/logger"
-	"photo-portfolio/auth/internal/adapters/postgres"
 	"photo-portfolio/auth/internal/adapters/storage/garage"
+	"photo-portfolio/auth/internal/adapters/storage/postgres"
 	"photo-portfolio/auth/internal/adapters/token"
 	"photo-portfolio/auth/internal/core/services/auth"
 )
@@ -49,6 +49,7 @@ func main() {
 
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+
 	defer cancel()
 
 	rootLogger.Info("shutting down auth service")
