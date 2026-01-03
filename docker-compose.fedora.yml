@@ -1,4 +1,8 @@
 services:
+  ingress:
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:Z
+
   frontend:
     volumes:
       - ./frontend:/app:Z

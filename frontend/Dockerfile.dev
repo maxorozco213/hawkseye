@@ -17,7 +17,7 @@ RUN pnpm install --frozen-lockfile
 # Bring in the source
 COPY frontend/. .
 
-EXPOSE 8080
+EXPOSE 3000
 
 # Run Astro dev with explicit host/port so the websocket is reachable
-CMD ["pnpm", "exec", "astro", "dev", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["pnpm", "exec", "astro", "dev", "--host", "0.0.0.0", "--port", "3000"]

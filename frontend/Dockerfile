@@ -29,7 +29,7 @@ COPY --from=build /app/dist ./
 # Nginx config with reverse proxy placeholder for auth service (/api)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-EXPOSE 8080
+EXPOSE 3000
 
 # Default command
 CMD ["nginx", "-g", "daemon off;"]

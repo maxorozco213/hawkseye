@@ -53,13 +53,16 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 func (s *Service) ValidateToken(ctx context.Context, token string) (users.User, error) {
 	s.logger.Info("validate token invoked")
 	userID, err := s.tokens.ValidateToken(ctx, token)
+
 	if err != nil {
 		return users.User{}, err
 	}
+
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
 		return users.User{}, fmt.Errorf("fetch user by id: %w", err)
 	}
+
 	return user, fmt.Errorf("%w: enrich user response", ErrNotImplemented)
 }
 

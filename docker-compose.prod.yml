@@ -22,8 +22,6 @@ services:
       - GARAGE_S3_ENDPOINT=${GARAGE_S3_ENDPOINT}
       - GARAGE_ACCESS_KEY=${GARAGE_ACCESS_KEY}
       - GARAGE_SECRET_KEY=${GARAGE_SECRET_KEY}
-    expose:
-      - "4000"
     depends_on:
       - db
       - garage
