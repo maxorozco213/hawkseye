@@ -1,85 +1,22 @@
 ---
-import { getImage } from 'astro:assets'
 import { getCollection } from 'astro:content'
+import { SearchableGallery } from '../components/gallery/SearchableGallery'
 import Layout from '../layouts/Layout.astro'
-import type { GalleryImage } from '../components/gallery/Gallery'
-import { Gallery } from '../components/gallery/Gallery'
+import { buildGalleryImages } from '../lib/photoLibrary'
 
-// Get featured collection metadata
 const featuredCollection = await getCollection('featured')
 const featuredData = featuredCollection[0]?.data ?? {
    title: 'Featured',
    subtitle: 'A little bit of this, a little bit of that.',
 }
-
-// Import all images from the featured images folder
-const allImages = import.meta.glob<{ default: ImageMetadata }>(
-   '/src/content/featured/images/*.{jpg,jpeg,png,webp,avif,gif}',
-   { eager: true }
-)
-
-// Generate optimized images with responsive sizes
-const galleryImages: GalleryImage[] = (
-   await Promise.all(
-      Object.entries(allImages).map(async ([path, module], index) => {
-         try {
-            const image = module.default
-
-            // Generate full-size image for lightbox
-            const fullImage = await getImage({
-               src: image,
-               format: 'webp',
-               quality: 85,
-            })
-
-            // Generate thumbnail for gallery
-            const thumbImage = await getImage({
-               src: image,
-               width: 800,
-               format: 'webp',
-               quality: 80,
-            })
-
-            // Generate srcset for responsive loading
-            const widths = [320, 640, 800]
-            const srcSetImages = await Promise.all(
-               widths.map(async (width) => {
-                  const img = await getImage({
-                     src: image,
-                     width,
-                     format: 'webp',
-                     quality: 80,
-                  })
-                  return `${img.src} ${width}w`
-               })
-            )
-
-            // Extract filename for alt text
-            const filename =
-               path
-                  .split('/')
-                  .pop()
-                  ?.replace(/\.[^/.]+$/, '') ?? `Image ${index + 1}`
-
-            return {
-               src: fullImage.src,
-               thumbSrc: thumbImage.src,
-               alt: filename.replace(/[-_]/g, ' '),
-               width: thumbImage.attributes.width as number,
-               height: thumbImage.attributes.height as number,
-               srcSet: srcSetImages.join(', '),
-               sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
-            }
-         } catch (error) {
-            console.warn(
-               `Skipping featured image ${path} (index ${index + 1}):`,
-               error
-            )
-            return null
-         }
-      })
+const photos = (await getCollection('photos'))
+   .filter((photo) => photo.data.featured)
+   .sort(
+      (left, right) =>
+         (right.data.date?.getTime() ?? 0) -
+         (left.data.date?.getTime() ?? 0)
    )
-).filter(Boolean) as GalleryImage[]
+const galleryImages = await buildGalleryImages(photos)
 ---
 
 <Layout
@@ -99,10 +36,10 @@ const galleryImages: GalleryImage[] = (
 
       {
          galleryImages.length > 0 ? (
-            <Gallery images={galleryImages} client:load />
+            <SearchableGallery images={galleryImages} client:load />
          ) : (
             <div class="empty-state">
-               <p>Empty</p>
+               <p>No featured photos yet.</p>
             </div>
          )
       }

@@ -26,7 +26,7 @@ WORKDIR /usr/share/nginx/html
 # Copy build output
 COPY --from=build /app/dist ./
 
-# Nginx config with reverse proxy placeholder for auth service (/api)
+# Nginx config for static routes; legacy API paths stay unavailable.
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 8080

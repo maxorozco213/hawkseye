@@ -345,8 +345,9 @@ p {
    Album Grid (Albums Page)
    -------------------------------------------------------------------------- */
 .album-grid {
-  display: grid;
-  grid-template-columns: repeat(var(--album-grid-columns), 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-md);
   width: 100%;
   max-width: 1600px;
@@ -356,10 +357,18 @@ p {
   box-sizing: border-box;
 }
 
+.album-grid > .album-card {
+  flex: 0 1 100%;
+}
+
 @media (min-width: 768px) {
   .album-grid {
     gap: var(--space-lg);
     padding: var(--space-lg) var(--space-xl);
+  }
+
+  .album-grid > .album-card {
+    flex-basis: calc(50% - var(--space-md));
   }
 }
 
@@ -367,6 +376,10 @@ p {
   .album-grid {
     gap: var(--space-xl);
     padding: var(--space-xl) var(--space-2xl);
+  }
+
+  .album-grid > .album-card {
+    flex-basis: calc(33.333% - var(--space-xl));
   }
 }
 
@@ -703,4 +716,3 @@ p {
     scroll-behavior: auto;
   }
 }
-

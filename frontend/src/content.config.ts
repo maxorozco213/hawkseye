@@ -11,7 +11,27 @@ const albums = defineCollection({
     location: z.string().optional(),
     // Use string instead of image() so missing/broken symlinks don't fail the build.
     cover: z.string().optional(),
+    tags: z.array(z.string()).default([]),
     featured: z.boolean().default(false),
+    generatedBy: z.string().optional(),
+  }),
+});
+
+const photos = defineCollection({
+  loader: glob({ pattern: '**/index.json', base: './src/content/photos' }),
+  schema: z.object({
+    title: z.string(),
+    alt: z.string(),
+    date: z.coerce.date().optional(),
+    location: z.string().optional(),
+    type: z.string().optional(),
+    tags: z.array(z.string()).default([]),
+    albums: z.array(z.string()).default([]),
+    featured: z.boolean().default(false),
+    metadata: z
+      .record(z.union([z.string(), z.array(z.string())]))
+      .default({}),
+    image: z.string(),
   }),
 });
 
@@ -23,4 +43,4 @@ const featured = defineCollection({
   }),
 });
 
-export const collections = { albums, featured };
+export const collections = { albums, featured, photos };

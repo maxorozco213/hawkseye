@@ -7,6 +7,11 @@ const albums = await getCollection('albums')
 const sortedAlbums = albums.sort(
    (a, b) => b.data.date.getTime() - a.data.date.getTime()
 )
+const dashboardEnabled = import.meta.env.PUBLIC_ENABLE_DASHBOARD === 'true'
+
+if (!dashboardEnabled) {
+   return Astro.redirect('/albums')
+}
 ---
 
 <Layout

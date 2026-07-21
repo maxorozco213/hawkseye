@@ -1,12 +1,10 @@
 ---
-// @ts-expect-error - Astro-specific module resolution
-import { getImage, type ImageMetadata } from 'astro:assets'
 import type { CollectionEntry } from 'astro:content'
 import { getCollection, render } from 'astro:content'
 import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon'
+import { SearchableGallery } from '../../components/gallery/SearchableGallery'
 import Layout from '../../layouts/Layout.astro'
-import type { GalleryImage } from '../../components/gallery/Gallery'
-import { Gallery } from '../../components/gallery/Gallery'
+import { buildGalleryImages } from '../../lib/photoLibrary'
 
 interface Props {
    album: CollectionEntry<'albums'>
@@ -14,7 +12,7 @@ interface Props {
 
 export async function getStaticPaths() {
    const albums = await getCollection('albums')
-   return albums.map((album: CollectionEntry<'albums'>) => ({
+   return albums.map((album) => ({
       params: { slug: album.id },
       props: { album },
    }))
@@ -22,73 +20,14 @@ export async function getStaticPaths() {
 
 const { album } = Astro.props
 const { Content } = await render(album)
-
-// Import all images from the album's images folder
-const allImages: Record<string, { default: ImageMetadata }> = import.meta.glob(
-   '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
-   { eager: true }
-)
-
-// Filter images for this specific album
-const albumPath = `/src/content/albums/${album.id}/images/`
-const albumImages = Object.entries(allImages)
-   .filter(([path]) => path.startsWith(albumPath))
-   .map(([, module]) => (module as { default: ImageMetadata }).default)
-
-// Generate optimized images with responsive sizes
-const galleryImages: GalleryImage[] = (
-   await Promise.all(
-      albumImages.map(async (image, index) => {
-         try {
-            // Generate full-size image for lightbox
-            const fullImage = await getImage({
-               src: image,
-               format: 'webp',
-               quality: 85,
-            })
-
-            // Generate thumbnail for gallery
-            const thumbImage = await getImage({
-               src: image,
-               width: 800,
-               format: 'webp',
-               quality: 80,
-            })
-
-            // Generate srcset for responsive loading
-            const widths = [320, 640, 800]
-            const srcSetImages = await Promise.all(
-               widths.map(async (width) => {
-                  const img = await getImage({
-                     src: image,
-                     width,
-                     format: 'webp',
-                     quality: 80,
-                  })
-                  return `${img.src} ${width}w`
-               })
-            )
-
-            return {
-               src: fullImage.src,
-               thumbSrc: thumbImage.src,
-               alt: `${album.data.title} - Image ${index + 1}`,
-               width: thumbImage.attributes.width as number,
-               height: thumbImage.attributes.height as number,
-               srcSet: srcSetImages.join(', '),
-               sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
-            }
-         } catch (error) {
-            console.warn(
-               `Skipping image for album "${album.id}" (index ${index + 1}):`,
-               error
-            )
-            return null
-         }
-      })
+const photos = (await getCollection('photos'))
+   .filter((photo) => photo.data.albums.includes(album.id))
+   .sort(
+      (left, right) =>
+         (right.data.date?.getTime() ?? 0) -
+         (left.data.date?.getTime() ?? 0)
    )
-).filter(Boolean) as GalleryImage[]
-
+const galleryImages = await buildGalleryImages(photos)
 const formattedDate = new Intl.DateTimeFormat('en-US', {
    year: 'numeric',
    month: 'long',
@@ -102,7 +41,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
    currentPath={`/albums/${album.id}`}
 >
    <main>
-      <a href="/" class="back-link">
+      <a href="/albums" class="back-link">
          <ArrowLeftIcon />
          Back to albums
       </a>
@@ -110,8 +49,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
       <header class="page-header">
          <h1 class="page-header__title">{album.data.title}</h1>
          <p class="page-header__description">
-            <time datetime={album.data.date.toISOString()}>{formattedDate}</time
-            >
+            <time datetime={album.data.date.toISOString()}>{formattedDate}</time>
             {album.data.description && <span> · {album.data.description}</span>}
          </p>
       </header>
@@ -126,10 +64,10 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 
       {
          galleryImages.length > 0 ? (
-            <Gallery images={galleryImages} client:load />
+            <SearchableGallery images={galleryImages} client:load />
          ) : (
             <div class="empty-state">
-               <p>Empty</p>
+               <p>No photos use this album tag.</p>
             </div>
          )
       }

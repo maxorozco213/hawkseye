@@ -1,341 +1,415 @@
-import { config } from 'dotenv';
-import { existsSync } from 'fs';
-import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises';
-import { basename, extname, dirname as getDirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { createHash } from 'crypto'
+import { config } from 'dotenv'
+import { existsSync } from 'fs'
+import {
+   copyFile,
+   mkdir,
+   readFile,
+   readdir,
+   rm,
+   writeFile,
+} from 'fs/promises'
+import { basename, dirname, extname, join, relative, sep } from 'path'
+import { fileURLToPath } from 'url'
 
-// Load environment variables
-config();
+config()
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = getDirname(__filename);
+const scriptDirectory = dirname(fileURLToPath(import.meta.url))
+const IMAGE_EXTENSIONS = new Set([
+   '.jpg',
+   '.jpeg',
+   '.png',
+   '.webp',
+   '.avif',
+   '.gif',
+])
+const KNOWN_PHOTO_FIELDS = new Set([
+   'title',
+   'alt',
+   'date',
+   'location',
+   'type',
+   'tags',
+   'albums',
+   'featured',
+   'metadata',
+])
 
-interface AlbumData {
-  title: string;
-  description?: string;
-  date: string;
-  cover?: string;
-  featured?: boolean;
+type MetadataValue = string | string[]
+
+interface PhotoSidecar {
+   title?: string
+   alt?: string
+   date?: string
+   location?: string
+   type?: string
+   tags?: string[]
+   albums?: string[]
+   featured?: boolean
+   metadata?: Record<string, MetadataValue>
+   [key: string]: unknown
 }
 
-const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif'];
-
-async function scanDirectory(dirPath: string): Promise<string[]> {
-  const entries = await readdir(dirPath, { withFileTypes: true });
-  const images: string[] = [];
-
-  for (const entry of entries) {
-    const fullPath = join(dirPath, entry.name);
-    
-    if (entry.isDirectory()) {
-      const subImages = await scanDirectory(fullPath);
-
-      images.push(...subImages);
-
-    } else if (entry.isFile()) {
-      const ext = extname(entry.name).toLowerCase();
-		
-      if (IMAGE_EXTENSIONS.includes(ext)) {
-        images.push(fullPath);
-      }
-    }
-  }
-
-  return images;
+interface GeneratedPhoto {
+   id: string
+   sourcePath: string
+   title: string
+   alt: string
+   date?: string
+   location?: string
+   type?: string
+   tags: string[]
+   albums: string[]
+   featured: boolean
+   metadata: Record<string, MetadataValue>
+   image: string
 }
 
-async function findAlbums(imageDir: string): Promise<Map<string, string[]>> {
-  const albums = new Map<string, string[]>();
-  
-  if (!existsSync(imageDir)) {
-    console.warn(`Image directory does not exist: ${imageDir}`);
-    return albums;
-  }
-
-  const entries = await readdir(imageDir, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (entry.isDirectory()) {
-      // Skip special directories
-      if (entry.name === 'featured' || entry.name.startsWith('.')) {
-        continue;
-      }
-      
-      const albumPath = join(imageDir, entry.name);
-      const images = await scanDirectory(albumPath);
-      
-      if (images.length > 0) {
-        albums.set(entry.name, images);
-      }
-    }
-  }
-
-  return albums;
+interface ExistingAlbum {
+   title?: string
+   description?: string
+   date?: string
+   tags?: string[]
+   body?: string
 }
 
-async function findFeaturedImages(imageDir: string): Promise<string[]> {
-  const featuredDir = join(imageDir, 'featured');
-  
-  if (!existsSync(featuredDir)) {
-    return [];
-  }
+async function scanImages(directory: string): Promise<string[]> {
+   const entries = await readdir(directory, { withFileTypes: true })
+   const images: string[] = []
 
-  return await scanDirectory(featuredDir);
+   for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+
+      const fullPath = join(directory, entry.name)
+      if (entry.isDirectory()) {
+         images.push(...(await scanImages(fullPath)))
+      } else if (
+         entry.isFile() &&
+         IMAGE_EXTENSIONS.has(extname(entry.name).toLowerCase())
+      ) {
+         images.push(fullPath)
+      }
+   }
+
+   return images.sort((left, right) => left.localeCompare(right))
 }
 
-async function generateAlbumMetadata(
-  albumName: string,
-  images: string[],
-  contentDir: string
-): Promise<void> {
-  const albumDir = join(contentDir, 'albums', albumName);
-  const imagesDir = join(albumDir, 'images');
-  const indexPath = join(albumDir, 'index.md');
+async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
+   const extension = extname(imagePath)
+   const candidates = [
+      `${imagePath}.json`,
+      join(dirname(imagePath), `${basename(imagePath, extension)}.json`),
+   ]
 
-  // Create directories
-  await mkdir(imagesDir, { recursive: true });
+   for (const candidate of candidates) {
+      if (!existsSync(candidate)) continue
 
-  // Find cover image (first image)
-  const coverImage = images[0];
-  const coverRelative = `./images/${basename(coverImage)}`;
-
-  // Generate album metadata
-  const albumData: AlbumData = {
-    title: albumName
-      .split(/[-_]/)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' '),
-    description: `Album: ${albumName}`,
-    date: new Date().toISOString().split('T')[0],
-    cover: coverRelative,
-    featured: false,
-  };
-
-  // Check if existing metadata exists
-  if (existsSync(indexPath)) {
-    try {
-      const existingContent = await readFile(indexPath, 'utf-8');
-      const frontmatterMatch = existingContent.match(/^---\n([\s\S]*?)\n---/);
-      
-      if (frontmatterMatch) {
-        // Parse existing frontmatter and preserve custom fields
-        const existingFrontmatter = frontmatterMatch[1];
-        const titleMatch = existingFrontmatter.match(/title:\s*(.+)/);
-        const descMatch = existingFrontmatter.match(/description:\s*(.+)/);
-        const dateMatch = existingFrontmatter.match(/date:\s*(.+)/);
-        const featuredMatch = existingFrontmatter.match(/featured:\s*(.+)/);
-
-        if (titleMatch) albumData.title = titleMatch[1].trim().replace(/['"]/g, '');
-        if (descMatch) albumData.description = descMatch[1].trim().replace(/['"]/g, '');
-        if (dateMatch) albumData.date = dateMatch[1].trim();
-        if (featuredMatch) albumData.featured = featuredMatch[1].trim() === 'true';
-      }
-    } catch (error) {
-      console.warn(`Could not read existing metadata for ${albumName}:`, error);
-    }
-  }
-
-  // Write metadata file
-  const frontmatter = `---
-title: "${albumData.title}"
-description: "${albumData.description || ''}"
-date: ${albumData.date}
-cover: ${coverRelative}
-featured: ${albumData.featured}
----
-
-`;
-
-  await writeFile(indexPath, frontmatter, 'utf-8');
-
-  // Get list of current symlinks to clean up removed images
-  const currentSymlinks = new Set<string>();
-  if (existsSync(imagesDir)) {
-    try {
-      const existingFiles = await readdir(imagesDir);
-      for (const file of existingFiles) {
-        const filePath = join(imagesDir, file);
-        const stats = await stat(filePath);
-        if (stats.isSymbolicLink() || stats.isFile()) {
-          currentSymlinks.add(file);
-        }
-      }
-    } catch (error) {
-      // Directory might not exist yet, that's okay
-    }
-  }
-
-  // Create symlinks for images
-  const newImageNames = new Set<string>();
-  for (const imagePath of images) {
-    const imageName = basename(imagePath);
-    newImageNames.add(imageName);
-    const symlinkPath = join(imagesDir, imageName);
-
-    // Remove existing symlink/file if it exists
-    if (existsSync(symlinkPath)) {
-      const stats = await stat(symlinkPath);
-      if (stats.isSymbolicLink() || stats.isFile()) {
-        await import('fs/promises').then((fs) => fs.unlink(symlinkPath));
-      }
-    }
-
-    // Create symlink to external image
-    try {
-      await import('fs').then((fs) => {
-        fs.symlinkSync(imagePath, symlinkPath);
-      });
-    } catch (error: any) {
-      if (error.code !== 'EEXIST') {
-        console.warn(`Could not create symlink for ${imageName}:`, error.message);
-      }
-    }
-  }
-
-  // Clean up symlinks for images that no longer exist
-  for (const oldSymlink of currentSymlinks) {
-    if (!newImageNames.has(oldSymlink)) {
-      const symlinkPath = join(imagesDir, oldSymlink);
       try {
-        await import('fs/promises').then((fs) => fs.unlink(symlinkPath));
-        console.log(`  Removed old symlink: ${oldSymlink}`);
+         return JSON.parse(await readFile(candidate, 'utf8')) as PhotoSidecar
       } catch (error) {
-        // Ignore errors when cleaning up
+         throw new Error(`Invalid photo metadata ${candidate}: ${String(error)}`)
       }
-    }
-  }
+   }
 
-  console.log(`✓ Processed album "${albumName}" with ${images.length} images`);
+   return {}
+}
+
+function cleanList(values: unknown): string[] {
+   if (!Array.isArray(values)) return []
+   return Array.from(
+      new Set(
+         values
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => value.trim())
+            .filter(Boolean)
+      )
+   )
+}
+
+function slugify(value: string): string {
+   return (
+      value
+         .trim()
+         .toLowerCase()
+         .replace(/[^a-z0-9]+/g, '-')
+         .replace(/^-+|-+$/g, '') || 'untitled'
+   )
+}
+
+function titleFromName(value: string): string {
+   const extension = extname(value)
+   const name = extension ? value.slice(0, -extension.length) : value
+   return name
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ')
+}
+
+function photoID(relativePath: string): string {
+   const extension = extname(relativePath)
+   const pathWithoutExtension = extension
+      ? relativePath.slice(0, -extension.length)
+      : relativePath
+   const readable = slugify(pathWithoutExtension)
+   const hash = createHash('sha1').update(relativePath).digest('hex').slice(0, 8)
+   return `${readable}-${hash}`
+}
+
+function collectMetadata(sidecar: PhotoSidecar): Record<string, MetadataValue> {
+   const metadata: Record<string, MetadataValue> = {}
+
+   for (const [key, value] of Object.entries(sidecar.metadata ?? {})) {
+      if (typeof value === 'string') metadata[key] = value
+      else if (Array.isArray(value)) metadata[key] = cleanList(value)
+   }
+
+   for (const [key, value] of Object.entries(sidecar)) {
+      if (KNOWN_PHOTO_FIELDS.has(key)) continue
+      if (typeof value === 'string' || typeof value === 'number') {
+         metadata[key] = String(value)
+      } else if (Array.isArray(value)) {
+         const list = cleanList(value)
+         if (list.length) metadata[key] = list
+      }
+   }
+
+   return metadata
+}
+
+async function buildPhoto(
+   imageDirectory: string,
+   sourcePath: string
+): Promise<GeneratedPhoto> {
+   const relativePath = relative(imageDirectory, sourcePath)
+   const pathParts = relativePath.split(sep)
+   const sourceGroup = pathParts[0]
+   const isInTopLevelDirectory = pathParts.length > 1
+   const isFeaturedDirectory =
+      isInTopLevelDirectory && sourceGroup === 'featured'
+   const sidecar = await readPhotoSidecar(sourcePath)
+   const explicitAlbums = cleanList(sidecar.albums).map(slugify)
+   const defaultAlbums =
+      isInTopLevelDirectory && !isFeaturedDirectory
+         ? [slugify(sourceGroup)]
+         : []
+   const albums = Array.from(new Set([...defaultAlbums, ...explicitAlbums]))
+   const fallbackTitle = titleFromName(basename(sourcePath)) || 'Untitled photo'
+
+   return {
+      id: photoID(relativePath),
+      sourcePath,
+      title: sidecar.title?.trim() || fallbackTitle,
+      alt: sidecar.alt?.trim() || sidecar.title?.trim() || fallbackTitle,
+      date: sidecar.date?.trim() || undefined,
+      location: sidecar.location?.trim() || undefined,
+      type: sidecar.type?.trim() || undefined,
+      tags: cleanList(sidecar.tags),
+      albums,
+      featured: sidecar.featured ?? isFeaturedDirectory,
+      metadata: collectMetadata(sidecar),
+      image: `image${extname(sourcePath).toLowerCase()}`,
+   }
+}
+
+async function copyImage(sourcePath: string, destination: string) {
+   await copyFile(sourcePath, destination)
+}
+
+async function writePhotos(
+   contentDirectory: string,
+   photos: GeneratedPhoto[]
+) {
+   const photosDirectory = join(contentDirectory, 'photos')
+   await rm(photosDirectory, { recursive: true, force: true })
+   await mkdir(photosDirectory, { recursive: true })
+
+   for (const photo of photos) {
+      const photoDirectory = join(photosDirectory, photo.id)
+      await mkdir(photoDirectory, { recursive: true })
+      await copyImage(photo.sourcePath, join(photoDirectory, photo.image))
+
+      const { sourcePath: _, id: __, ...photoData } = photo
+      await writeFile(
+         join(photoDirectory, 'index.json'),
+         `${JSON.stringify(photoData, null, 2)}\n`,
+         'utf8'
+      )
+   }
+}
+
+function readFrontmatterValue(frontmatter: string, key: string) {
+   const match = frontmatter.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'))
+   return match?.[1]?.trim().replace(/^['"]|['"]$/g, '')
+}
+
+async function readExistingAlbum(indexPath: string): Promise<ExistingAlbum> {
+   if (!existsSync(indexPath)) return {}
+
+   const contents = await readFile(indexPath, 'utf8')
+   const match = contents.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
+   if (!match) return { body: contents }
+
+   let tags: string[] | undefined
+   const rawTags = readFrontmatterValue(match[1], 'tags')
+   if (rawTags) {
+      try {
+         tags = cleanList(JSON.parse(rawTags))
+      } catch {
+         tags = undefined
+      }
+   }
+
+   return {
+      title: readFrontmatterValue(match[1], 'title'),
+      description: readFrontmatterValue(match[1], 'description'),
+      date: readFrontmatterValue(match[1], 'date'),
+      tags,
+      body: match[2],
+   }
+}
+
+function newestPhotoDate(photos: GeneratedPhoto[]) {
+   return photos
+      .map((photo) => photo.date)
+      .filter((date): date is string => Boolean(date))
+      .sort()
+      .at(-1)
+}
+
+async function writeAlbums(
+   contentDirectory: string,
+   photos: GeneratedPhoto[]
+) {
+   const albumsDirectory = join(contentDirectory, 'albums')
+   await mkdir(albumsDirectory, { recursive: true })
+
+   const albumPhotos = new Map<string, GeneratedPhoto[]>()
+   for (const photo of photos) {
+      for (const album of photo.albums) {
+         const entries = albumPhotos.get(album) ?? []
+         entries.push(photo)
+         albumPhotos.set(album, entries)
+      }
+   }
+
+   const activeAlbums = new Set(albumPhotos.keys())
+   const existingDirectories = await readdir(albumsDirectory, {
+      withFileTypes: true,
+   })
+   for (const directory of existingDirectories) {
+      if (!directory.isDirectory() || activeAlbums.has(directory.name)) continue
+
+      const albumDirectory = join(albumsDirectory, directory.name)
+      const indexPath = join(albumDirectory, 'index.md')
+      if (
+         existsSync(indexPath) &&
+         (await readFile(indexPath, 'utf8')).includes(
+            'generatedBy: photo-library-scanner'
+         )
+      ) {
+         await rm(albumDirectory, { recursive: true, force: true })
+      }
+   }
+
+   for (const [album, entries] of albumPhotos) {
+      const albumDirectory = join(albumsDirectory, album)
+      const imagesDirectory = join(albumDirectory, 'images')
+      const indexPath = join(albumDirectory, 'index.md')
+      const existing = await readExistingAlbum(indexPath)
+      const coverPhoto = entries[0]
+      const coverName = `cover${extname(coverPhoto.sourcePath).toLowerCase()}`
+
+      await rm(imagesDirectory, { recursive: true, force: true })
+      await mkdir(imagesDirectory, { recursive: true })
+      await copyImage(coverPhoto.sourcePath, join(imagesDirectory, coverName))
+
+      const title = existing.title || titleFromName(album)
+      const description = existing.description || `Photos tagged for ${title}`
+      const date =
+         existing.date ||
+         newestPhotoDate(entries) ||
+         new Date().toISOString().slice(0, 10)
+      const tags = existing.tags ?? []
+      const body = existing.body?.trim() ? `\n${existing.body.trim()}\n` : '\n'
+      const frontmatter = [
+         '---',
+         `title: ${JSON.stringify(title)}`,
+         `description: ${JSON.stringify(description)}`,
+         `date: ${date}`,
+         `cover: ./images/${coverName}`,
+         `tags: ${JSON.stringify(tags)}`,
+         'featured: false',
+         'generatedBy: photo-library-scanner',
+         '---',
+      ].join('\n')
+
+      await writeFile(indexPath, `${frontmatter}${body}`, 'utf8')
+   }
+}
+
+async function ensureFeaturedMetadata(contentDirectory: string) {
+   const featuredDirectory = join(contentDirectory, 'featured')
+   const indexPath = join(featuredDirectory, 'index.md')
+   await mkdir(featuredDirectory, { recursive: true })
+   if (existsSync(indexPath)) return
+
+   await writeFile(
+      indexPath,
+      '---\ntitle: "Featured"\nsubtitle: "A little bit of this, a little bit of that."\n---\n',
+      'utf8'
+   )
 }
 
 async function main() {
-  // Try to load .env from project root
-  const projectRoot = join(__dirname, '../..');
-  config({ path: join(projectRoot, '.env') });
-  
-  const imageDir = process.env.IMAGE_DIRECTORY?.trim();
-  const skipScan = process.env.SKIP_SCAN === 'true';
-  const isCI = process.env.CI === 'true';
+   const frontendRoot = join(scriptDirectory, '../..')
+   config({ path: join(frontendRoot, '.env') })
 
-  if (skipScan || isCI) {
-    console.warn('Skipping image scan (SKIP_SCAN=true or CI detected)');
-    return;
-  }
+   if (process.env.SKIP_SCAN === 'true' || process.env.CI === 'true') {
+      console.warn('Skipping image scan (SKIP_SCAN=true or CI detected)')
+      return
+   }
 
-  if (!imageDir) {
-    console.warn('IMAGE_DIRECTORY is not set. Skipping image scan. Set IMAGE_DIRECTORY in frontend/.env to enable scanning.');
-    return;
-  }
+   const imageDirectory = process.env.IMAGE_DIRECTORY?.trim()
+   if (!imageDirectory) {
+      console.warn(
+         'IMAGE_DIRECTORY is not set. Skipping image scan. Set it in frontend/.env to enable static photos.'
+      )
+      return
+   }
+   if (!existsSync(imageDirectory)) {
+      throw new Error(`Image directory does not exist: ${imageDirectory}`)
+   }
 
-  if (!existsSync(imageDir)) {
-    console.warn(`Image directory does not exist: ${imageDir}`);
-    console.warn('Set IMAGE_DIRECTORY to a valid path or use SKIP_SCAN=true to skip scanning during builds.');
-    return;
-  }
+   const contentDirectory = join(frontendRoot, 'src', 'content')
+   const sourceImages = await scanImages(imageDirectory)
+   const photos = await Promise.all(
+      sourceImages.map((sourcePath) => buildPhoto(imageDirectory, sourcePath))
+   )
 
-  const contentDir = join(process.cwd(), 'src', 'content');
-  const albumsDir = join(contentDir, 'albums');
+   await mkdir(contentDirectory, { recursive: true })
+   await writePhotos(contentDirectory, photos)
+   await writeAlbums(contentDirectory, photos)
+   await ensureFeaturedMetadata(contentDirectory)
 
-  // Ensure albums directory exists
-  await mkdir(albumsDir, { recursive: true });
+   // Astro's content cache can retain entries after every matching file is
+   // removed. A scan always represents the complete source of truth, so force
+   // the next command to rebuild that cache from the generated files.
+   await Promise.all([
+      rm(join(frontendRoot, '.astro'), { recursive: true, force: true }),
+      rm(join(frontendRoot, 'node_modules', '.astro'), {
+         recursive: true,
+         force: true,
+      }),
+   ])
 
-  console.log(`Scanning image directory: ${imageDir}`);
-  const albums = await findAlbums(imageDir);
-
-  if (albums.size === 0) {
-    console.warn('No albums found in image directory');
-    return;
-  }
-
-  console.log(`Found ${albums.size} album(s)`);
-
-  for (const [albumName, images] of albums) {
-    await generateAlbumMetadata(albumName, images, contentDir);
-  }
-
-  // Handle featured images
-  console.log('\nScanning for featured images...');
-  const featuredImages = await findFeaturedImages(imageDir);
-  
-  const featuredDir = join(contentDir, 'featured', 'images');
-  await mkdir(featuredDir, { recursive: true });
-
-  // Get list of current featured symlinks to clean up removed images
-  const currentFeaturedSymlinks = new Set<string>();
-  if (existsSync(featuredDir)) {
-    try {
-      const existingFiles = await readdir(featuredDir);
-      for (const file of existingFiles) {
-        const filePath = join(featuredDir, file);
-        const stats = await stat(filePath);
-        if (stats.isSymbolicLink() || stats.isFile()) {
-          currentFeaturedSymlinks.add(file);
-        }
-      }
-    } catch (error) {
-      // Directory might not exist yet, that's okay
-    }
-  }
-
-  if (featuredImages.length > 0) {
-    const newFeaturedNames = new Set<string>();
-    
-    // Create symlinks for featured images
-    for (const imagePath of featuredImages) {
-      const imageName = basename(imagePath);
-      newFeaturedNames.add(imageName);
-      const symlinkPath = join(featuredDir, imageName);
-
-      // Remove existing symlink/file if it exists
-      if (existsSync(symlinkPath)) {
-        const stats = await stat(symlinkPath);
-        if (stats.isSymbolicLink() || stats.isFile()) {
-          await import('fs/promises').then((fs) => fs.unlink(symlinkPath));
-        }
-      }
-
-      // Create symlink to external image
-      try {
-        await import('fs').then((fs) => {
-          fs.symlinkSync(imagePath, symlinkPath);
-        });
-      } catch (error: any) {
-        if (error.code !== 'EEXIST') {
-          console.warn(`Could not create symlink for ${imageName}:`, error.message);
-        }
-      }
-    }
-
-    // Clean up symlinks for featured images that no longer exist
-    for (const oldSymlink of currentFeaturedSymlinks) {
-      if (!newFeaturedNames.has(oldSymlink)) {
-        const symlinkPath = join(featuredDir, oldSymlink);
-        try {
-          await import('fs/promises').then((fs) => fs.unlink(symlinkPath));
-          console.log(`  Removed old featured symlink: ${oldSymlink}`);
-        } catch (error) {
-          // Ignore errors when cleaning up
-        }
-      }
-    }
-
-    console.log(`✓ Processed ${featuredImages.length} featured image(s)`);
-  } else {
-    // Clean up all featured symlinks if no featured images exist
-    for (const oldSymlink of currentFeaturedSymlinks) {
-      const symlinkPath = join(featuredDir, oldSymlink);
-      try {
-        await import('fs/promises').then((fs) => fs.unlink(symlinkPath));
-      } catch (error) {
-        // Ignore errors when cleaning up
-      }
-    }
-  }
-
-  console.log('\n✓ Image scanning complete!');
+   const albumCount = new Set(photos.flatMap((photo) => photo.albums)).size
+   console.log(
+      `✓ Indexed ${photos.length} photo(s), ${albumCount} album tag(s), and ${photos.filter((photo) => photo.featured).length} featured photo(s)`
+   )
 }
 
 main().catch((error) => {
-  console.error('Error scanning images:', error);
-  process.exit(1);
-});
+   console.error('Error scanning images:', error)
+   process.exitCode = 1
+})

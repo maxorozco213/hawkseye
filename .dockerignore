@@ -2,8 +2,10 @@
 .gitignore
 node_modules
 frontend/node_modules
+frontend/.pnpm-store
 frontend/dist
 frontend/.astro
+photos
 .env
 .env.*
 npm-debug.log*

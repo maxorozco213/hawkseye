@@ -8,14 +8,16 @@ services:
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
+      - ${PHOTO_DIRECTORY:-./photos}:/photos:ro
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      BACKEND_HOST: ${BACKEND_HOST:-backend}
-      BACKEND_PORT: ${BACKEND_PORT:-4000}
+      IMAGE_DIRECTORY: /photos
+      PUBLIC_ENABLE_DASHBOARD: ${PUBLIC_ENABLE_DASHBOARD:-false}
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
 
   backend:
+    profiles: ["uploads"]
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
@@ -41,6 +43,7 @@ services:
       - go_build_cache:/tmp/go-build
 
   db:
+    profiles: ["uploads"]
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-auth}
@@ -57,6 +60,7 @@ services:
       retries: 20
 
   pgadmin:
+    profiles: ["uploads"]
     image: dpage/pgadmin4
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
@@ -68,6 +72,7 @@ services:
         condition: service_healthy
 
   garage:
+    profiles: ["uploads"]
     image: dxflrs/garage:v2.3.0
     entrypoint: ["/garage"]
     command: ["server", "--single-node", "--default-bucket"]

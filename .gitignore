@@ -5,6 +5,7 @@ dist/
 
 # dependencies
 node_modules/
+.pnpm-store/
 
 # logs
 npm-debug.log*
@@ -26,6 +27,7 @@ pnpm-debug.log*
 # content
 frontend/src/content/
 srv/
+photos/
 
 # garage
 secret_file.txt

@@ -4,6 +4,7 @@ interface Props {
 }
 
 const { currentPath = '/' } = Astro.props
+const dashboardEnabled = import.meta.env.PUBLIC_ENABLE_DASHBOARD === 'true'
 ---
 
 <header class="site-header">
@@ -39,23 +40,34 @@ const { currentPath = '/' } = Astro.props
             Albums
          </a>
          <a
-            href="/dashboard"
+            href="/about"
             class:list={[
                'site-header__link',
-               { 'is-active': currentPath.startsWith('/dashboard') },
+               { 'is-active': currentPath.startsWith('/about') },
             ]}
          >
-            Dashboard
+            About
          </a>
-         <button
-            type="button"
-            class:list={[
-               'site-header__link',
-               { 'is-active': currentPath === '/logout' },
-            ]}
-         >
-            Logout
-         </button>
+         {
+            dashboardEnabled && (
+               <>
+                  <a
+                     href="/dashboard"
+                     class:list={[
+                        'site-header__link',
+                        {
+                           'is-active': currentPath.startsWith('/dashboard'),
+                        },
+                     ]}
+                  >
+                     Dashboard
+                  </a>
+                  <button type="button" class="site-header__link">
+                     Logout
+                  </button>
+               </>
+            )
+         }
       </nav>
    </div>
 </header>

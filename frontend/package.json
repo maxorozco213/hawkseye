@@ -7,7 +7,7 @@
 		"dev": "astro dev",
 		"lint": "astro check",
 		"typecheck": "tsc --noEmit",
-		"build": "pnpm run scan || true && astro build",
+		"build": "pnpm run scan && astro build",
 		"preview": "astro preview",
 		"astro": "astro",
 		"scan": "tsx src/scripts/scan-images.ts",
@@ -20,7 +20,8 @@
 		"astro": "^5.16.4",
 		"axios": "^1.13.2",
 		"react": "^19.2.1",
-		"react-dom": "^19.2.1"
+		"react-dom": "^19.2.1",
+		"sharp": "^0.34.5"
 	},
 	"devDependencies": {
 		"@astrojs/check": "^0.9.6",

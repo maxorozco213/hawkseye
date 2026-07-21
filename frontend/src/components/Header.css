@@ -10,15 +10,20 @@
 
 .site-header__inner {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: var(--space-xs);
   max-width: 1400px;
   margin: 0 auto;
   padding: var(--space-sm) var(--space-md);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .site-header__inner {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: var(--space-lg);
     padding: var(--space-md) var(--space-lg);
   }
 }
@@ -49,12 +54,15 @@
 .site-header__logo-container {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-xs);
 }
 
 .site-header__nav {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: var(--space-xs);
 }
 

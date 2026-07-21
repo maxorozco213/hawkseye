@@ -5,10 +5,17 @@ export interface GalleryImage {
 	src: string;
 	thumbSrc: string;
 	alt: string;
+	title?: string;
 	width: number;
 	height: number;
 	srcSet?: string;
 	sizes?: string;
+	tags?: string[];
+	albums?: string[];
+	location?: string;
+	date?: string;
+	type?: string;
+	metadata?: Record<string, string | string[]>;
 }
 
 interface GalleryProps {
