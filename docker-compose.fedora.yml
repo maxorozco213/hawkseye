@@ -13,5 +13,4 @@ services:
   garage:
     volumes:
       - garage_data:/var/lib/garage
-      - ./infra/garage/garage.toml:/etc/garage.toml:Z
-      - ./infra/garage/secret_file.txt:/etc/garage_rpc_secret:Z
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro,Z

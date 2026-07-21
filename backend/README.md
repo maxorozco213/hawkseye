@@ -1,38 +1,47 @@
-# Auth Service (Hexagonal)
+# Photo Portfolio API
 
-Go auth API organized with a hexagonal structure: the domain lives in `services`, the edges in `adapters`, and contracts in `interfaces`. `cmd` composes everything into a running service. Module path is `photo-portfolio/auth` (imports are local, without a GitHub prefix).
+Go API organized with ports and adapters. `cmd/main.go` composes core services with HTTP, Postgres, Garage S3, in-memory token, and structured logging adapters.
 
 ## Layout
 
-```
+```text
 backend/
-├── cmd/authservice/        # Program entry; wires config + adapters into services
-├── internal/config/        # Env-driven configuration (ports, DSN, timeouts, log level)
-├── internal/interfaces/    # Hexagon interfaces (ports) for services/adapters
-├── internal/services/      # Domain/application logic (business rules)
-│   └── auth/               # Auth service implementation
-├── internal/adapters/      # Edge implementations of interfaces
-│   ├── httpserver/         # HTTP API (handlers map to service calls)
-│   ├── postgres/           # User repository (and noop fallback)
-│   ├── storage/garage/     # Object storage client
-│   ├── token/              # Token issuer (in-memory)
-│   └── logger/             # Structured logging helper
-├── Dockerfile*, go.mod     # Build and module metadata
-└── tmp/                    # Local scratch space (ignored)
+├── cmd/main.go                 # composition root and graceful shutdown
+├── internal/core/interfaces/  # service and storage ports
+├── internal/core/models/      # API/domain data
+├── internal/core/services/    # auth and photo behavior
+└── internal/adapters/         # HTTP, Postgres, Garage, token, logging
 ```
 
-## How the layers interact
+## Routes
 
-- `interfaces` define inbound and outbound contracts: service APIs plus repos/token/blob interfaces.
-- `services` depend only on `interfaces` to express business logic (e.g., auth workflows).
-- `adapters` implement those interfaces for real systems (HTTP, Postgres, Garage, token issuer, logging).
-- `cmd/authservice` reads configuration, constructs adapters, injects them into services, and starts the HTTP server.
+- `GET /healthz`
+- `POST /api/v1/signup` (scaffold; not implemented)
+- `POST /api/v1/login` (scaffold; not implemented)
+- `GET /api/v1/profile` (scaffold; auth persistence is not implemented)
+- `POST /api/v1/photos` (multipart fields: `album`, one or more `photos`)
+- `GET /api/v1/photos/{object-key...}`
+- `DELETE /api/v1/photos/{object-key...}`
 
-## Running locally
+Photo uploads accept up to 50 raster image files, 50 MiB each, and 256 MiB per request. They are stored in the configured Garage bucket under an album prefix. Object reads stream through the API so Garage credentials remain server-side.
+
+## Run and verify
+
+The repository Compose stack is the supported local setup because it initializes Garage and Postgres:
+
+```bash
+docker compose up --build
+curl --fail http://localhost:4000/healthz
+curl -F album=uploads -F photos=@/path/to/photo.jpg http://localhost:4000/api/v1/photos
+```
+
+For code-only verification:
 
 ```bash
 cd backend
-go run ./cmd/authservice
+gofmt -w ./cmd ./internal
+go test ./...
+go build ./...
 ```
 
-Key env vars (see `internal/config` defaults): `AUTH_HTTP_PORT`, `AUTH_DATABASE_URL`, `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`, `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`.
+Required object-storage settings are `GARAGE_ACCESS_KEY` and `GARAGE_SECRET_KEY`. Optional settings with defaults are `AUTH_HTTP_PORT`, `AUTH_DATABASE_URL`, `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`, `GARAGE_S3_REGION`, and `GARAGE_BUCKET`.

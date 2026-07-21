@@ -5,11 +5,13 @@
 	"packageManager": "pnpm@9.12.0",
 	"scripts": {
 		"dev": "astro dev",
-		"build": "npm run scan || true && astro build",
+		"lint": "astro check",
+		"typecheck": "tsc --noEmit",
+		"build": "pnpm run scan || true && astro build",
 		"preview": "astro preview",
 		"astro": "astro",
-		"scan": "node --experimental-strip-types src/scripts/scan-images.ts",
-		"scan:watch": "node --experimental-strip-types --watch src/scripts/scan-images.ts"
+		"scan": "tsx src/scripts/scan-images.ts",
+		"scan:watch": "tsx watch src/scripts/scan-images.ts"
 	},
 	"dependencies": {
 		"@astrojs/react": "^4.4.2",

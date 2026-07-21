@@ -1,1 +1,96 @@
 package photos
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"path"
+	"regexp"
+	"strings"
+
+	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/models"
+)
+
+var (
+	ErrInvalidPhoto = errors.New("invalid photo")
+	unsafeName      = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+)
+
+type Service struct {
+	blobs  interfaces.BlobStore
+	bucket string
+	logger *slog.Logger
+}
+
+func NewService(blobs interfaces.BlobStore, bucket string, logger *slog.Logger) *Service {
+	return &Service{blobs: blobs, bucket: bucket, logger: logger}
+}
+
+func (s *Service) Upload(ctx context.Context, album, filename string, body io.Reader, size int64, contentType string) (models.Photo, error) {
+	if size <= 0 {
+		return models.Photo{}, fmt.Errorf("%w: file is empty", ErrInvalidPhoto)
+	}
+	if !strings.HasPrefix(contentType, "image/") {
+		return models.Photo{}, fmt.Errorf("%w: unsupported content type %q", ErrInvalidPhoto, contentType)
+	}
+
+	filename = cleanSegment(path.Base(filename), "photo")
+	album = cleanSegment(album, "uploads")
+	id, err := randomID()
+	if err != nil {
+		return models.Photo{}, fmt.Errorf("generate photo id: %w", err)
+	}
+	key := path.Join(album, id+"-"+filename)
+
+	if err := s.blobs.PutObject(ctx, s.bucket, key, body, size, contentType); err != nil {
+		return models.Photo{}, fmt.Errorf("store photo: %w", err)
+	}
+
+	s.logger.Info("stored photo", "bucket", s.bucket, "key", key, "size", size)
+	return models.Photo{
+		Key:         key,
+		Filename:    filename,
+		Size:        size,
+		ContentType: contentType,
+	}, nil
+}
+
+func (s *Service) Open(ctx context.Context, key string) (interfaces.Blob, error) {
+	key = strings.TrimPrefix(path.Clean("/"+key), "/")
+	if key == "." || key == "" {
+		return interfaces.Blob{}, fmt.Errorf("%w: object key is required", ErrInvalidPhoto)
+	}
+	return s.blobs.GetObject(ctx, s.bucket, key)
+}
+
+func (s *Service) Delete(ctx context.Context, key string) error {
+	key = strings.TrimPrefix(path.Clean("/"+key), "/")
+	if key == "." || key == "" {
+		return fmt.Errorf("%w: object key is required", ErrInvalidPhoto)
+	}
+	return s.blobs.DeleteObject(ctx, s.bucket, key)
+}
+
+func cleanSegment(value, fallback string) string {
+	value = strings.Trim(unsafeName.ReplaceAllString(strings.TrimSpace(value), "-"), ".-_")
+	if value == "" {
+		return fallback
+	}
+	if len(value) > 100 {
+		return value[:100]
+	}
+	return value
+}
+
+func randomID() (string, error) {
+	var value [12]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
+}

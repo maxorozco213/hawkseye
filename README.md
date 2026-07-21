@@ -119,23 +119,50 @@ The build process automatically runs the scan script before building.
 - A Go-based auth service lives in `backend/` following a ports/adapters layout (`cmd/`, `internal/core`, `internal/adapters`).
 - `docker-compose.yml` now starts the auth API on `:4000`, Postgres (`db`), and Garage object storage (`garage`) alongside the frontend.
 - Fedora (SELinux): use `docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build` to apply `:Z` relabels and host UID/GID handling.
-- Garage pulls from the official GHCR image `ghcr.io/garagehq/garage` (Docker Hub mirror: `dxflrs/garage`); using the unqualified `garagehq/garage` name on Docker Hub fails.
-- Garage uses the bundled single-node config at `infra/garage/garage.toml` with the secret at `/etc/garage_rpc_secret` (bind-mounted from `infra/garage/secret_file.txt`); for local dev, `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true` is set in Compose.
-- Defaults are wired for local development; override env vars (`AUTH_DATABASE_URL`, `GARAGE_S3_ENDPOINT`, etc.) as needed.
+- Garage v2.3 automatically initializes a single-node layout, local API key, and `photos` bucket. Metadata and object blocks persist in the `garage_data` Docker volume.
+- Defaults are wired for local development; copy `.env.example` to `.env` to customize them. Use unique Garage credentials and config tokens outside local development.
 - Compose environment values live in `.env` (git-ignored); adjust values there (e.g., `NODE_ENV`, log levels, DB/garage creds) before running dev or prod compose files.
 - The backend dev container uses `GOPROXY=direct` and `GOSUMDB=off` to avoid blocked `proxy.golang.org`/`sum.golang.org`; override if you rely on the proxy.
+
+### Local blob uploads
+
+Start the stack, then upload through the same `/api` route used by the dashboard:
+
+```bash
+docker compose up --build
+curl -F album=uploads -F photos=@/path/to/photo.jpg \
+  http://localhost:8080/api/v1/photos
+```
+
+The response contains a `url` for each stored image. Fetch that URL through the frontend, for example:
+
+```bash
+curl http://localhost:8080/api/v1/photos/uploads/<generated-key>.jpg --output photo.jpg
+```
+
+Useful checks:
+
+```bash
+docker compose exec garage /garage status
+docker compose exec garage /garage bucket info photos
+curl --fail http://localhost:4000/healthz
+```
+
+`docker compose down` keeps images. `docker compose down -v` permanently deletes the Garage volume and all locally stored images.
 
 ### Environment Variables
 
 - `IMAGE_DIRECTORY` - Path to external image directory (required for scanning)
 - `SKIP_SCAN` - Set to `true` to skip image scanning (useful in CI/CD)
+- `GARAGE_S3_ENDPOINT`, `GARAGE_S3_REGION`, `GARAGE_BUCKET` - Garage S3 connection settings
+- `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY` - S3 credentials shared by Garage initialization and the backend
 
 ### Ports
 
 - Frontend dev server: `8080`
 - Backend API: `4000`
 - Postgres: `5432`
-- Garage: `3900` (S3), `3901` (RPC), `3902` (Admin API)
+- Garage: `3900` (S3), `3901` (RPC), `3902` (website), `3903` (Admin API)
 
 ## How It Works
 

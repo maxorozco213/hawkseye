@@ -6,27 +6,30 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - NODE_ENV=${NODE_ENV}
+      NODE_ENV: ${NODE_ENV:-production}
+    depends_on:
+      - backend
 
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     environment:
-      - HTTP_PORT=${HTTP_PORT}
-      - AUTH_HTTP_PORT=${AUTH_HTTP_PORT}
-      - DATABASE_URL=${DATABASE_URL}
-      - AUTH_DATABASE_URL=${AUTH_DATABASE_URL}
-      - LOG_LEVEL=${LOG_LEVEL}
-      - AUTH_LOG_LEVEL=${AUTH_LOG_LEVEL}
-      - GARAGE_S3_ENDPOINT=${GARAGE_S3_ENDPOINT}
-      - GARAGE_ACCESS_KEY=${GARAGE_ACCESS_KEY}
-      - GARAGE_SECRET_KEY=${GARAGE_SECRET_KEY}
+      AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
+      AUTH_DATABASE_URL: ${AUTH_DATABASE_URL}
+      AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
+      GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
+      GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
+      GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required}
+      GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:?GARAGE_SECRET_KEY is required}
+      GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
     expose:
       - "4000"
     depends_on:
-      - db
-      - garage
+      db:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
 
   db:
     image: postgres:16-alpine
@@ -36,21 +39,35 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - auth_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   garage:
-    image: dxflrs/garage:090dbb412aff0afcbd42183ec12fa62c15bde58b
-    entrypoint: ["/garage", "-c", "/etc/garage.toml"]
-    command: ["server"]
+    image: dxflrs/garage:v2.3.0
+    entrypoint: ["/garage"]
+    command: ["server", "--single-node", "--default-bucket"]
     volumes:
       - garage_data:/var/lib/garage
-      - ./infra/garage/garage.toml:/etc/garage.toml
-      - ./infra/garage/secret_file.txt:/etc/garage_rpc_secret
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
     environment:
-      - GARAGE_ALLOW_WORLD_READABLE_SECRETS=true
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY:?GARAGE_SECRET_KEY is required}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_BUCKET:-photos}
     expose:
       - "3900"
       - "3901"
       - "3902"
+      - "3903"
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 30s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+      start_interval: 1s
 
 volumes:
   auth_db_data:
