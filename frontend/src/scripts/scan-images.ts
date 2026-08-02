@@ -7,6 +7,7 @@ import {
    readFile,
    readdir,
    rm,
+   stat,
    writeFile,
 } from 'fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'path'
@@ -219,15 +220,33 @@ async function copyImage(sourcePath: string, destination: string) {
 async function writePhotos(
    contentDirectory: string,
    photos: GeneratedPhoto[]
-) {
+): Promise<GeneratedPhoto[]> {
    const photosDirectory = join(contentDirectory, 'photos')
    await rm(photosDirectory, { recursive: true, force: true })
    await mkdir(photosDirectory, { recursive: true })
+   const copiedPhotos: Array<{
+      photo: GeneratedPhoto
+      sourceSize: number
+      sourceModifiedAt: number
+   }> = []
 
    for (const photo of photos) {
       const photoDirectory = join(photosDirectory, photo.id)
       await mkdir(photoDirectory, { recursive: true })
-      await copyImage(photo.sourcePath, join(photoDirectory, photo.image))
+      const destinationPath = join(photoDirectory, photo.image)
+      await copyImage(photo.sourcePath, destinationPath)
+
+      const [sourceDetails, destinationDetails] = await Promise.all([
+         stat(photo.sourcePath),
+         stat(destinationPath),
+      ])
+      if (sourceDetails.size !== destinationDetails.size) {
+         console.warn(
+            `Skipping photo that changed while being copied: ${photo.sourcePath}`
+         )
+         await rm(photoDirectory, { recursive: true, force: true })
+         continue
+      }
 
       const { sourcePath: _, id: __, ...photoData } = photo
       await writeFile(
@@ -235,7 +254,35 @@ async function writePhotos(
          `${JSON.stringify(photoData, null, 2)}\n`,
          'utf8'
       )
+
+      copiedPhotos.push({
+         photo,
+         sourceSize: sourceDetails.size,
+         sourceModifiedAt: sourceDetails.mtimeMs,
+      })
    }
+
+   const stablePhotos: GeneratedPhoto[] = []
+   for (const copied of copiedPhotos) {
+      const sourceDetails = await stat(copied.photo.sourcePath)
+      if (
+         sourceDetails.size !== copied.sourceSize ||
+         sourceDetails.mtimeMs !== copied.sourceModifiedAt
+      ) {
+         console.warn(
+            `Skipping photo that changed during the scan: ${copied.photo.sourcePath}`
+         )
+         await rm(join(photosDirectory, copied.photo.id), {
+            recursive: true,
+            force: true,
+         })
+         continue
+      }
+
+      stablePhotos.push(copied.photo)
+   }
+
+   return stablePhotos
 }
 
 function readFrontmatterValue(frontmatter: string, key: string) {
@@ -322,7 +369,10 @@ async function writeAlbums(
 
       await rm(imagesDirectory, { recursive: true, force: true })
       await mkdir(imagesDirectory, { recursive: true })
-      await copyImage(coverPhoto.sourcePath, join(imagesDirectory, coverName))
+      await copyImage(
+         join(contentDirectory, 'photos', coverPhoto.id, coverPhoto.image),
+         join(imagesDirectory, coverName)
+      )
 
       const title = existing.title || titleFromName(album)
       const description = existing.description || `Photos tagged for ${title}`
@@ -383,14 +433,20 @@ async function main() {
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
    const sourceImages = await scanImages(imageDirectory)
-   const photos = await Promise.all(
+   const discoveredPhotos = await Promise.all(
       sourceImages.map((sourcePath) => buildPhoto(imageDirectory, sourcePath))
    )
 
    await mkdir(contentDirectory, { recursive: true })
-   await writePhotos(contentDirectory, photos)
+   const photos = await writePhotos(contentDirectory, discoveredPhotos)
    await writeAlbums(contentDirectory, photos)
    await ensureFeaturedMetadata(contentDirectory)
+
+   if (photos.length !== discoveredPhotos.length) {
+      console.warn(
+         `${discoveredPhotos.length - photos.length} changing photo(s) were omitted. Run the scan again after file transfers finish.`
+      )
+   }
 
    // Astro's content cache can retain entries after every matching file is
    // removed. A scan always represents the complete source of truth, so force

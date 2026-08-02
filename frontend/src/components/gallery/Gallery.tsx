@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -25,6 +25,8 @@ interface GalleryProps {
 export function Gallery({ images }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
+	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
 
 	// Reset visible images and close lightbox if the source data changes
 	useEffect(() => {
@@ -39,7 +41,8 @@ export function Gallery({ images }: GalleryProps) {
 		}
 	}, [lightboxIndex]);
 
-	const openLightbox = useCallback((index: number) => {
+	const openLightbox = useCallback((index: number, trigger: HTMLDivElement) => {
+		lightboxTriggerRef.current = trigger;
 		setLightboxIndex(index);
 		document.body.classList.add('lightbox-open');
 	}, []);
@@ -47,7 +50,18 @@ export function Gallery({ images }: GalleryProps) {
 	const closeLightbox = useCallback(() => {
 		setLightboxIndex(null);
 		document.body.classList.remove('lightbox-open');
+
+		requestAnimationFrame(() => {
+			if (lightboxTriggerRef.current?.isConnected) {
+				lightboxTriggerRef.current.focus();
+			}
+		});
 	}, []);
+
+	const getThumbnailElement = useCallback(
+		(index: number) => thumbnailRefs.current[index],
+		[]
+	);
 
 	const goToNext = useCallback(() => {
 		setLightboxIndex((current: number | null) => {
@@ -89,13 +103,16 @@ export function Gallery({ images }: GalleryProps) {
 				<div className="gallery">
 					{visibleImages.map((image: GalleryImage, index: number) => (
 						<div
-							key={index}
+							key={image.src}
+							ref={(element) => {
+								thumbnailRefs.current[index] = element;
+							}}
 							className="gallery-item"
-							onClick={() => openLightbox(index)}
+							onClick={(event) => openLightbox(index, event.currentTarget)}
 							onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
 								if (e.key === 'Enter' || e.key === ' ') {
 									e.preventDefault();
-									openLightbox(index);
+									openLightbox(index, e.currentTarget);
 								}
 							}}
 							role="button"
@@ -122,6 +139,7 @@ export function Gallery({ images }: GalleryProps) {
 				<Lightbox
 					images={visibleImages}
 					currentIndex={lightboxIndex}
+					getThumbnailElement={getThumbnailElement}
 					onClose={closeLightbox}
 					onNext={goToNext}
 					onPrev={goToPrev}

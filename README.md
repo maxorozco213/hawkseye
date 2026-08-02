@@ -38,6 +38,7 @@ docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
 ## Photo directory
 
 Top-level directories automatically become album tags. The special `featured/` directory places photos on the home page without creating a `featured` album.
+Nested directories are scanned recursively and remain part of their top-level album. If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
 
 ```text
 photos/
@@ -127,15 +128,13 @@ docker compose -f docker-compose.prod.yml up --build frontend
 
 ## Dashboard and legacy uploads
 
-Dashboard and upload code remains in the repository but is hidden. `/dashboard` redirects to `/albums`, navigation omits dashboard/auth controls, and static servers expose no `/api` proxy.
+Dashboard and upload components remain in the repository for reference, but there is no dashboard route or dashboard/auth navigation. Static servers also expose no `/api` proxy.
 
 The old backend, Postgres, Garage, and pgAdmin services remain available only through the explicit `uploads` Compose profile for future reference:
 
 ```bash
 docker compose --profile uploads up --build
 ```
-
-Set `PUBLIC_ENABLE_DASHBOARD=true` only when intentionally developing that dormant flow.
 
 ## Tech stack
 
