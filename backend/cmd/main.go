@@ -15,6 +15,7 @@ import (
 	"photo-portfolio/auth/internal/adapters/storage/garage"
 	"photo-portfolio/auth/internal/adapters/storage/postgres"
 	"photo-portfolio/auth/internal/adapters/token"
+	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/services/auth"
 	"photo-portfolio/auth/internal/core/services/photos"
 )
@@ -41,7 +42,7 @@ func main() {
 	}
 
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
-	photoService := photos.NewService(storage, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
+	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
 	server := httpserver.New(cfg.HTTPPort, authService, photoService, rootLogger.With("component", "http"))
 
@@ -63,7 +64,12 @@ func main() {
 	}
 }
 
-func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
+type repository interface {
+	auth.Repository
+	interfaces.PhotoCatalog
+}
+
+func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {
 	log = log.With("component", "postgres")
 
 	repo, err := postgres.New(ctx, cfg.DatabaseURL, log)

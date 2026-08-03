@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
+	key?: string;
 	src: string;
 	thumbSrc: string;
 	alt: string;
@@ -33,6 +34,34 @@ export function Gallery({ images }: GalleryProps) {
 	useEffect(() => {
 		setVisibleImages(images);
 		setLightboxIndex(null);
+	}, [images]);
+
+	// Resolve full-size URLs from the live Go/Postgres catalog. Astro thumbnail
+	// URLs remain untouched and continue to be served by the frontend.
+	useEffect(() => {
+		let active = true;
+		fetch('/api/v1/photos')
+			.then((response) => {
+				if (!response.ok) throw new Error(`photo catalog: ${response.status}`);
+				return response.json() as Promise<{
+					photos: Array<{ key: string; url: string }>;
+				}>;
+			})
+			.then(({ photos }) => {
+				if (!active) return;
+				const urls = new Map(photos.map((photo) => [photo.key, photo.url]));
+				setVisibleImages((current) =>
+					current.map((image) => ({
+						...image,
+						src: (image.key && urls.get(image.key)) || image.src,
+					}))
+				);
+			})
+			.catch(() => undefined);
+
+		return () => {
+			active = false;
+		};
 	}, [images]);
 
 	// Apply scroll locking after the lightbox render, outside the click event's critical path.

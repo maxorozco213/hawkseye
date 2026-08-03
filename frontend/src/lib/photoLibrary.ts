@@ -61,6 +61,7 @@ export async function buildGalleryImages(
             )
 
             const galleryImage: GalleryImage = {
+               key: photo.data.storageKey,
                src: fullImageSrc,
                thumbSrc: thumbImage.src,
                alt: photo.data.alt,

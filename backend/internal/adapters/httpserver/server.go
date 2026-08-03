@@ -100,6 +100,34 @@ func New(port string, authService interfaces.AuthService, photoService interface
 		writeJSON(w, http.StatusOK, user)
 	})
 
+	mux.HandleFunc("GET /api/v1/photos", func(w http.ResponseWriter, r *http.Request) {
+		catalog, err := photoService.List(r.Context())
+		if err != nil {
+			logger.Warn("photo catalog fetch failed", "error", err)
+			http.Error(w, "could not load photo catalog", http.StatusServiceUnavailable)
+			return
+		}
+		for index := range catalog {
+			catalog[index].URL = "/api/v1/photos/" + escapeObjectKey(catalog[index].Key)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"photos": catalog})
+	})
+
+	mux.HandleFunc("PUT /api/v1/photos/index", func(w http.ResponseWriter, r *http.Request) {
+		var index models.PhotoIndex
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20))
+		if err := decoder.Decode(&index); err != nil {
+			http.Error(w, "invalid photo index", http.StatusBadRequest)
+			return
+		}
+		if err := photoService.Index(r.Context(), index); err != nil {
+			logger.Warn("photo catalog index failed", "error", err)
+			http.Error(w, "could not index photo catalog", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("POST /api/v1/photos", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 		if err := r.ParseMultipartForm(32 << 20); err != nil {

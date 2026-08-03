@@ -22,13 +22,14 @@ var (
 )
 
 type Service struct {
-	blobs  interfaces.BlobStore
-	bucket string
-	logger *slog.Logger
+	blobs   interfaces.BlobStore
+	catalog interfaces.PhotoCatalog
+	bucket  string
+	logger  *slog.Logger
 }
 
-func NewService(blobs interfaces.BlobStore, bucket string, logger *slog.Logger) *Service {
-	return &Service{blobs: blobs, bucket: bucket, logger: logger}
+func NewService(blobs interfaces.BlobStore, catalog interfaces.PhotoCatalog, bucket string, logger *slog.Logger) *Service {
+	return &Service{blobs: blobs, catalog: catalog, bucket: bucket, logger: logger}
 }
 
 func (s *Service) Upload(ctx context.Context, album, filename string, body io.Reader, size int64, contentType string) (models.Photo, error) {
@@ -96,6 +97,21 @@ func (s *Service) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	return s.blobs.DeleteObject(ctx, s.bucket, key)
+}
+
+func (s *Service) Index(ctx context.Context, index models.PhotoIndex) error {
+	if err := s.catalog.IndexPhotos(ctx, index); err != nil {
+		return fmt.Errorf("index photo catalog: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) List(ctx context.Context) ([]models.CatalogPhoto, error) {
+	photos, err := s.catalog.ListPhotos(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list photo catalog: %w", err)
+	}
+	return photos, nil
 }
 
 func normalizeKey(key string) (string, error) {

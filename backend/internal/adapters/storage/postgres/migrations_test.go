@@ -20,7 +20,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
 	}

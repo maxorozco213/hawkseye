@@ -13,4 +13,11 @@ type PhotoService interface {
 	Stat(ctx context.Context, key string) (BlobInfo, error)
 	Open(ctx context.Context, key string) (Blob, error)
 	Delete(ctx context.Context, key string) error
+	Index(ctx context.Context, index models.PhotoIndex) error
+	List(ctx context.Context) ([]models.CatalogPhoto, error)
+}
+
+type PhotoCatalog interface {
+	IndexPhotos(ctx context.Context, index models.PhotoIndex) error
+	ListPhotos(ctx context.Context) ([]models.CatalogPhoto, error)
 }

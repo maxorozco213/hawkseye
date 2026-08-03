@@ -6,6 +6,7 @@ frontend/.pnpm-store
 frontend/dist
 frontend/.astro
 photos
+imports
 .env
 .env.*
 npm-debug.log*

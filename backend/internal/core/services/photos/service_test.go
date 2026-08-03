@@ -9,11 +9,25 @@ import (
 	"testing"
 
 	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/models"
 )
 
 type memoryBlobStore struct {
 	objects map[string][]byte
 	types   map[string]string
+}
+
+type memoryCatalog struct {
+	index models.PhotoIndex
+}
+
+func (m *memoryCatalog) IndexPhotos(_ context.Context, index models.PhotoIndex) error {
+	m.index = index
+	return nil
+}
+
+func (m *memoryCatalog) ListPhotos(context.Context) ([]models.CatalogPhoto, error) {
+	return m.index.Photos, nil
 }
 
 func newMemoryBlobStore() *memoryBlobStore {
@@ -56,7 +70,7 @@ func (m *memoryBlobStore) DeleteObject(_ context.Context, bucket, key string) er
 
 func TestUploadStoresSanitizedPhoto(t *testing.T) {
 	store := newMemoryBlobStore()
-	service := NewService(store, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := NewService(store, &memoryCatalog{}, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	body := []byte("image bytes")
 
 	photo, err := service.Upload(context.Background(), " Summer Trip ", "../my photo.PNG", bytes.NewReader(body), int64(len(body)), "image/png")
@@ -72,7 +86,7 @@ func TestUploadStoresSanitizedPhoto(t *testing.T) {
 }
 
 func TestUploadRejectsNonImage(t *testing.T) {
-	service := NewService(newMemoryBlobStore(), "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := NewService(newMemoryBlobStore(), &memoryCatalog{}, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	_, err := service.Upload(context.Background(), "album", "notes.txt", strings.NewReader("hello"), 5, "text/plain")
 	if err == nil || !strings.Contains(err.Error(), ErrInvalidPhoto.Error()) {
@@ -82,7 +96,7 @@ func TestUploadRejectsNonImage(t *testing.T) {
 
 func TestStoreUsesDeterministicKey(t *testing.T) {
 	store := newMemoryBlobStore()
-	service := NewService(store, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := NewService(store, &memoryCatalog{}, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	body := []byte("image bytes")
 
 	photo, err := service.Store(context.Background(), "library/trip/photo.jpg", bytes.NewReader(body), int64(len(body)), "image/jpeg")
@@ -94,5 +108,22 @@ func TestStoreUsesDeterministicKey(t *testing.T) {
 	}
 	if got := store.objects["photos/library/trip/photo.jpg"]; !bytes.Equal(got, body) {
 		t.Fatalf("stored body = %q, want %q", got, body)
+	}
+}
+
+func TestCatalogIndexAndList(t *testing.T) {
+	catalog := &memoryCatalog{}
+	service := NewService(newMemoryBlobStore(), catalog, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	want := models.CatalogPhoto{Key: "library/photo.jpg", Title: "Photo"}
+
+	if err := service.Index(context.Background(), models.PhotoIndex{Photos: []models.CatalogPhoto{want}}); err != nil {
+		t.Fatalf("Index() error = %v", err)
+	}
+	got, err := service.List(context.Background())
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(got) != 1 || got[0].Key != want.Key {
+		t.Fatalf("List() = %#v, want key %q", got, want.Key)
 	}
 }

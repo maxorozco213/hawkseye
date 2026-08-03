@@ -38,6 +38,7 @@ const photos = defineCollection({
       .record(z.union([z.string(), z.array(z.string())]))
       .default({}),
     image: z.string(),
+    storageKey: z.string().optional(),
     fullImage: z.string().optional(),
   }),
 });

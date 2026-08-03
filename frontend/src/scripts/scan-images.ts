@@ -11,6 +11,7 @@ import {
    writeFile,
 } from 'fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'path'
+import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 config()
@@ -330,7 +331,7 @@ async function buildPhoto(
       albumRefs,
       featured: sidecar.featured ?? isFeaturedDirectory,
       metadata: collectMetadata(sidecar),
-      image: `image${extname(sourcePath).toLowerCase()}`,
+      image: 'image.webp',
       storageKey: objectKey,
       fullImage: publicAPIBaseURL
          ? objectURL(publicAPIBaseURL, objectKey)
@@ -389,8 +390,80 @@ async function syncOriginals(
    return fileVersions
 }
 
+async function indexPhotoCatalog(
+   photos: GeneratedPhoto[],
+   storageAPIURL: string
+) {
+   const indexedPhotos = await Promise.all(
+      photos.map(async (photo) => {
+         const details = await stat(photo.sourcePath)
+         const metadata = Object.fromEntries(
+            Object.entries(photo.metadata).map(([key, value]) => [
+               key,
+               Array.isArray(value) ? value : [value],
+            ])
+         )
+         return {
+            key: photo.storageKey,
+            title: photo.title,
+            alt: photo.alt,
+            capturedAt: photo.date,
+            location: photo.location,
+            contentType:
+               IMAGE_CONTENT_TYPES[extname(photo.sourcePath).toLowerCase()],
+            size: details.size,
+            featured: photo.featured,
+            tags: photo.tags,
+            albums: photo.albums,
+            metadata,
+         }
+      })
+   )
+   const albums = Array.from(
+      new Map(
+         photos.flatMap((photo) =>
+            photo.albumRefs.map((album) => [
+               album.id,
+               {
+                  path: album.id,
+                  title: album.title,
+                  parent: album.parent,
+               },
+            ] as const)
+         )
+      ).values()
+   )
+   const response = await fetch(
+      `${storageAPIURL.replace(/\/$/, '')}/v1/photos/index`,
+      {
+         method: 'PUT',
+         headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ photos: indexedPhotos, albums }),
+      }
+   )
+   if (!response.ok) {
+      throw new Error(
+         `Photo catalog indexing failed: ${response.status} ${await response.text()}`
+      )
+   }
+   console.log(`✓ Indexed ${photos.length} photo(s) in Postgres`)
+}
+
 async function copyImage(sourcePath: string, destination: string) {
    await copyFile(sourcePath, destination)
+}
+
+async function writeThumbnailSource(sourcePath: string, destination: string) {
+   await sharp(sourcePath)
+      .rotate()
+      .resize({
+         width: 1600,
+         height: 1600,
+         fit: 'inside',
+         withoutEnlargement: true,
+      })
+      .webp({ quality: 86 })
+      .toFile(destination)
 }
 
 async function writePhotos(
@@ -410,15 +483,15 @@ async function writePhotos(
       const photoDirectory = join(photosDirectory, photo.id)
       await mkdir(photoDirectory, { recursive: true })
       const destinationPath = join(photoDirectory, photo.image)
-      await copyImage(photo.sourcePath, destinationPath)
-
-      const [sourceDetails, destinationDetails] = await Promise.all([
-         stat(photo.sourcePath),
-         stat(destinationPath),
-      ])
-      if (sourceDetails.size !== destinationDetails.size) {
+      const sourceDetails = await stat(photo.sourcePath)
+      await writeThumbnailSource(photo.sourcePath, destinationPath)
+      const sourceAfterThumbnail = await stat(photo.sourcePath)
+      if (
+         sourceDetails.size !== sourceAfterThumbnail.size ||
+         sourceDetails.mtimeMs !== sourceAfterThumbnail.mtimeMs
+      ) {
          console.warn(
-            `Skipping photo that changed while being copied: ${photo.sourcePath}`
+            `Skipping photo that changed while creating its thumbnail: ${photo.sourcePath}`
          )
          await rm(photoDirectory, { recursive: true, force: true })
          continue
@@ -428,7 +501,6 @@ async function writePhotos(
          sourcePath: _,
          id: __,
          albumRefs: ___,
-         storageKey: ____,
          ...photoData
       } = photo
       await writeFile(
@@ -567,7 +639,7 @@ async function writeAlbums(
       const indexPath = join(albumDirectory, 'index.md')
       const existing = await readExistingAlbum(indexPath)
       const coverPhoto = entries[0]
-      const coverName = `cover${extname(coverPhoto.sourcePath).toLowerCase()}`
+      const coverName = 'cover.webp'
 
       await rm(imagesDirectory, { recursive: true, force: true })
       await mkdir(imagesDirectory, { recursive: true })
@@ -651,6 +723,12 @@ async function main() {
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
    const sourceImages = await scanImages(imageDirectory)
+   if (sourceImages.length === 0) {
+      console.warn(
+         `No photos found in ${imageDirectory}. Existing Garage catalog and Astro thumbnails were left unchanged.`
+      )
+      return
+   }
    const publicAPIBaseURL =
       process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
    const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()
@@ -681,6 +759,10 @@ async function main() {
            cachedScan?.fileVersions ?? {}
         )
       : {}
+
+   if (storageAPIURL) {
+      await indexPhotoCatalog(discoveredPhotos, storageAPIURL)
+   }
 
    if (!storageAPIURL) {
       console.warn(

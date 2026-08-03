@@ -29,6 +29,7 @@ pnpm-debug.log*
 frontend/src/content/
 srv/
 photos/
+imports/
 
 # garage
 secret_file.txt

@@ -2,32 +2,38 @@
 
 A static Astro photo portfolio with responsive galleries, tag-driven albums, client-side search, and an accessible lightbox.
 
-## Static photo workflow
+## Photo storage workflow
 
-Photos live outside Git. On startup or build, the scanner reads the photo directory, synchronizes full-resolution originals to Garage, copies thumbnail inputs into ignored Astro content, and generates:
+Full-resolution originals live only in Garage. Postgres stores their catalog, albums, tags, metadata, and likes. Astro keeps bounded 1600px WebP inputs for generating responsive thumbnails and static album pages.
 
-- one typed content entry per photo;
-- album pages from each photo's `albums` tags;
-- a featured home gallery;
-- searchable metadata for tags, location, date, type, and custom fields.
+The one-shot importer reads a staging directory and:
 
-Astro generates and serves the responsive thumbnail grid. Opening a photo loads the original through the Go API from Garage. Adding or changing photos may require restarting the frontend so the scanner runs again. Unchanged libraries reuse the generated index, Garage objects, and Astro's optimized-image cache.
+- uploads missing or changed originals to deterministic Garage keys;
+- upserts the searchable catalog and album relationships in Postgres;
+- generates small ignored thumbnail inputs for Astro;
+- generates album pages and featured-photo metadata.
+
+The browser loads the catalog from `GET /api/v1/photos`. Astro serves the thumbnail grid, while opening a photo streams the original from Garage through Go.
 
 ## Docker quick start
 
 ```bash
-mkdir -p photos
+mkdir -p imports
 cp .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage; it mounts `PHOTO_DIRECTORY` read-only at `/photos`. The API health check is available at `http://localhost:4000/healthz`.
+Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage. The API health check is available at `http://localhost:4000/healthz`.
 
-After adding photos or metadata:
+To import photos, place them under `imports/`, then run:
 
 ```bash
-docker compose restart frontend
+docker compose stop frontend
+docker compose --profile tools run --rm photo-import
+docker compose up -d frontend
 ```
+
+After a successful import, the files under `imports/` are duplicates and can be removed. Garage is the source of truth.
 
 Fedora/SELinux:
 
@@ -35,13 +41,13 @@ Fedora/SELinux:
 docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
 ```
 
-## Photo directory
+## Import directory
 
 Directories automatically become albums and preserve their hierarchy. `/albums` shows top-level folders, a parent such as `/albums/washington` shows its immediate child albums, and a leaf such as `/albums/washington/barclay-lake` shows that folder's photos. The special `featured/` directory places photos on the home page without creating a `featured` album.
 If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
 
 ```text
-photos/
+imports/
 ├── featured/
 │   ├── hero.jpg
 │   └── hero.jpg.json
@@ -96,7 +102,7 @@ Search is entirely client-side over metadata embedded in the static page. The to
 ```bash
 cd frontend
 corepack pnpm install --frozen-lockfile
-IMAGE_DIRECTORY=/absolute/path/to/photos \
+IMAGE_DIRECTORY=/absolute/path/to/imports \
 PHOTO_STORAGE_API_URL=http://localhost:4000/api \
 PUBLIC_API_BASE_URL=/api \
 corepack pnpm run scan
@@ -111,17 +117,17 @@ corepack pnpm run typecheck
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Generated content lives under `frontend/src/content/` and is ignored by Git. The scanner copies source images there for Astro thumbnail generation and synchronizes originals to deterministic `library/` keys in Garage. On later scans it uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
+Generated content lives under `frontend/src/content/` and is ignored by Git. It contains metadata plus bounded WebP derivatives—not original files. On later imports, the scanner uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
 
 The scanner fingerprints photo paths, sizes, timestamps, sidecars, and its own indexing logic. If that fingerprint is unchanged, it reuses the generated index. Astro's content-addressed image cache is preserved separately, including through local Docker restarts and BuildKit production rebuilds. Removing the `frontend_node_modules` volume or clearing the Docker build cache causes one cold image-processing build.
 
 ## Static production build
 
-Scan the source library before building:
+Import the source library before building, then build from the generated thumbnail inputs:
 
 ```bash
 cd frontend
-IMAGE_DIRECTORY=/absolute/path/to/photos \
+IMAGE_DIRECTORY=/absolute/path/to/imports \
 PHOTO_STORAGE_API_URL=http://localhost:4000/api \
 PUBLIC_API_BASE_URL=/api \
 corepack pnpm run scan
@@ -138,7 +144,7 @@ docker compose -f docker-compose.prod.yml up --build frontend
 
 The Go API, Postgres, and Garage run in the default stack. Astro's development server and production Nginx proxy same-origin `/api/` requests to Go, so full images also work from phones and other devices on the network.
 
-Garage data persists in the `garage_data` volume. The optional `uploads` profile now adds pgAdmin; the backend upload endpoints and Garage itself are already active by default:
+Garage data persists in the `garage_data` volume. Do not use `docker compose down -v` unless you intend to delete the original library. The optional `uploads` profile adds pgAdmin; the backend upload endpoints and Garage itself are active by default:
 
 ```bash
 docker compose --profile uploads up --build

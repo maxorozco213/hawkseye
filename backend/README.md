@@ -20,6 +20,8 @@ backend/
 - `POST /api/v1/login` (scaffold; not implemented)
 - `GET /api/v1/profile` (scaffold; auth persistence is not implemented)
 - `POST /api/v1/photos` (multipart fields: `album`, one or more `photos`)
+- `GET /api/v1/photos` (Postgres-backed catalog)
+- `PUT /api/v1/photos/index` (catalog import/upsert)
 - `PUT /api/v1/photos/{object-key...}` (deterministic scanner sync)
 - `HEAD /api/v1/photos/{object-key...}` (object existence and size)
 - `GET /api/v1/photos/{object-key...}`

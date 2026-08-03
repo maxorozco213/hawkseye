@@ -23,6 +23,6 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 8080
 
-# Rescan on each restart, then serve through Astro's proxy-capable dev server.
+# Serve Astro thumbnails and proxy full-image API requests to Go.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["sh", "-c", "pnpm run scan && exec pnpm exec astro dev --host 0.0.0.0 --port 8080"]
+CMD ["pnpm", "exec", "astro", "dev", "--host", "0.0.0.0", "--port", "8080"]
