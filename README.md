@@ -19,9 +19,11 @@ The browser loads the catalog from `GET /api/v1/photos`. Astro serves the thumbn
 
 ```bash
 mkdir -p imports
-cp .env.example .env
 docker compose up --build
 ```
+
+Set the required Postgres and Garage credentials in an ignored `.env` or in the
+deployment environment before starting the stack. Never commit `.env`.
 
 Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage. The API health check is available at `http://localhost:4000/healthz`.
 
@@ -149,6 +151,11 @@ Garage data persists in the `garage_data` volume. Do not use `docker compose dow
 ```bash
 docker compose --profile uploads up --build
 ```
+
+Only the frontend is exposed to the local network by default. Direct API,
+Postgres, pgAdmin, and Garage host ports bind to loopback, and production Nginx
+allows only `GET`/`HEAD` requests through `/api/`. Keep importer and mutation
+endpoints private until authentication and authorization are implemented.
 
 ## Tech stack
 

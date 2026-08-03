@@ -1,5 +1,5 @@
 # Local single-node Garage. Data and metadata persist in the garage_data volume.
-# Fixed tokens are development-only; use unique secrets outside local development.
+# Secrets are required through GARAGE_RPC_SECRET and GARAGE_ADMIN_* environment variables.
 
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
