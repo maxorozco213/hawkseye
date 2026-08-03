@@ -13,6 +13,8 @@ type Config struct {
 	GarageEndpoint  string
 	GarageAccessKey string
 	GarageSecretKey string
+	GarageBucket    string
+	GarageRegion    string
 	LogLevel        string
 	ShutdownTimeout time.Duration
 }
@@ -23,15 +25,23 @@ func FromEnv() (Config, error) {
 		return Config{}, err
 	}
 
-	return Config{
+	cfg := Config{
 		HTTPPort:        valueOrDefault("AUTH_HTTP_PORT", "4000"),
 		DatabaseURL:     valueOrDefault("AUTH_DATABASE_URL", "postgres://auth:auth@db:5432/auth?sslmode=disable"),
 		GarageEndpoint:  valueOrDefault("GARAGE_S3_ENDPOINT", "http://garage:3900"),
 		GarageAccessKey: os.Getenv("GARAGE_ACCESS_KEY"),
 		GarageSecretKey: os.Getenv("GARAGE_SECRET_KEY"),
+		GarageBucket:    valueOrDefault("GARAGE_BUCKET", "photos"),
+		GarageRegion:    valueOrDefault("GARAGE_S3_REGION", "garage"),
 		LogLevel:        valueOrDefault("AUTH_LOG_LEVEL", "info"),
 		ShutdownTimeout: shutdown,
-	}, nil
+	}
+
+	if cfg.GarageAccessKey == "" || cfg.GarageSecretKey == "" {
+		return Config{}, fmt.Errorf("GARAGE_ACCESS_KEY and GARAGE_SECRET_KEY are required")
+	}
+
+	return cfg, nil
 }
 
 func valueOrDefault(key, fallback string) string {

@@ -1,0 +1,141 @@
+---
+import type { CollectionEntry } from 'astro:content'
+import { getCollection, render } from 'astro:content'
+import AlbumCard from '../../components/albums/AlbumCard.astro'
+import { ArrowLeftIcon } from '../../components/icons/ArrowLeftIcon'
+import { SearchableGallery } from '../../components/gallery/SearchableGallery'
+import Layout from '../../layouts/Layout.astro'
+import { buildGalleryImages } from '../../lib/photoLibrary'
+
+interface Props {
+   album: CollectionEntry<'albums'>
+}
+
+export async function getStaticPaths() {
+   const albums = await getCollection('albums')
+   return albums.map((album) => ({
+      params: { slug: album.id },
+      props: { album },
+   }))
+}
+
+const { album } = Astro.props
+const { Content } = await render(album)
+const allAlbums = await getCollection('albums')
+const albumsByID = new Map(allAlbums.map((entry) => [entry.id, entry]))
+const ancestors: CollectionEntry<'albums'>[] = []
+let parentID = album.data.parent
+
+while (parentID) {
+   const parent = albumsByID.get(parentID)
+   if (!parent) break
+   ancestors.unshift(parent)
+   parentID = parent.data.parent
+}
+
+const parentAlbum = ancestors.at(-1)
+const childAlbums = allAlbums
+   .filter((entry) => entry.data.parent === album.id)
+   .sort((left, right) =>
+      left.data.title.localeCompare(right.data.title, undefined, {
+         sensitivity: 'base',
+      })
+   )
+const photos = (await getCollection('photos'))
+   .filter((photo) => photo.data.directAlbums.includes(album.id))
+   .sort(
+      (left, right) =>
+         (right.data.date?.getTime() ?? 0) -
+         (left.data.date?.getTime() ?? 0)
+   )
+const galleryImages = await buildGalleryImages(photos)
+const formattedDate = new Intl.DateTimeFormat('en-US', {
+   year: 'numeric',
+   month: 'long',
+   day: 'numeric',
+}).format(album.data.date)
+---
+
+<Layout
+   title={`${album.data.title} | Photo Portfolio`}
+   description={album.data.description}
+   currentPath={`/albums/${album.id}`}
+>
+   <main>
+      <a
+         href={parentAlbum ? `/albums/${parentAlbum.id}` : '/albums'}
+         class="back-link"
+      >
+         <ArrowLeftIcon />
+         Back to {parentAlbum?.data.title ?? 'albums'}
+      </a>
+
+      <nav class="album-breadcrumb container" aria-label="Album path">
+         <a href="/albums">Albums</a>
+         {
+            ancestors.map((ancestor) => (
+               <>
+                  <span aria-hidden="true">/</span>
+                  <a href={`/albums/${ancestor.id}`}>
+                     {ancestor.data.title}
+                  </a>
+               </>
+            ))
+         }
+         <span aria-hidden="true">/</span>
+         <span aria-current="page">{album.data.title}</span>
+      </nav>
+
+      <header class="page-header">
+         <h1 class="page-header__title">{album.data.title}</h1>
+         <p class="page-header__description">
+            <time datetime={album.data.date.toISOString()}>{formattedDate}</time>
+            {album.data.description && <span> · {album.data.description}</span>}
+         </p>
+      </header>
+
+      {
+         album.body && (
+            <div class="album-content container">
+               <Content />
+            </div>
+         )
+      }
+
+      {
+         childAlbums.length > 0 && (
+            <section class="album-children" aria-labelledby="child-albums-title">
+               <header class="album-children__header container">
+                  <h2 id="child-albums-title">Albums</h2>
+               </header>
+               <div class="album-grid">
+                  {childAlbums.map((child, index) => (
+                     <AlbumCard
+                        slug={child.id}
+                        title={child.data.title}
+                        date={child.data.date}
+                        cover={child.data.cover}
+                        photoCount={child.data.photoCount}
+                        priority={index < 2}
+                     />
+                  ))}
+               </div>
+            </section>
+         )
+      }
+
+      {
+         galleryImages.length > 0 ? (
+            <SearchableGallery images={galleryImages} client:load />
+         ) : childAlbums.length === 0 ? (
+            <div class="empty-state">
+               <p>No photos in this album.</p>
+            </div>
+         ) : null
+      }
+   </main>
+</Layout>
+
+<style>
+   @import '../../styles/pages/albums/[slug].css';
+</style>

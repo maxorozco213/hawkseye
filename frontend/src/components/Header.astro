@@ -38,24 +38,6 @@ const { currentPath = '/' } = Astro.props
          >
             Albums
          </a>
-         <a
-            href="/dashboard"
-            class:list={[
-               'site-header__link',
-               { 'is-active': currentPath.startsWith('/dashboard') },
-            ]}
-         >
-            Dashboard
-         </a>
-         <button
-            type="button"
-            class:list={[
-               'site-header__link',
-               { 'is-active': currentPath === '/logout' },
-            ]}
-         >
-            Logout
-         </button>
       </nav>
    </div>
 </header>

@@ -1,182 +1,158 @@
 # Photo Portfolio
 
-A minimal, responsive photo portfolio built with Astro and React.
+A static Astro photo portfolio with responsive galleries, tag-driven albums, client-side search, and an accessible lightbox.
 
-## Features
+## Photo storage workflow
 
-- **Pinterest-style masonry gallery** with responsive columns
-- **Lightbox viewer** with keyboard navigation and touch gestures
-- **External image directory** - images stored outside the repository
-- **Automatic album scanning** from external directory
-- **Dark minimal aesthetic**
-- **Fully responsive** - mobile, tablet, and desktop
+Full-resolution originals live only in Garage. Postgres stores their catalog, albums, tags, metadata, and likes. Astro keeps bounded 1600px WebP inputs for generating responsive thumbnails and static album pages.
 
-## Setup
+The one-shot importer reads a staging directory and:
 
-## Quick Start (Docker, recommended)
+- uploads missing or changed originals to deterministic Garage keys;
+- upserts the searchable catalog and album relationships in Postgres;
+- generates small ignored thumbnail inputs for Astro;
+- generates album pages and featured-photo metadata.
 
-### Development (Ubuntu/Debian/etc.)
+The browser loads the catalog from `GET /api/v1/photos`. Astro serves the thumbnail grid, while opening a photo streams the original from Garage through Go.
+
+## Docker quick start
 
 ```bash
+mkdir -p imports
+cp .env.example .env
 docker compose up --build
 ```
 
-Visit `http://localhost:8080` (Astro dev server inside the container).
+Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage. The API health check is available at `http://localhost:4000/healthz`.
 
-### Development (Fedora / SELinux)
-
-```bash
-UID=$(id -u) GID=$(id -g) docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
-```
-
-The Fedora override:
-- applies `:Z` labels for SELinux
-- uses container entrypoints to fix volume ownership before dropping to your UID/GID
-
-### Production (Nginx)
+To import photos, place them under `imports/`, then run:
 
 ```bash
-docker compose -f docker-compose.prod.yml up --build
+docker compose stop frontend
+docker compose --profile tools run --rm photo-import
+docker compose up -d frontend
 ```
 
-Visit `http://localhost:8080` (Nginx serves the built site).
+After a successful import, the files under `imports/` are duplicates and can be removed. Garage is the source of truth.
 
-## Local Dev (no Docker)
+Fedora/SELinux:
 
-### 1. Install Dependencies
+```bash
+docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
+```
+
+## Import directory
+
+Directories automatically become albums and preserve their hierarchy. `/albums` shows top-level folders, a parent such as `/albums/washington` shows its immediate child albums, and a leaf such as `/albums/washington/barclay-lake` shows that folder's photos. The special `featured/` directory places photos on the home page without creating a `featured` album.
+If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
+
+```text
+imports/
+├── featured/
+│   ├── hero.jpg
+│   └── hero.jpg.json
+├── street/
+│   ├── night-market.jpg
+│   └── night-market.jpg.json
+└── portraits/
+    └── person.jpg
+```
+
+Photo files may be JPG/JPEG, PNG, WebP, AVIF, or GIF.
+
+## Photo metadata and tags
+
+Add JSON beside an image using either `photo.jpg.json` (preferred) or `photo.json`:
+
+```json
+{
+  "title": "Night Market",
+  "alt": "People walking through a night market",
+  "date": "2026-07-04",
+  "location": "Los Angeles, California",
+  "type": "street",
+  "tags": ["night", "city", "food"],
+  "albums": ["california", "after-dark"],
+  "featured": true,
+  "camera": "Fujifilm X-T5",
+  "metadata": {
+    "weather": "clear",
+    "people": ["Alex", "Morgan"]
+  }
+}
+```
+
+Known fields:
+
+- `title`, `alt`: display/accessibility text.
+- `date`, `location`, `type`: searchable photo facts.
+- `tags`: free-form searchable tags.
+- `albums`: album tags; one photo may appear in multiple albums.
+- `featured`: include the photo on the home page.
+- `metadata`: arbitrary string or string-array fields.
+
+Unknown top-level string, number, or string-array fields such as `camera`, `lens`, or `event` are also retained as searchable metadata. See [`examples/photo.jpg.json`](examples/photo.jpg.json).
+
+Folder album membership and explicit `albums` values are combined. A photo belongs to every ancestor folder album, while explicit album tags remain top-level collections. For example, a photo under `street/night/` with `"albums": ["california"]` appears in `/albums/street`, `/albums/street/night`, and `/albums/california`.
+
+Search is entirely client-side over metadata embedded in the static page. The top of `/albums` searches the complete library; home and individual album pages offer the same filtering within their current photo set.
+
+## Local development
 
 ```bash
 cd frontend
-npm install
+corepack pnpm install --frozen-lockfile
+IMAGE_DIRECTORY=/absolute/path/to/imports \
+PHOTO_STORAGE_API_URL=http://localhost:4000/api \
+PUBLIC_API_BASE_URL=/api \
+corepack pnpm run scan
+API_PROXY_TARGET=http://localhost:4000 corepack pnpm run dev
 ```
 
-### 2. Configure Image Directory
-
-Create a `.env` file in `frontend/`:
+Quality gates:
 
 ```bash
-IMAGE_DIRECTORY=/path/to/your/images
+corepack pnpm run lint
+corepack pnpm run typecheck
+SKIP_SCAN=true corepack pnpm run build
 ```
 
-**Directory Structure:**
+Generated content lives under `frontend/src/content/` and is ignored by Git. It contains metadata plus bounded WebP derivatives—not original files. On later imports, the scanner uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
 
-Your external image directory should be organized like this:
+The scanner fingerprints photo paths, sizes, timestamps, sidecars, and its own indexing logic. If that fingerprint is unchanged, it reuses the generated index. Astro's content-addressed image cache is preserved separately, including through local Docker restarts and BuildKit production rebuilds. Removing the `frontend_node_modules` volume or clearing the Docker build cache causes one cold image-processing build.
 
-```
-/path/to/your/images/
-├── featured/          # Images for the home page
-│   ├── image1.jpg
-│   ├── image2.jpg
-│   └── ...
-├── album-name-1/     # Album folders
-│   ├── photo1.jpg
-│   ├── photo2.jpg
-│   └── ...
-└── album-name-2/
-    ├── photo1.jpg
-    └── ...
-```
+## Static production build
 
-### 3. Scan Images
-
-Scan your external image directory to generate albums:
+Import the source library before building, then build from the generated thumbnail inputs:
 
 ```bash
-npm run scan
+cd frontend
+IMAGE_DIRECTORY=/absolute/path/to/imports \
+PHOTO_STORAGE_API_URL=http://localhost:4000/api \
+PUBLIC_API_BASE_URL=/api \
+corepack pnpm run scan
+SKIP_SCAN=true corepack pnpm run build
 ```
 
-This will:
-- Create album metadata files in `src/content/albums/`
-- Create symlinks to your external images
-- Preserve existing album metadata (title, description, date, etc.)
-
-### 4. Development
+Serve `frontend/dist/` with an `/api/` reverse proxy to the Go backend, or use the included Nginx image after scanning:
 
 ```bash
-npm run dev
+docker compose -f docker-compose.prod.yml up --build frontend
 ```
 
-The site will be available at `http://localhost:3000`
+## Database and object storage
 
-### 5. Build
+The Go API, Postgres, and Garage run in the default stack. Astro's development server and production Nginx proxy same-origin `/api/` requests to Go, so full images also work from phones and other devices on the network.
+
+Garage data persists in the `garage_data` volume. Do not use `docker compose down -v` unless you intend to delete the original library. The optional `uploads` profile adds pgAdmin; the backend upload endpoints and Garage itself are active by default:
 
 ```bash
-npm run build
+docker compose --profile uploads up --build
 ```
 
-The build process automatically runs the scan script before building.
+## Tech stack
 
-## Scripts (run from `frontend/`)
-
-- `npm run dev` - Start development server
-- `npm run build` - Build for production (includes image scan)
-- `npm run preview` - Preview production build
-- `npm run scan` - Scan external image directory
-- `npm run scan:watch` - Watch mode for scanning (useful during development)
-
-## Auth Service & Infra
-
-- A Go-based auth service lives in `backend/` following a ports/adapters layout (`cmd/`, `internal/core`, `internal/adapters`).
-- `docker-compose.yml` now starts the auth API on `:4000`, Postgres (`db`), and Garage object storage (`garage`) alongside the frontend.
-- Fedora (SELinux): use `docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build` to apply `:Z` relabels and host UID/GID handling.
-- Garage pulls from the official GHCR image `ghcr.io/garagehq/garage` (Docker Hub mirror: `dxflrs/garage`); using the unqualified `garagehq/garage` name on Docker Hub fails.
-- Garage uses the bundled single-node config at `infra/garage/garage.toml` with the secret at `/etc/garage_rpc_secret` (bind-mounted from `infra/garage/secret_file.txt`); for local dev, `GARAGE_ALLOW_WORLD_READABLE_SECRETS=true` is set in Compose.
-- Defaults are wired for local development; override env vars (`AUTH_DATABASE_URL`, `GARAGE_S3_ENDPOINT`, etc.) as needed.
-- Compose environment values live in `.env` (git-ignored); adjust values there (e.g., `NODE_ENV`, log levels, DB/garage creds) before running dev or prod compose files.
-- The backend dev container uses `GOPROXY=direct` and `GOSUMDB=off` to avoid blocked `proxy.golang.org`/`sum.golang.org`; override if you rely on the proxy.
-
-### Environment Variables
-
-- `IMAGE_DIRECTORY` - Path to external image directory (required for scanning)
-- `SKIP_SCAN` - Set to `true` to skip image scanning (useful in CI/CD)
-
-### Ports
-
-- Frontend dev server: `8080`
-- Backend API: `4000`
-- Postgres: `5432`
-- Garage: `3900` (S3), `3901` (RPC), `3902` (Admin API)
-
-## How It Works
-
-1. **External Images**: Images are stored in a directory outside the repository (configured via `IMAGE_DIRECTORY` env var)
-2. **Symlinks**: The scan script creates symlinks from `src/content/albums/[name]/images/` to your external images
-3. **Metadata**: Album metadata is stored in `src/content/albums/[name]/index.md`
-4. **No Git Commits**: Since images are symlinked, you don't need to commit them to git
-
-## Customizing Albums
-
-After running the scan, you can edit the album metadata files in `src/content/albums/[name]/index.md`:
-
-```markdown
----
-title: "My Album Title"
-description: "Album description"
-date: 2024-12-01
-cover: ./images/cover.jpg
-featured: false
----
-
-Optional markdown content about the album.
-```
-
-The scan script will preserve your customizations when you run it again.
-
-## Adding New Images
-
-1. Add images to your external directory (either in album folders or `featured/`)
-2. Run `npm run scan` to update the portfolio
-3. The changes will be reflected immediately
-
-**Note:** The scan script will:
-- Create new albums for new folders
-- Update existing albums with new images
-- Remove symlinks for deleted images
-- Preserve your custom album metadata (title, description, etc.)
-
-## Tech Stack
-
-- **Astro** - Static site generator
-- **React** - UI components (Gallery, Lightbox)
-- **TypeScript** - Type safety
-- **CSS** - Custom responsive styles with CSS variables
+- Astro 5 static generation and image optimization
+- React 19 islands for search, gallery state, and lightbox interactions
+- TypeScript content schemas
+- Custom mobile-first CSS

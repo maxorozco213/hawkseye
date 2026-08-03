@@ -1,6 +1,8 @@
 {
   "editor.formatOnSave": true,
   "editor.defaultFormatter": "astro-build.astro-vscode",
+  "typescript.tsdk": "frontend/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
   "[astro]": {
     "editor.defaultFormatter": "astro-build.astro-vscode"
   },

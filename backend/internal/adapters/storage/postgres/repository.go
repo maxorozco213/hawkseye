@@ -31,7 +31,12 @@ func New(ctx context.Context, dsn string, logger *slog.Logger) (*Repository, err
 	defer cancel()
 
 	if err := db.PingContext(pingCtx); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
+	}
+	if err := migrate(pingCtx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate database: %w", err)
 	}
 
 	return &Repository{db: db, logger: logger}, nil

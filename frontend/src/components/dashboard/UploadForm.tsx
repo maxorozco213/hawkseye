@@ -1,5 +1,6 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useFileUpload } from 'lib/hooks/useFileUpload';
+import { apiClient } from 'lib/httpClient';
 import { FilePreview } from './FilePreview';
 
 interface Album {
@@ -15,7 +16,13 @@ interface UploadFormProps {
 
 export function UploadForm({ albums }: UploadFormProps) {
 	const fileInputRef = useRef<HTMLInputElement>(null);
+	const [isUploading, setIsUploading] = useState(false);
+	const [error, setError] = useState('');
+	const [uploadedPhotos, setUploadedPhotos] = useState<
+		Array<{ key: string; filename: string; url: string }>
+	>([]);
 	const {
+		files,
 		tree,
 		previewStats,
 		isDragging,
@@ -40,6 +47,8 @@ export function UploadForm({ albums }: UploadFormProps) {
 			fileInputRef.current.value = '';
 		}
 		clearFiles();
+		setError('');
+		setUploadedPhotos([]);
 	}, [clearFiles]);
 
 	const handleDropWithTree = useCallback(
@@ -50,6 +59,33 @@ export function UploadForm({ albums }: UploadFormProps) {
 	);
 
 	const hasAlbums = albums.length > 0;
+
+	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		if (!files?.length) return;
+
+		setIsUploading(true);
+		setError('');
+		setUploadedPhotos([]);
+
+		try {
+			const formData = new FormData(event.currentTarget);
+			const response = await apiClient.post<{
+				photos: Array<{ key: string; filename: string; url: string }>;
+			}>('/v1/photos', formData, {
+				headers: { 'Content-Type': 'multipart/form-data' },
+			});
+			setUploadedPhotos(response.data.photos);
+		} catch (uploadError) {
+			setError(
+				uploadError instanceof Error
+					? uploadError.message
+					: 'Upload failed'
+			);
+		} finally {
+			setIsUploading(false);
+		}
+	};
 
 	return (
 		<div className="card">
@@ -65,6 +101,7 @@ export function UploadForm({ albums }: UploadFormProps) {
 				className="upload-form"
 				method="post"
 				encType="multipart/form-data"
+				onSubmit={handleSubmit}
 			>
 				<div className="form-group">
 					<label className="form-label" htmlFor="album">
@@ -85,16 +122,23 @@ export function UploadForm({ albums }: UploadFormProps) {
 								))}
 							</select>
 						) : (
-							<select
+							<input
 								id="album"
 								name="album"
+								type="text"
 								className="form-control"
-								disabled
-							>
-								<option>Create an album to enable uploads</option>
-							</select>
+								defaultValue="uploads"
+								aria-describedby="album-fallback-help"
+								required
+							/>
 						)}
 					</div>
+					{!hasAlbums && (
+						<p id="album-fallback-help" className="form-help">
+							No content albums exist yet. Photos will use this
+							storage prefix.
+						</p>
+					)}
 				</div>
 
 				<div className="form-group">
@@ -156,15 +200,45 @@ export function UploadForm({ albums }: UploadFormProps) {
 					<button
 						className="button button--primary"
 						type="submit"
-						disabled={!hasAlbums}
+						disabled={!files?.length || isUploading}
 					>
-						Upload photos
+						{isUploading ? 'Uploading…' : 'Upload photos'}
 					</button>
 					<p className="form-help">
 						Files are associated with the selected album. You can
 						always reorganize later.
 					</p>
 				</div>
+
+				{error && (
+					<p
+						className="upload-status upload-status--error"
+						role="alert"
+					>
+						{error}
+					</p>
+				)}
+
+				{uploadedPhotos.length > 0 && (
+					<div className="upload-status" role="status">
+						<p>
+							{uploadedPhotos.length} photo(s) stored in Garage.
+						</p>
+						<ul>
+							{uploadedPhotos.map((photo) => (
+								<li key={photo.key}>
+									<a
+										href={photo.url}
+										target="_blank"
+										rel="noreferrer"
+									>
+										{photo.filename}
+									</a>
+								</li>
+							))}
+						</ul>
+					</div>
+				)}
 			</form>
 		</div>
 	);

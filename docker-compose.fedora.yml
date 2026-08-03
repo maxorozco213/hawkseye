@@ -10,8 +10,13 @@ services:
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 
+  photo-import:
+    volumes:
+      - ./frontend:/app:Z
+      - frontend_node_modules:/app/node_modules
+      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
+
   garage:
     volumes:
       - garage_data:/var/lib/garage
-      - ./infra/garage/garage.toml:/etc/garage.toml:Z
-      - ./infra/garage/secret_file.txt:/etc/garage_rpc_secret:Z
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro,Z

@@ -15,7 +15,9 @@ import (
 	"photo-portfolio/auth/internal/adapters/storage/garage"
 	"photo-portfolio/auth/internal/adapters/storage/postgres"
 	"photo-portfolio/auth/internal/adapters/token"
+	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/services/auth"
+	"photo-portfolio/auth/internal/core/services/photos"
 )
 
 func main() {
@@ -34,11 +36,15 @@ func main() {
 	defer closeDB()
 
 	tokens := token.NewMemoryIssuer(rootLogger.With("component", "token-issuer"))
-	storage := garage.NewClient(cfg.GarageEndpoint, cfg.GarageAccessKey, cfg.GarageSecretKey, rootLogger.With("component", "garage"))
+	storage, err := garage.NewClient(ctx, cfg.GarageEndpoint, cfg.GarageRegion, cfg.GarageAccessKey, cfg.GarageSecretKey, cfg.GarageBucket, rootLogger.With("component", "garage"))
+	if err != nil {
+		log.Fatalf("configure object storage: %v", err)
+	}
 
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
+	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
-	server := httpserver.New(cfg.HTTPPort, authService, rootLogger.With("component", "http"))
+	server := httpserver.New(cfg.HTTPPort, authService, photoService, rootLogger.With("component", "http"))
 
 	go func() {
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -58,7 +64,12 @@ func main() {
 	}
 }
 
-func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (authRepository auth.Repository, closer func()) {
+type repository interface {
+	auth.Repository
+	interfaces.PhotoCatalog
+}
+
+func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {
 	log = log.With("component", "postgres")
 
 	repo, err := postgres.New(ctx, cfg.DatabaseURL, log)
