@@ -20,6 +20,8 @@ backend/
 - `POST /api/v1/login` (scaffold; not implemented)
 - `GET /api/v1/profile` (scaffold; auth persistence is not implemented)
 - `POST /api/v1/photos` (multipart fields: `album`, one or more `photos`)
+- `PUT /api/v1/photos/{object-key...}` (deterministic scanner sync)
+- `HEAD /api/v1/photos/{object-key...}` (object existence and size)
 - `GET /api/v1/photos/{object-key...}`
 - `DELETE /api/v1/photos/{object-key...}`
 
@@ -27,17 +29,16 @@ Photo uploads accept up to 50 raster image files, 50 MiB each, and 256 MiB per r
 
 ## Run and verify
 
-The default repository Compose stack starts the API and Postgres. Startup applies the embedded photo-library migrations, and the health endpoint verifies the database connection:
+The default repository Compose stack starts the API, Postgres, and Garage. Startup applies the embedded photo-library migrations, and the health endpoint verifies both persistence services:
 
 ```bash
 docker compose up --build
 curl --fail http://localhost:4000/healthz
 ```
 
-Garage-backed upload routes remain dormant unless the `uploads` profile is started:
+Garage-backed upload routes are active by default:
 
 ```bash
-docker compose --profile uploads up --build
 curl -F album=uploads -F photos=@/path/to/photo.jpg http://localhost:4000/api/v1/photos
 ```
 

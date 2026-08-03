@@ -28,15 +28,19 @@ export async function buildGalleryImages(
          }
 
          try {
-            const lightboxSize = image.width >= image.height
-               ? { width: Math.min(image.width, MAX_LIGHTBOX_DIMENSION) }
-               : { height: Math.min(image.height, MAX_LIGHTBOX_DIMENSION) }
-            const fullImage = await getImage({
-               src: image,
-               ...lightboxSize,
-               format: 'webp',
-               quality: 82,
-            })
+            let fullImageSrc = photo.data.fullImage
+            if (!fullImageSrc) {
+               const lightboxSize = image.width >= image.height
+                  ? { width: Math.min(image.width, MAX_LIGHTBOX_DIMENSION) }
+                  : { height: Math.min(image.height, MAX_LIGHTBOX_DIMENSION) }
+               const fullImage = await getImage({
+                  src: image,
+                  ...lightboxSize,
+                  format: 'webp',
+                  quality: 82,
+               })
+               fullImageSrc = fullImage.src
+            }
             const thumbImage = await getImage({
                src: image,
                width: 800,
@@ -57,7 +61,7 @@ export async function buildGalleryImages(
             )
 
             const galleryImage: GalleryImage = {
-               src: fullImage.src,
+               src: fullImageSrc,
                thumbSrc: thumbImage.src,
                alt: photo.data.alt,
                title: photo.data.title,

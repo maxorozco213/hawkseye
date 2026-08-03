@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,6 +166,54 @@ func New(port string, authService interfaces.AuthService, photoService interface
 		writeJSON(w, http.StatusCreated, map[string]any{"photos": stored})
 	})
 
+	mux.HandleFunc("PUT /api/v1/photos/{key...}", func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength <= 0 || r.ContentLength > maxPhotoBytes {
+			http.Error(w, "photo must be between 1 byte and 50 MiB", http.StatusBadRequest)
+			return
+		}
+
+		contentType := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0])
+		contents, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhotoBytes))
+		if err != nil || int64(len(contents)) != r.ContentLength {
+			http.Error(w, "could not read complete photo", http.StatusBadRequest)
+			return
+		}
+		photo, err := photoService.Store(
+			r.Context(),
+			r.PathValue("key"),
+			bytes.NewReader(contents),
+			r.ContentLength,
+			contentType,
+		)
+		if err != nil {
+			logger.Warn("photo storage sync failed", "key", r.PathValue("key"), "error", err)
+			status := http.StatusBadGateway
+			if errors.Is(err, photos.ErrInvalidPhoto) {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, err.Error(), status)
+			return
+		}
+
+		photo.URL = "/api/v1/photos/" + escapeObjectKey(photo.Key)
+		writeJSON(w, http.StatusCreated, photo)
+	})
+
+	mux.HandleFunc("HEAD /api/v1/photos/{key...}", func(w http.ResponseWriter, r *http.Request) {
+		info, err := photoService.Stat(r.Context(), r.PathValue("key"))
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if info.ContentType != "" {
+			w.Header().Set("Content-Type", info.ContentType)
+		}
+		if info.ContentLength >= 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(info.ContentLength, 10))
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
 	mux.HandleFunc("GET /api/v1/photos/{key...}", func(w http.ResponseWriter, r *http.Request) {
 		blob, err := photoService.Open(r.Context(), r.PathValue("key"))
 		if err != nil {
@@ -197,10 +246,12 @@ func New(port string, authService interfaces.AuthService, photoService interface
 	})
 
 	return &http.Server{
-		Addr:         ":" + port,
-		Handler:      mux,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       60 * time.Second,
 	}
 }
 

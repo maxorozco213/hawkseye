@@ -32,6 +32,14 @@ func (m *memoryBlobStore) PutObject(_ context.Context, bucket, key string, body 
 	return nil
 }
 
+func (m *memoryBlobStore) HeadObject(_ context.Context, bucket, key string) (interfaces.BlobInfo, error) {
+	data := m.objects[bucket+"/"+key]
+	return interfaces.BlobInfo{
+		ContentType:   m.types[bucket+"/"+key],
+		ContentLength: int64(len(data)),
+	}, nil
+}
+
 func (m *memoryBlobStore) GetObject(_ context.Context, bucket, key string) (interfaces.Blob, error) {
 	data := m.objects[bucket+"/"+key]
 	return interfaces.Blob{
@@ -69,5 +77,22 @@ func TestUploadRejectsNonImage(t *testing.T) {
 	_, err := service.Upload(context.Background(), "album", "notes.txt", strings.NewReader("hello"), 5, "text/plain")
 	if err == nil || !strings.Contains(err.Error(), ErrInvalidPhoto.Error()) {
 		t.Fatalf("Upload() error = %v, want ErrInvalidPhoto", err)
+	}
+}
+
+func TestStoreUsesDeterministicKey(t *testing.T) {
+	store := newMemoryBlobStore()
+	service := NewService(store, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	body := []byte("image bytes")
+
+	photo, err := service.Store(context.Background(), "library/trip/photo.jpg", bytes.NewReader(body), int64(len(body)), "image/jpeg")
+	if err != nil {
+		t.Fatalf("Store() error = %v", err)
+	}
+	if photo.Key != "library/trip/photo.jpg" {
+		t.Fatalf("Store() key = %q, want deterministic library key", photo.Key)
+	}
+	if got := store.objects["photos/library/trip/photo.jpg"]; !bytes.Equal(got, body) {
+		t.Fatalf("stored body = %q, want %q", got, body)
 	}
 }

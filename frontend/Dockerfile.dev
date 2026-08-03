@@ -23,6 +23,6 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 8080
 
-# Rescan and rebuild on each restart, then serve Astro's static output.
+# Rescan on each restart, then serve through Astro's proxy-capable dev server.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["sh", "-c", "pnpm run scan && pnpm exec astro build && exec pnpm exec astro preview --host 0.0.0.0 --port 8080"]
+CMD ["sh", "-c", "pnpm run scan && exec pnpm exec astro dev --host 0.0.0.0 --port 8080"]

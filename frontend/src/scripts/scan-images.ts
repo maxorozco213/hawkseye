@@ -35,6 +35,14 @@ const KNOWN_PHOTO_FIELDS = new Set([
    'featured',
    'metadata',
 ])
+const IMAGE_CONTENT_TYPES: Record<string, string> = {
+   '.jpg': 'image/jpeg',
+   '.jpeg': 'image/jpeg',
+   '.png': 'image/png',
+   '.webp': 'image/webp',
+   '.avif': 'image/avif',
+   '.gif': 'image/gif',
+}
 
 type MetadataValue = string | string[]
 
@@ -66,6 +74,8 @@ interface GeneratedPhoto {
    featured: boolean
    metadata: Record<string, MetadataValue>
    image: string
+   storageKey: string
+   fullImage?: string
 }
 
 interface GeneratedAlbum {
@@ -89,6 +99,7 @@ interface ScanManifest {
    fingerprint: string
    photoCount: number
    albumCount: number
+   fileVersions?: Record<string, string>
 }
 
 function sidecarCandidates(imagePath: string): string[] {
@@ -136,10 +147,12 @@ async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
 
 async function photoLibraryFingerprint(
    imageDirectory: string,
-   sourceImages: string[]
+   sourceImages: string[],
+   fullImageBaseURL: string
 ): Promise<string> {
    const fingerprint = createHash('sha256')
    fingerprint.update(await readFile(fileURLToPath(import.meta.url)))
+   fingerprint.update(fullImageBaseURL)
 
    for (const sourcePath of sourceImages) {
       const details = await stat(sourcePath)
@@ -214,6 +227,15 @@ function photoID(relativePath: string): string {
    return `${readable}-${hash}`
 }
 
+function storageKey(relativePath: string): string {
+   return `library/${relativePath.split(sep).join('/')}`
+}
+
+function objectURL(apiBaseURL: string, key: string): string {
+   const encodedKey = key.split('/').map(encodeURIComponent).join('/')
+   return `${apiBaseURL.replace(/\/$/, '')}/v1/photos/${encodedKey}`
+}
+
 function albumID(pathParts: string[]): string {
    return pathParts.map(slugify).join('/')
 }
@@ -241,7 +263,8 @@ function collectMetadata(sidecar: PhotoSidecar): Record<string, MetadataValue> {
 
 async function buildPhoto(
    imageDirectory: string,
-   sourcePath: string
+   sourcePath: string,
+   publicAPIBaseURL?: string
 ): Promise<GeneratedPhoto> {
    const relativePath = relative(imageDirectory, sourcePath)
    const pathParts = relativePath.split(sep)
@@ -291,6 +314,7 @@ async function buildPhoto(
       ])
    )
    const fallbackTitle = titleFromName(basename(sourcePath)) || 'Untitled photo'
+   const objectKey = storageKey(relativePath)
 
    return {
       id: photoID(relativePath),
@@ -307,7 +331,62 @@ async function buildPhoto(
       featured: sidecar.featured ?? isFeaturedDirectory,
       metadata: collectMetadata(sidecar),
       image: `image${extname(sourcePath).toLowerCase()}`,
+      storageKey: objectKey,
+      fullImage: publicAPIBaseURL
+         ? objectURL(publicAPIBaseURL, objectKey)
+         : undefined,
    }
+}
+
+async function syncOriginals(
+   photos: GeneratedPhoto[],
+   storageAPIURL: string,
+   previousVersions: Record<string, string>
+): Promise<Record<string, string>> {
+   const fileVersions: Record<string, string> = {}
+   let uploaded = 0
+   let nextIndex = 0
+
+   const syncNext = async () => {
+      while (nextIndex < photos.length) {
+         const photo = photos[nextIndex++]
+         const details = await stat(photo.sourcePath)
+         const relativePath = photo.storageKey.slice('library/'.length)
+         const version = `${details.size}:${details.mtimeMs}`
+         fileVersions[relativePath] = version
+         const endpoint = objectURL(storageAPIURL, photo.storageKey)
+
+         const headResponse = await fetch(endpoint, { method: 'HEAD' })
+         const storedSize = Number(headResponse.headers.get('content-length'))
+         if (
+            headResponse.ok &&
+            storedSize === details.size &&
+            previousVersions[relativePath] === version
+         ) {
+            continue
+         }
+
+         const contents = await readFile(photo.sourcePath)
+         const contentType = IMAGE_CONTENT_TYPES[extname(photo.sourcePath).toLowerCase()]
+         const response = await fetch(endpoint, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body: contents,
+         })
+         if (!response.ok) {
+            throw new Error(
+               `Garage sync failed for ${relativePath}: ${response.status} ${await response.text()}`
+            )
+         }
+         uploaded += 1
+      }
+   }
+
+   await Promise.all(Array.from({ length: Math.min(2, photos.length) }, syncNext))
+   console.log(
+      `✓ Garage originals synchronized (${uploaded} uploaded, ${photos.length - uploaded} unchanged)`
+   )
+   return fileVersions
 }
 
 async function copyImage(sourcePath: string, destination: string) {
@@ -345,7 +424,13 @@ async function writePhotos(
          continue
       }
 
-      const { sourcePath: _, id: __, albumRefs: ___, ...photoData } = photo
+      const {
+         sourcePath: _,
+         id: __,
+         albumRefs: ___,
+         storageKey: ____,
+         ...photoData
+      } = photo
       await writeFile(
          join(photoDirectory, 'index.json'),
          `${JSON.stringify(photoData, null, 2)}\n`,
@@ -566,21 +651,54 @@ async function main() {
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
    const sourceImages = await scanImages(imageDirectory)
+   const publicAPIBaseURL =
+      process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
+   const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()
    const manifestPath = join(contentDirectory, '.photo-library-scan.json')
    const fingerprint = await photoLibraryFingerprint(
       imageDirectory,
-      sourceImages
+      sourceImages,
+      storageAPIURL ? publicAPIBaseURL : ''
    )
    const cachedScan = await readScanManifest(manifestPath)
    const generatedContentExists =
       existsSync(join(contentDirectory, 'photos')) &&
       existsSync(join(contentDirectory, 'albums')) &&
       existsSync(join(contentDirectory, 'featured', 'index.md'))
+   const discoveredPhotos = await Promise.all(
+      sourceImages.map((sourcePath) =>
+         buildPhoto(
+            imageDirectory,
+            sourcePath,
+            storageAPIURL ? publicAPIBaseURL : undefined
+         )
+      )
+   )
+   const fileVersions = storageAPIURL
+      ? await syncOriginals(
+           discoveredPhotos,
+           storageAPIURL,
+           cachedScan?.fileVersions ?? {}
+        )
+      : {}
+
+   if (!storageAPIURL) {
+      console.warn(
+         'PHOTO_STORAGE_API_URL is not set. Garage original synchronization is disabled.'
+      )
+   }
 
    if (
       generatedContentExists &&
       cachedScan?.fingerprint === fingerprint
    ) {
+      if (storageAPIURL && !cachedScan.fileVersions) {
+         await writeFile(
+            manifestPath,
+            `${JSON.stringify({ ...cachedScan, fileVersions }, null, 2)}\n`,
+            'utf8'
+         )
+      }
       console.log(
          `✓ Photo library unchanged; using cached index for ${cachedScan.photoCount} photo(s) and ${cachedScan.albumCount} album(s)`
       )
@@ -588,9 +706,6 @@ async function main() {
    }
 
    await rm(manifestPath, { force: true })
-   const discoveredPhotos = await Promise.all(
-      sourceImages.map((sourcePath) => buildPhoto(imageDirectory, sourcePath))
-   )
 
    await mkdir(contentDirectory, { recursive: true })
    const photos = await writePhotos(contentDirectory, discoveredPhotos)
@@ -619,13 +734,15 @@ async function main() {
    if (photos.length === discoveredPhotos.length) {
       const finalFingerprint = await photoLibraryFingerprint(
          imageDirectory,
-         sourceImages
+         sourceImages,
+         storageAPIURL ? publicAPIBaseURL : ''
       )
       if (finalFingerprint === fingerprint) {
          const manifest: ScanManifest = {
             fingerprint,
             photoCount: photos.length,
             albumCount,
+            fileVersions,
          }
          await writeFile(
             manifestPath,

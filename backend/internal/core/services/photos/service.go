@@ -46,6 +46,20 @@ func (s *Service) Upload(ctx context.Context, album, filename string, body io.Re
 		return models.Photo{}, fmt.Errorf("generate photo id: %w", err)
 	}
 	key := path.Join(album, id+"-"+filename)
+	return s.Store(ctx, key, body, size, contentType)
+}
+
+func (s *Service) Store(ctx context.Context, key string, body io.Reader, size int64, contentType string) (models.Photo, error) {
+	key, err := normalizeKey(key)
+	if err != nil {
+		return models.Photo{}, err
+	}
+	if size <= 0 {
+		return models.Photo{}, fmt.Errorf("%w: file is empty", ErrInvalidPhoto)
+	}
+	if !strings.HasPrefix(contentType, "image/") {
+		return models.Photo{}, fmt.Errorf("%w: unsupported content type %q", ErrInvalidPhoto, contentType)
+	}
 
 	if err := s.blobs.PutObject(ctx, s.bucket, key, body, size, contentType); err != nil {
 		return models.Photo{}, fmt.Errorf("store photo: %w", err)
@@ -54,26 +68,42 @@ func (s *Service) Upload(ctx context.Context, album, filename string, body io.Re
 	s.logger.Info("stored photo", "bucket", s.bucket, "key", key, "size", size)
 	return models.Photo{
 		Key:         key,
-		Filename:    filename,
+		Filename:    path.Base(key),
 		Size:        size,
 		ContentType: contentType,
 	}, nil
 }
 
+func (s *Service) Stat(ctx context.Context, key string) (interfaces.BlobInfo, error) {
+	key, err := normalizeKey(key)
+	if err != nil {
+		return interfaces.BlobInfo{}, err
+	}
+	return s.blobs.HeadObject(ctx, s.bucket, key)
+}
+
 func (s *Service) Open(ctx context.Context, key string) (interfaces.Blob, error) {
-	key = strings.TrimPrefix(path.Clean("/"+key), "/")
-	if key == "." || key == "" {
-		return interfaces.Blob{}, fmt.Errorf("%w: object key is required", ErrInvalidPhoto)
+	key, err := normalizeKey(key)
+	if err != nil {
+		return interfaces.Blob{}, err
 	}
 	return s.blobs.GetObject(ctx, s.bucket, key)
 }
 
 func (s *Service) Delete(ctx context.Context, key string) error {
-	key = strings.TrimPrefix(path.Clean("/"+key), "/")
-	if key == "." || key == "" {
-		return fmt.Errorf("%w: object key is required", ErrInvalidPhoto)
+	key, err := normalizeKey(key)
+	if err != nil {
+		return err
 	}
 	return s.blobs.DeleteObject(ctx, s.bucket, key)
+}
+
+func normalizeKey(key string) (string, error) {
+	key = strings.TrimPrefix(path.Clean("/"+key), "/")
+	if key == "." || key == "" {
+		return "", fmt.Errorf("%w: object key is required", ErrInvalidPhoto)
+	}
+	return key, nil
 }
 
 func cleanSegment(value, fallback string) string {

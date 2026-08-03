@@ -64,6 +64,21 @@ func (c *Client) PutObject(ctx context.Context, bucket, key string, body io.Read
 	return nil
 }
 
+func (c *Client) HeadObject(ctx context.Context, bucket, key string) (interfaces.BlobInfo, error) {
+	output, err := c.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return interfaces.BlobInfo{}, fmt.Errorf("head s3://%s/%s: %w", bucket, key, err)
+	}
+
+	return interfaces.BlobInfo{
+		ContentType:   aws.ToString(output.ContentType),
+		ContentLength: aws.ToInt64(output.ContentLength),
+	}, nil
+}
+
 func (c *Client) GetObject(ctx context.Context, bucket, key string) (interfaces.Blob, error) {
 	output, err := c.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
