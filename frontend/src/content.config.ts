@@ -12,6 +12,11 @@ const albums = defineCollection({
     // Use string instead of image() so missing/broken symlinks don't fail the build.
     cover: z.string().optional(),
     tags: z.array(z.string()).default([]),
+    parent: z.string().optional(),
+    path: z.array(z.string()).default([]),
+    depth: z.number().int().nonnegative().default(0),
+    photoCount: z.number().int().nonnegative().default(0),
+    source: z.enum(['filesystem', 'tag']).optional(),
     featured: z.boolean().default(false),
     generatedBy: z.string().optional(),
   }),
@@ -27,6 +32,7 @@ const photos = defineCollection({
     type: z.string().optional(),
     tags: z.array(z.string()).default([]),
     albums: z.array(z.string()).default([]),
+    directAlbums: z.array(z.string()).default([]),
     featured: z.boolean().default(false),
     metadata: z
       .record(z.union([z.string(), z.array(z.string())]))

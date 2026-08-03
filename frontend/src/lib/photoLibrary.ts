@@ -2,6 +2,8 @@ import { getImage } from 'astro:assets'
 import type { CollectionEntry } from 'astro:content'
 import type { GalleryImage } from '../components/gallery/Gallery'
 
+const MAX_LIGHTBOX_DIMENSION = 2560
+
 const photoModules: Record<string, { default: ImageMetadata }> =
    import.meta.glob(
       '/src/content/photos/**/image.{jpg,jpeg,png,webp,avif,gif}',
@@ -26,10 +28,14 @@ export async function buildGalleryImages(
          }
 
          try {
+            const lightboxSize = image.width >= image.height
+               ? { width: Math.min(image.width, MAX_LIGHTBOX_DIMENSION) }
+               : { height: Math.min(image.height, MAX_LIGHTBOX_DIMENSION) }
             const fullImage = await getImage({
                src: image,
+               ...lightboxSize,
                format: 'webp',
-               quality: 85,
+               quality: 82,
             })
             const thumbImage = await getImage({
                src: image,

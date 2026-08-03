@@ -224,6 +224,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 	useEffect(() => {
 		const preloadImage = (src: string) => {
 			const img = new Image();
+			img.decoding = 'async';
 			img.src = src;
 		};
 
@@ -336,6 +337,9 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 					alt={currentImage.alt}
 					width={currentImage.width}
 					height={currentImage.height}
+					loading="eager"
+					decoding="async"
+					fetchPriority="high"
 					onLoad={handleImageLoad}
 					onError={handleImageError}
 					style={{
@@ -378,18 +382,11 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 }
 
 export function Lightbox(props: LightboxProps) {
-	const [mounted, setMounted] = useState(false);
-
-	useEffect(() => {
-		setMounted(true);
-	}, []);
-
 	if (!props.images.length || props.currentIndex < 0 || props.currentIndex >= props.images.length) {
-		props.onClose();
 		return null;
 	}
 
-	if (!mounted) {
+	if (typeof document === 'undefined') {
 		return null;
 	}
 

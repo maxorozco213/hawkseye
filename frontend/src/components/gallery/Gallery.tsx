@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -27,6 +27,7 @@ export function Gallery({ images }: GalleryProps) {
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
+	const preloadedImageSources = useRef(new Set<string>());
 
 	// Reset visible images and close lightbox if the source data changes
 	useEffect(() => {
@@ -34,22 +35,22 @@ export function Gallery({ images }: GalleryProps) {
 		setLightboxIndex(null);
 	}, [images]);
 
-	// Ensure body class is removed if lightbox closes due to an internal state change
+	// Apply scroll locking after the lightbox render, outside the click event's critical path.
 	useEffect(() => {
-		if (lightboxIndex === null) {
-			document.body.classList.remove('lightbox-open');
-		}
+		document.body.classList.toggle('lightbox-open', lightboxIndex !== null);
 	}, [lightboxIndex]);
+
+	useEffect(() => () => {
+		document.body.classList.remove('lightbox-open');
+	}, []);
 
 	const openLightbox = useCallback((index: number, trigger: HTMLDivElement) => {
 		lightboxTriggerRef.current = trigger;
 		setLightboxIndex(index);
-		document.body.classList.add('lightbox-open');
 	}, []);
 
 	const closeLightbox = useCallback(() => {
 		setLightboxIndex(null);
-		document.body.classList.remove('lightbox-open');
 
 		requestAnimationFrame(() => {
 			if (lightboxTriggerRef.current?.isConnected) {
@@ -97,41 +98,59 @@ export function Gallery({ images }: GalleryProps) {
 		});
 	}, []);
 
+	const preloadFullImage = useCallback((src: string) => {
+		if (preloadedImageSources.current.has(src)) return;
+
+		preloadedImageSources.current.add(src);
+		const image = new Image();
+		image.decoding = 'async';
+		image.src = src;
+	}, []);
+
+	// Keep the large thumbnail grid out of the lightbox selection render path.
+	const galleryItems = useMemo(
+		() => visibleImages.map((image: GalleryImage, index: number) => (
+			<div
+				key={image.src}
+				ref={(element) => {
+					thumbnailRefs.current[index] = element;
+				}}
+				className="gallery-item"
+				onPointerEnter={() => preloadFullImage(image.src)}
+				onPointerDown={() => preloadFullImage(image.src)}
+				onFocus={() => preloadFullImage(image.src)}
+				onClick={(event) => openLightbox(index, event.currentTarget)}
+				onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						openLightbox(index, e.currentTarget);
+					}
+				}}
+				role="button"
+				tabIndex={0}
+				aria-label={`View ${image.alt}`}
+			>
+				<img
+					src={image.thumbSrc}
+					srcSet={image.srcSet}
+					sizes={image.sizes || '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw'}
+					alt={image.alt}
+					width={image.width}
+					height={image.height}
+					loading="lazy"
+					decoding="async"
+					onError={() => handleImageError(index)}
+				/>
+			</div>
+		)),
+		[handleImageError, openLightbox, preloadFullImage, visibleImages]
+	);
+
 	return (
 		<>
 			<div className="gallery-wrapper">
 				<div className="gallery">
-					{visibleImages.map((image: GalleryImage, index: number) => (
-						<div
-							key={image.src}
-							ref={(element) => {
-								thumbnailRefs.current[index] = element;
-							}}
-							className="gallery-item"
-							onClick={(event) => openLightbox(index, event.currentTarget)}
-							onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.preventDefault();
-									openLightbox(index, e.currentTarget);
-								}
-							}}
-							role="button"
-							tabIndex={0}
-							aria-label={`View ${image.alt}`}
-						>
-							<img
-								src={image.thumbSrc}
-								srcSet={image.srcSet}
-								sizes={image.sizes || '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw'}
-								alt={image.alt}
-								width={image.width}
-								height={image.height}
-								loading="lazy"
-								decoding="async"
-								onError={() => handleImageError(index)}
-							/>
-						</div>
-					))}
+					{galleryItems}
 				</div>
 			</div>
 

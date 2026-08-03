@@ -13,11 +13,13 @@ const photos = (await getCollection('photos')).sort(
 )
 const galleryImages = await buildGalleryImages(photos)
 
-// Sort albums by date, most recent first
-const sortedAlbums = albums.sort(
-   (a: CollectionEntry<'albums'>, b: CollectionEntry<'albums'>) =>
-      b.data.date.getTime() - a.data.date.getTime()
-)
+const rootAlbums = albums
+   .filter((album) => !album.data.parent)
+   .sort((left: CollectionEntry<'albums'>, right: CollectionEntry<'albums'>) =>
+      left.data.title.localeCompare(right.data.title, undefined, {
+         sensitivity: 'base',
+      })
+   )
 ---
 
 <Layout
@@ -43,19 +45,19 @@ const sortedAlbums = albums.sort(
       <section class="album-directory" aria-labelledby="album-directory-title">
          <header class="album-directory__header container">
             <h2 id="album-directory-title">Collections</h2>
-            <p>Albums are created automatically from folder and album tags.</p>
+            <p>Choose a folder to browse its albums and photographs.</p>
          </header>
 
          {
-            sortedAlbums.length > 0 ? (
+            rootAlbums.length > 0 ? (
                <div class="album-grid">
-                  {sortedAlbums.map((album, index) => (
+                  {rootAlbums.map((album, index) => (
                      <AlbumCard
                         slug={album.id}
                         title={album.data.title}
-                        description={album.data.description}
                         date={album.data.date}
                         cover={album.data.cover}
+                        photoCount={album.data.photoCount}
                         priority={index < 2}
                      />
                   ))}

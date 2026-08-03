@@ -8,10 +8,19 @@ interface Props {
    description?: string
    date: Date
    cover?: string
+   photoCount?: number
    priority?: boolean
 }
 
-const { slug, title, description, date, cover, priority = false } = Astro.props
+const {
+   slug,
+   title,
+   description,
+   date,
+   cover,
+   photoCount,
+   priority = false,
+} = Astro.props
 
 const formattedDate = new Intl.DateTimeFormat('en-US', {
    year: 'numeric',
@@ -95,6 +104,9 @@ if (cover) {
       <h2 class="album-card__title">{title}</h2>
       <p class="album-card__meta">
          {formattedDate}
+         {typeof photoCount === 'number' && (
+            <span> · {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</span>
+         )}
          {description && <span> · {description}</span>}
       </p>
    </div>

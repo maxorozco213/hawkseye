@@ -61,9 +61,20 @@ interface GeneratedPhoto {
    type?: string
    tags: string[]
    albums: string[]
+   directAlbums: string[]
+   albumRefs: GeneratedAlbum[]
    featured: boolean
    metadata: Record<string, MetadataValue>
    image: string
+}
+
+interface GeneratedAlbum {
+   id: string
+   title: string
+   parent?: string
+   path: string[]
+   depth: number
+   source: 'filesystem' | 'tag'
 }
 
 interface ExistingAlbum {
@@ -72,6 +83,20 @@ interface ExistingAlbum {
    date?: string
    tags?: string[]
    body?: string
+}
+
+interface ScanManifest {
+   fingerprint: string
+   photoCount: number
+   albumCount: number
+}
+
+function sidecarCandidates(imagePath: string): string[] {
+   const extension = extname(imagePath)
+   return [
+      `${imagePath}.json`,
+      join(dirname(imagePath), `${basename(imagePath, extension)}.json`),
+   ]
 }
 
 async function scanImages(directory: string): Promise<string[]> {
@@ -96,13 +121,7 @@ async function scanImages(directory: string): Promise<string[]> {
 }
 
 async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
-   const extension = extname(imagePath)
-   const candidates = [
-      `${imagePath}.json`,
-      join(dirname(imagePath), `${basename(imagePath, extension)}.json`),
-   ]
-
-   for (const candidate of candidates) {
+   for (const candidate of sidecarCandidates(imagePath)) {
       if (!existsSync(candidate)) continue
 
       try {
@@ -113,6 +132,44 @@ async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
    }
 
    return {}
+}
+
+async function photoLibraryFingerprint(
+   imageDirectory: string,
+   sourceImages: string[]
+): Promise<string> {
+   const fingerprint = createHash('sha256')
+   fingerprint.update(await readFile(fileURLToPath(import.meta.url)))
+
+   for (const sourcePath of sourceImages) {
+      const details = await stat(sourcePath)
+      fingerprint.update(
+         JSON.stringify([
+            relative(imageDirectory, sourcePath),
+            details.size,
+            details.mtimeMs,
+            details.ctimeMs,
+         ])
+      )
+
+      for (const sidecarPath of sidecarCandidates(sourcePath)) {
+         if (!existsSync(sidecarPath)) continue
+         fingerprint.update(relative(imageDirectory, sidecarPath))
+         fingerprint.update(await readFile(sidecarPath))
+      }
+   }
+
+   return fingerprint.digest('hex')
+}
+
+async function readScanManifest(path: string): Promise<ScanManifest | null> {
+   if (!existsSync(path)) return null
+
+   try {
+      return JSON.parse(await readFile(path, 'utf8')) as ScanManifest
+   } catch {
+      return null
+   }
 }
 
 function cleanList(values: unknown): string[] {
@@ -157,6 +214,10 @@ function photoID(relativePath: string): string {
    return `${readable}-${hash}`
 }
 
+function albumID(pathParts: string[]): string {
+   return pathParts.map(slugify).join('/')
+}
+
 function collectMetadata(sidecar: PhotoSidecar): Record<string, MetadataValue> {
    const metadata: Record<string, MetadataValue> = {}
 
@@ -184,17 +245,51 @@ async function buildPhoto(
 ): Promise<GeneratedPhoto> {
    const relativePath = relative(imageDirectory, sourcePath)
    const pathParts = relativePath.split(sep)
-   const sourceGroup = pathParts[0]
-   const isInTopLevelDirectory = pathParts.length > 1
+   const directoryParts = pathParts.slice(0, -1)
+   const isInTopLevelDirectory = directoryParts.length > 0
    const isFeaturedDirectory =
-      isInTopLevelDirectory && sourceGroup === 'featured'
+      isInTopLevelDirectory && directoryParts[0] === 'featured'
    const sidecar = await readPhotoSidecar(sourcePath)
-   const explicitAlbums = cleanList(sidecar.albums).map(slugify)
-   const defaultAlbums =
-      isInTopLevelDirectory && !isFeaturedDirectory
-         ? [slugify(sourceGroup)]
-         : []
-   const albums = Array.from(new Set([...defaultAlbums, ...explicitAlbums]))
+   const filesystemAlbums = isFeaturedDirectory
+      ? []
+      : directoryParts.map((directory, index): GeneratedAlbum => {
+           const albumPath = directoryParts.slice(0, index + 1)
+           const parentPath = albumPath.slice(0, -1)
+           return {
+              id: albumID(albumPath),
+              title: titleFromName(directory),
+              parent: parentPath.length ? albumID(parentPath) : undefined,
+              path: albumPath,
+              depth: index,
+              source: 'filesystem',
+           }
+        })
+   const explicitAlbums = cleanList(sidecar.albums).map(
+      (album): GeneratedAlbum => ({
+         id: slugify(album),
+         title: titleFromName(album),
+         path: [album],
+         depth: 0,
+         source: 'tag',
+      })
+   )
+   const albumRefs = Array.from(
+      new Map(
+         [...explicitAlbums, ...filesystemAlbums].map((album) => [
+            album.id,
+            album,
+         ])
+      ).values()
+   )
+   const albums = albumRefs.map((album) => album.id)
+   const directAlbums = Array.from(
+      new Set([
+         ...explicitAlbums.map((album) => album.id),
+         ...(filesystemAlbums.length
+            ? [filesystemAlbums[filesystemAlbums.length - 1].id]
+            : []),
+      ])
+   )
    const fallbackTitle = titleFromName(basename(sourcePath)) || 'Untitled photo'
 
    return {
@@ -207,6 +302,8 @@ async function buildPhoto(
       type: sidecar.type?.trim() || undefined,
       tags: cleanList(sidecar.tags),
       albums,
+      directAlbums,
+      albumRefs,
       featured: sidecar.featured ?? isFeaturedDirectory,
       metadata: collectMetadata(sidecar),
       image: `image${extname(sourcePath).toLowerCase()}`,
@@ -248,7 +345,7 @@ async function writePhotos(
          continue
       }
 
-      const { sourcePath: _, id: __, ...photoData } = photo
+      const { sourcePath: _, id: __, albumRefs: ___, ...photoData } = photo
       await writeFile(
          join(photoDirectory, 'index.json'),
          `${JSON.stringify(photoData, null, 2)}\n`,
@@ -332,25 +429,42 @@ async function writeAlbums(
    await mkdir(albumsDirectory, { recursive: true })
 
    const albumPhotos = new Map<string, GeneratedPhoto[]>()
+   const albumRefs = new Map<string, GeneratedAlbum>()
    for (const photo of photos) {
-      for (const album of photo.albums) {
-         const entries = albumPhotos.get(album) ?? []
+      for (const album of photo.albumRefs) {
+         const entries = albumPhotos.get(album.id) ?? []
          entries.push(photo)
-         albumPhotos.set(album, entries)
+         albumPhotos.set(album.id, entries)
+         albumRefs.set(album.id, album)
       }
    }
 
    const activeAlbums = new Set(albumPhotos.keys())
-   const existingDirectories = await readdir(albumsDirectory, {
-      withFileTypes: true,
-   })
-   for (const directory of existingDirectories) {
-      if (!directory.isDirectory() || activeAlbums.has(directory.name)) continue
+   const existingIndexes = async (directory: string): Promise<string[]> => {
+      const entries = await readdir(directory, { withFileTypes: true })
+      const indexes: string[] = []
+      for (const entry of entries) {
+         if (!entry.isDirectory()) continue
+         const entryDirectory = join(directory, entry.name)
+         const indexPath = join(entryDirectory, 'index.md')
+         if (existsSync(indexPath)) indexes.push(indexPath)
+         indexes.push(...(await existingIndexes(entryDirectory)))
+      }
+      return indexes
+   }
 
-      const albumDirectory = join(albumsDirectory, directory.name)
-      const indexPath = join(albumDirectory, 'index.md')
+   const generatedIndexes = (await existingIndexes(albumsDirectory)).sort(
+      (left, right) => right.length - left.length
+   )
+   for (const indexPath of generatedIndexes) {
+      if (!existsSync(indexPath)) continue
+      const albumDirectory = dirname(indexPath)
+      const album = relative(albumsDirectory, albumDirectory)
+         .split(sep)
+         .join('/')
+      if (activeAlbums.has(album)) continue
+
       if (
-         existsSync(indexPath) &&
          (await readFile(indexPath, 'utf8')).includes(
             'generatedBy: photo-library-scanner'
          )
@@ -360,6 +474,9 @@ async function writeAlbums(
    }
 
    for (const [album, entries] of albumPhotos) {
+      const albumRef = albumRefs.get(album)
+      if (!albumRef) continue
+
       const albumDirectory = join(albumsDirectory, album)
       const imagesDirectory = join(albumDirectory, 'images')
       const indexPath = join(albumDirectory, 'index.md')
@@ -374,8 +491,17 @@ async function writeAlbums(
          join(imagesDirectory, coverName)
       )
 
-      const title = existing.title || titleFromName(album)
-      const description = existing.description || `Photos tagged for ${title}`
+      const title = existing.title || albumRef.title
+      const generatedDescription =
+         albumRef.source === 'filesystem'
+            ? `Photos from ${albumRef.path.join(' / ')}`
+            : `Photos tagged for ${title}`
+      const description =
+         existing.description &&
+         !existing.description.startsWith('Photos tagged for ') &&
+         !existing.description.startsWith('Photos from ')
+            ? existing.description
+            : generatedDescription
       const date =
          existing.date ||
          newestPhotoDate(entries) ||
@@ -389,6 +515,13 @@ async function writeAlbums(
          `date: ${date}`,
          `cover: ./images/${coverName}`,
          `tags: ${JSON.stringify(tags)}`,
+         ...(albumRef.parent
+            ? [`parent: ${JSON.stringify(albumRef.parent)}`]
+            : []),
+         `path: ${JSON.stringify(albumRef.path)}`,
+         `depth: ${albumRef.depth}`,
+         `photoCount: ${entries.length}`,
+         `source: ${albumRef.source}`,
          'featured: false',
          'generatedBy: photo-library-scanner',
          '---',
@@ -433,6 +566,28 @@ async function main() {
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
    const sourceImages = await scanImages(imageDirectory)
+   const manifestPath = join(contentDirectory, '.photo-library-scan.json')
+   const fingerprint = await photoLibraryFingerprint(
+      imageDirectory,
+      sourceImages
+   )
+   const cachedScan = await readScanManifest(manifestPath)
+   const generatedContentExists =
+      existsSync(join(contentDirectory, 'photos')) &&
+      existsSync(join(contentDirectory, 'albums')) &&
+      existsSync(join(contentDirectory, 'featured', 'index.md'))
+
+   if (
+      generatedContentExists &&
+      cachedScan?.fingerprint === fingerprint
+   ) {
+      console.log(
+         `✓ Photo library unchanged; using cached index for ${cachedScan.photoCount} photo(s) and ${cachedScan.albumCount} album(s)`
+      )
+      return
+   }
+
+   await rm(manifestPath, { force: true })
    const discoveredPhotos = await Promise.all(
       sourceImages.map((sourcePath) => buildPhoto(imageDirectory, sourcePath))
    )
@@ -448,18 +603,38 @@ async function main() {
       )
    }
 
-   // Astro's content cache can retain entries after every matching file is
-   // removed. A scan always represents the complete source of truth, so force
-   // the next command to rebuild that cache from the generated files.
+   // Invalidate Astro's content index without deleting its expensive optimized
+   // image cache. Image hashes safely invalidate only changed source files.
    await Promise.all([
       rm(join(frontendRoot, '.astro'), { recursive: true, force: true }),
-      rm(join(frontendRoot, 'node_modules', '.astro'), {
-         recursive: true,
+      rm(join(frontendRoot, 'node_modules', '.astro', 'data-store.json'), {
+         force: true,
+      }),
+      rm(join(frontendRoot, 'node_modules', '.astro', 'data-store.json.lock'), {
          force: true,
       }),
    ])
 
    const albumCount = new Set(photos.flatMap((photo) => photo.albums)).size
+   if (photos.length === discoveredPhotos.length) {
+      const finalFingerprint = await photoLibraryFingerprint(
+         imageDirectory,
+         sourceImages
+      )
+      if (finalFingerprint === fingerprint) {
+         const manifest: ScanManifest = {
+            fingerprint,
+            photoCount: photos.length,
+            albumCount,
+         }
+         await writeFile(
+            manifestPath,
+            `${JSON.stringify(manifest, null, 2)}\n`,
+            'utf8'
+         )
+      }
+   }
+
    console.log(
       `✓ Indexed ${photos.length} photo(s), ${albumCount} album tag(s), and ${photos.filter((photo) => photo.featured).length} featured photo(s)`
    )

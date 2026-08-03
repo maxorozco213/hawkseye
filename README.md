@@ -11,7 +11,7 @@ Photos live outside Git. On startup or build, the scanner reads the photo direct
 - a featured home gallery;
 - searchable metadata for tags, location, date, type, and custom fields.
 
-No API or database is needed to serve the portfolio. Adding or changing photos may require restarting the frontend so the scanner runs again.
+No API or database is needed to serve the portfolio. Adding or changing photos may require restarting the frontend so the scanner runs again. Unchanged libraries reuse both the generated index and Astro's optimized-image cache, so routine rebuilds do not reprocess every photograph.
 
 ## Docker quick start
 
@@ -37,8 +37,8 @@ docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
 
 ## Photo directory
 
-Top-level directories automatically become album tags. The special `featured/` directory places photos on the home page without creating a `featured` album.
-Nested directories are scanned recursively and remain part of their top-level album. If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
+Directories automatically become albums and preserve their hierarchy. `/albums` shows top-level folders, a parent such as `/albums/washington` shows its immediate child albums, and a leaf such as `/albums/washington/barclay-lake` shows that folder's photos. The special `featured/` directory places photos on the home page without creating a `featured` album.
+If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
 
 ```text
 photos/
@@ -87,7 +87,7 @@ Known fields:
 
 Unknown top-level string, number, or string-array fields such as `camera`, `lens`, or `event` are also retained as searchable metadata. See [`examples/photo.jpg.json`](examples/photo.jpg.json).
 
-Folder album membership and explicit `albums` values are combined. For example, a photo under `street/` with `"albums": ["california"]` appears in both `/albums/street` and `/albums/california`.
+Folder album membership and explicit `albums` values are combined. A photo belongs to every ancestor folder album, while explicit album tags remain top-level collections. For example, a photo under `street/night/` with `"albums": ["california"]` appears in `/albums/street`, `/albums/street/night`, and `/albums/california`.
 
 Search is entirely client-side over metadata embedded in the static page. The top of `/albums` searches the complete library; home and individual album pages offer the same filtering within their current photo set.
 
@@ -109,6 +109,8 @@ SKIP_SCAN=true corepack pnpm run build
 ```
 
 Generated content lives under `frontend/src/content/` and is ignored by Git. The scanner copies source images there so Astro and production Docker builds do not depend on symlinks escaping the build context.
+
+The scanner fingerprints photo paths, sizes, timestamps, sidecars, and its own indexing logic. If that fingerprint is unchanged, it reuses the generated index. Astro's content-addressed image cache is preserved separately, including through local Docker restarts and BuildKit production rebuilds. Removing the `frontend_node_modules` volume or clearing the Docker build cache causes one cold image-processing build.
 
 ## Static production build
 
