@@ -34,9 +34,6 @@ func (s *Service) Health(ctx context.Context) error {
 	if err := s.tokens.Health(ctx); err != nil {
 		return fmt.Errorf("token issuer: %w", err)
 	}
-	if err := s.blobs.Health(ctx); err != nil {
-		return fmt.Errorf("object storage: %w", err)
-	}
 	return nil
 }
 

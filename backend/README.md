@@ -27,11 +27,17 @@ Photo uploads accept up to 50 raster image files, 50 MiB each, and 256 MiB per r
 
 ## Run and verify
 
-The repository Compose stack is the supported local setup because it initializes Garage and Postgres:
+The default repository Compose stack starts the API and Postgres. Startup applies the embedded photo-library migrations, and the health endpoint verifies the database connection:
 
 ```bash
 docker compose up --build
 curl --fail http://localhost:4000/healthz
+```
+
+Garage-backed upload routes remain dormant unless the `uploads` profile is started:
+
+```bash
+docker compose --profile uploads up --build
 curl -F album=uploads -F photos=@/path/to/photo.jpg http://localhost:4000/api/v1/photos
 ```
 

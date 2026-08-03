@@ -16,7 +16,6 @@ services:
       HOST_GID: ${HOST_GID:-1000}
 
   backend:
-    profiles: ["uploads"]
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
@@ -34,15 +33,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      garage:
-        condition: service_healthy
     volumes:
       - ./backend:/app
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 
   db:
-    profiles: ["uploads"]
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-auth}

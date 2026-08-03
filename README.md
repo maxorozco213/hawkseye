@@ -21,7 +21,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:8080`. The default Compose stack starts only Astro and mounts `PHOTO_DIRECTORY` read-only at `/photos`.
+Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, and Postgres; it mounts `PHOTO_DIRECTORY` read-only at `/photos`. The API health check is available at `http://localhost:4000/healthz`.
 
 After adding photos or metadata:
 
@@ -128,11 +128,11 @@ Serve `frontend/dist/` from any static host, or build the Nginx image after scan
 docker compose -f docker-compose.prod.yml up --build frontend
 ```
 
-## Dashboard and legacy uploads
+## Database and legacy uploads
 
 Dashboard and upload components remain in the repository for reference, but there is no dashboard route or dashboard/auth navigation. Static servers also expose no `/api` proxy.
 
-The old backend, Postgres, Garage, and pgAdmin services remain available only through the explicit `uploads` Compose profile for future reference:
+The Go API and Postgres run in the default development stack. Garage and pgAdmin remain available through the explicit `uploads` Compose profile for future upload work:
 
 ```bash
 docker compose --profile uploads up --build
