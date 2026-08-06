@@ -1,6 +1,7 @@
 import { ChevronLeftIcon } from 'components/icons/ChevronLeftIcon';
 import { ChevronRightIcon } from 'components/icons/ChevronRightIcon';
 import { CloseIcon } from 'components/icons/CloseIcon';
+import { preloadImage } from 'lib/imagePreload';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { GalleryImage } from './Gallery';
@@ -222,12 +223,6 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 
 	// Preload adjacent images
 	useEffect(() => {
-		const preloadImage = (src: string) => {
-			const img = new Image();
-			img.decoding = 'async';
-			img.src = src;
-		};
-
 		if (hasPrev) {
 			preloadImage(images[currentIndex - 1].src);
 		}

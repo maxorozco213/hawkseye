@@ -17,7 +17,10 @@ pnpm-debug.log*
 # environment variables
 .env
 .env.production
-!.env.example
+
+# local agent/tool state
+/.agents/
+/.codex/
 
 # macOS-specific files
 .DS_Store

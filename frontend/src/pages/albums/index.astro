@@ -4,6 +4,7 @@ import { getCollection } from 'astro:content'
 import Layout from '../../layouts/Layout.astro'
 import AlbumCard from '../../components/albums/AlbumCard.astro'
 import { SearchableGallery } from '../../components/gallery/SearchableGallery'
+import { parentAlbumID } from '../../lib/albumHierarchy'
 import { buildGalleryImages } from '../../lib/photoLibrary'
 
 const albums = await getCollection('albums')
@@ -14,7 +15,7 @@ const photos = (await getCollection('photos')).sort(
 const galleryImages = await buildGalleryImages(photos)
 
 const rootAlbums = albums
-   .filter((album) => !album.data.parent)
+   .filter((album) => parentAlbumID(album.id) === undefined)
    .sort((left: CollectionEntry<'albums'>, right: CollectionEntry<'albums'>) =>
       left.data.title.localeCompare(right.data.title, undefined, {
          sensitivity: 'base',

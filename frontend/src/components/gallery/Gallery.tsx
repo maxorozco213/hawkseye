@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { preloadImage } from 'lib/imagePreload';
+import { loadPhotoCatalog } from 'lib/photoCatalog';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -23,16 +25,28 @@ interface GalleryProps {
 	images: GalleryImage[];
 }
 
+function applyCatalogURLs(
+	images: GalleryImage[],
+	urls: ReadonlyMap<string, string>
+) {
+	return images.map((image) => {
+		const catalogURL = image.key ? urls.get(image.key) : undefined;
+		return catalogURL && catalogURL !== image.src
+			? { ...image, src: catalogURL }
+			: image;
+	});
+}
+
 export function Gallery({ images }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
-	const preloadedImageSources = useRef(new Set<string>());
+	const catalogURLs = useRef<ReadonlyMap<string, string>>(new Map());
 
 	// Reset visible images and close lightbox if the source data changes
 	useEffect(() => {
-		setVisibleImages(images);
+		setVisibleImages(applyCatalogURLs(images, catalogURLs.current));
 		setLightboxIndex(null);
 	}, [images]);
 
@@ -40,29 +54,18 @@ export function Gallery({ images }: GalleryProps) {
 	// URLs remain untouched and continue to be served by the frontend.
 	useEffect(() => {
 		let active = true;
-		fetch('/api/v1/photos')
-			.then((response) => {
-				if (!response.ok) throw new Error(`photo catalog: ${response.status}`);
-				return response.json() as Promise<{
-					photos: Array<{ key: string; url: string }>;
-				}>;
-			})
-			.then(({ photos }) => {
+		loadPhotoCatalog()
+			.then((urls) => {
 				if (!active) return;
-				const urls = new Map(photos.map((photo) => [photo.key, photo.url]));
-				setVisibleImages((current) =>
-					current.map((image) => ({
-						...image,
-						src: (image.key && urls.get(image.key)) || image.src,
-					}))
-				);
+				catalogURLs.current = urls;
+				setVisibleImages((current) => applyCatalogURLs(current, urls));
 			})
 			.catch(() => undefined);
 
 		return () => {
 			active = false;
 		};
-	}, [images]);
+	}, []);
 
 	// Apply scroll locking after the lightbox render, outside the click event's critical path.
 	useEffect(() => {
@@ -127,15 +130,6 @@ export function Gallery({ images }: GalleryProps) {
 		});
 	}, []);
 
-	const preloadFullImage = useCallback((src: string) => {
-		if (preloadedImageSources.current.has(src)) return;
-
-		preloadedImageSources.current.add(src);
-		const image = new Image();
-		image.decoding = 'async';
-		image.src = src;
-	}, []);
-
 	// Keep the large thumbnail grid out of the lightbox selection render path.
 	const galleryItems = useMemo(
 		() => visibleImages.map((image: GalleryImage, index: number) => (
@@ -145,9 +139,9 @@ export function Gallery({ images }: GalleryProps) {
 					thumbnailRefs.current[index] = element;
 				}}
 				className="gallery-item"
-				onPointerEnter={() => preloadFullImage(image.src)}
-				onPointerDown={() => preloadFullImage(image.src)}
-				onFocus={() => preloadFullImage(image.src)}
+				onPointerEnter={() => preloadImage(image.src)}
+				onPointerDown={() => preloadImage(image.src)}
+				onFocus={() => preloadImage(image.src)}
 				onClick={(event) => openLightbox(index, event.currentTarget)}
 				onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
 					if (e.key === 'Enter' || e.key === ' ') {
@@ -172,7 +166,7 @@ export function Gallery({ images }: GalleryProps) {
 				/>
 			</div>
 		)),
-		[handleImageError, openLightbox, preloadFullImage, visibleImages]
+		[handleImageError, openLightbox, visibleImages]
 	);
 
 	return (
