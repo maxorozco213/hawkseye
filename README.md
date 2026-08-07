@@ -116,8 +116,14 @@ Quality gates:
 ```bash
 corepack pnpm run lint
 corepack pnpm run typecheck
+corepack pnpm test
+corepack pnpm run test:coverage
 SKIP_SCAN=true corepack pnpm run build
 ```
+
+Frontend tests use Vitest with React Testing Library and Astro's component
+container. `test` runs the suite once, `test:watch` reruns affected tests during
+development, and `test:coverage` writes an HTML report to `frontend/coverage/`.
 
 Generated content lives under `frontend/src/content/` and is ignored by Git. It contains metadata plus bounded WebP derivatives—not original files. On later imports, the scanner uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
 
@@ -140,6 +146,30 @@ Serve `frontend/dist/` with an `/api/` reverse proxy to the Go backend, or use t
 
 ```bash
 docker compose -f docker-compose.prod.yml up --build frontend
+```
+
+## Container images
+
+GitHub Actions validates the frontend and backend on pull requests to `master`.
+Pushes to `master`, version tags such as `v1.2.3`, and manual workflow runs also
+publish the production images to GitHub Container Registry:
+
+```text
+ghcr.io/maxorozco213/photo-portfolio-frontend
+ghcr.io/maxorozco213/photo-portfolio-backend
+```
+
+The default branch publishes `latest`, every published build gets a `sha-...`
+tag, branch builds get the branch name, and version tags get semantic-version
+tags. Pull requests build both images without publishing them. The workflow uses
+GitHub's built-in `GITHUB_TOKEN`; the repository workflow permissions must allow
+read and write access to packages.
+
+Pull an image with:
+
+```bash
+docker pull ghcr.io/maxorozco213/photo-portfolio-frontend:latest
+docker pull ghcr.io/maxorozco213/photo-portfolio-backend:latest
 ```
 
 ## Database and object storage
