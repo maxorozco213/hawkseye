@@ -12,13 +12,8 @@ permissions:
   packages: write
 
 jobs:
-  tests:
-    name: Run test suite
-    uses: ./.github/workflows/ci.yml
-
-  container:
-    name: Build application image
-    needs: tests
+  publish-and-deploy:
+    name: Build, publish, and deploy application
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -48,6 +43,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and publish image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -57,3 +53,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=application
           cache-to: type=gha,mode=max,scope=application
+
+      - name: Connect to deployment tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:deploy
+          ping: ${{ secrets.TS_DEPLOY_HOST }}
+
+      - name: Deploy published image over Tailscale SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
+          DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+        run: >-
+          tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST"
+          sh -s -- "$DEPLOY_PATH" "$IMAGE"
+          < deploy/remote-deploy.sh

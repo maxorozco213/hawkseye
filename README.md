@@ -153,8 +153,9 @@ docker compose -f docker-compose.prod.yml up --build app
 GitHub Actions validates the frontend and backend on pull requests and pushes to
 `master`. Container publication is manual: open the repository's Actions tab,
 select **Build and publish containers**, choose the Git ref to build, and click
-**Run workflow**. The workflow reruns the complete test suite before publishing
-the combined production image to GitHub Container Registry:
+**Run workflow**. The workflow builds and publishes the combined production
+image to GitHub Container Registry, then deploys that exact image digest over
+Tailscale SSH:
 
 ```text
 ghcr.io/maxorozco213/photo-portfolio
@@ -164,6 +165,24 @@ The default branch publishes `latest`, every published build gets a `sha-...`
 tag, branch builds get the branch name, and version tags get semantic-version
 tags. The workflow uses GitHub's built-in `GITHUB_TOKEN`; the repository workflow
 permissions must allow read and write access to packages.
+
+The publishing runner joins the deployment tailnet as an ephemeral `tag:deploy`
+node and runs the deployment through `tailscale ssh`. Configure these GitHub
+Actions repository secrets:
+
+- `TS_OAUTH_CLIENT_ID`: a Tailscale OAuth client ID authorized to create
+  `tag:deploy` auth keys.
+- `TS_OAUTH_SECRET`: the OAuth client secret.
+- `TS_DEPLOY_HOST`: the target machine's Tailscale IP address or MagicDNS name.
+- `TS_DEPLOY_USER`: the Unix user accepted by the target's Tailscale SSH policy.
+- `TS_DEPLOY_PATH`: the directory on the target containing
+  `docker-compose.prod.yml` and its production environment configuration.
+
+The tailnet policy must allow `tag:deploy` to reach the target on TCP port 22.
+If the target uses Tailscale SSH, its SSH policy must also accept `tag:deploy`
+as a source for the intended Unix user. The target must have Docker Compose,
+the production Compose file and environment configuration in `TS_DEPLOY_PATH`,
+and permission to pull the GHCR package when it is private.
 
 Pull the application image with:
 
