@@ -19,7 +19,7 @@ describe('Astro components', () => {
 
       expect(html).toContain('aria-label="Main navigation"')
       expect(html).toMatch(
-         /href="\/albums"\s+class="site-header__link is-active"/
+         /href="\/albums\/"\s+class="site-header__link is-active"/
       )
       expect(html).toMatch(/href="\/"\s+class="site-header__link"/)
    })
@@ -35,7 +35,7 @@ describe('Astro components', () => {
          },
       })
 
-      expect(html).toContain('href="/albums/washington/seattle"')
+      expect(html).toContain('href="/albums/washington/seattle/"')
       expect(html).toContain('>Seattle</h2>')
       expect(html).toContain('3 photos')
       expect(html).toContain('City walks')

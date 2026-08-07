@@ -58,7 +58,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 >
    <main>
       <a
-         href={parentAlbum ? `/albums/${parentAlbum.id}` : '/albums'}
+         href={parentAlbum ? `/albums/${parentAlbum.id}/` : '/albums/'}
          class="back-link"
       >
          <ArrowLeftIcon />
@@ -66,12 +66,12 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
       </a>
 
       <nav class="album-breadcrumb container" aria-label="Album path">
-         <a href="/albums">Albums</a>
+         <a href="/albums/">Albums</a>
          {
             ancestors.map((ancestor) => (
                <>
                   <span aria-hidden="true">/</span>
-                  <a href={`/albums/${ancestor.id}`}>
+                  <a href={`/albums/${ancestor.id}/`}>
                      {ancestor.data.title}
                   </a>
                </>
