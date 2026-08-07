@@ -142,23 +142,30 @@ corepack pnpm run scan
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Build the combined Nginx/frontend and Go API image after scanning:
+Build the production frontend and backend images after scanning:
 
 ```bash
-docker compose -f docker-compose.prod.yml up --build app
+docker compose -f docker-compose.prod.yml up --build
+```
+
+On Fedora, use the production SELinux override through its wrapper:
+
+```bash
+./scripts/fedora-prod-docker-up.sh --build
 ```
 
 ## Container images
 
 GitHub Actions validates the frontend and backend on pull requests and pushes to
 `master`. Container publication is manual: open the repository's Actions tab,
-select **Build and publish containers**, choose the Git ref to build, and click
-**Run workflow**. The workflow builds and publishes the combined production
-image to GitHub Container Registry, then deploys that exact image digest over
+select **Build, publish, and deploy containers**, choose the Git ref to build,
+and click **Run workflow**. The workflow builds and publishes both production
+images to GitHub Container Registry, then deploys those exact image digests over
 Tailscale SSH:
 
 ```text
-ghcr.io/maxorozco213/photo-portfolio
+ghcr.io/maxorozco213/photo-portfolio-frontend
+ghcr.io/maxorozco213/photo-portfolio-backend
 ```
 
 The default branch publishes `latest`, every published build gets a `sha-...`
@@ -176,7 +183,8 @@ Actions repository secrets:
 - `TS_DEPLOY_HOST`: the target machine's Tailscale IP address or MagicDNS name.
 - `TS_DEPLOY_USER`: the Unix user accepted by the target's Tailscale SSH policy.
 - `TS_DEPLOY_PATH`: the directory on the target containing
-  `docker-compose.prod.yml` and its production environment configuration.
+  `docker-compose.prod.yml`, `docker-compose.prod.fedora.yml` when the target is
+  Fedora, and its production environment configuration.
 
 The tailnet policy must allow `tag:deploy` to reach the target on TCP port 22.
 If the target uses Tailscale SSH, its SSH policy must also accept `tag:deploy`
@@ -187,18 +195,20 @@ and permission to pull the GHCR package when it is private.
 Pull the application image with:
 
 ```bash
-docker pull ghcr.io/maxorozco213/photo-portfolio:latest
+docker pull ghcr.io/maxorozco213/photo-portfolio-frontend:latest
+docker pull ghcr.io/maxorozco213/photo-portfolio-backend:latest
 ```
 
 Deploy the pulled image alongside the separate Postgres and Garage services:
 
 ```bash
-PHOTO_PORTFOLIO_IMAGE=ghcr.io/maxorozco213/photo-portfolio:latest \
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend:latest \
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend:latest \
 docker compose -f docker-compose.prod.yml up -d --no-build
 ```
 
-Only the application is a project-specific image. Compose still pulls the
-standard Postgres and Garage images when they are not already available locally.
+Compose still pulls the standard Postgres and Garage images when they are not
+already available locally.
 
 ## Database and object storage
 

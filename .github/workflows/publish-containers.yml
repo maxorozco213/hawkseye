@@ -1,4 +1,4 @@
-name: Build and publish containers
+name: Build, publish, and deploy containers
 
 on:
   workflow_dispatch:
@@ -30,10 +30,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate image metadata
-        id: meta
+        id: frontend_meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository }}-frontend
           tags: |
             type=ref,event=branch
             type=ref,event=tag
@@ -42,17 +42,42 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and publish image
-        id: build
+      - name: Build and publish frontend image
+        id: frontend_build
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/combined/Dockerfile
+          file: frontend/Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=application
-          cache-to: type=gha,mode=max,scope=application
+          tags: ${{ steps.frontend_meta.outputs.tags }}
+          labels: ${{ steps.frontend_meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Generate backend image metadata
+        id: backend_meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-backend
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and publish backend image
+        id: backend_build
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ steps.backend_meta.outputs.tags }}
+          labels: ${{ steps.backend_meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Connect to deployment tailnet
         uses: tailscale/github-action@v4
@@ -67,8 +92,9 @@ jobs:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
           DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
           DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
-          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ steps.backend_build.outputs.digest }}
+          FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend@${{ steps.frontend_build.outputs.digest }}
         run: >-
           tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST"
-          sh -s -- "$DEPLOY_PATH" "$IMAGE"
-          < deploy/remote-deploy.sh
+          sh -s -- "$DEPLOY_PATH" "$FRONTEND_IMAGE" "$BACKEND_IMAGE"
+          < scripts/remote-deploy.sh
