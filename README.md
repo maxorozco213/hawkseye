@@ -154,6 +154,27 @@ On Fedora, use the production SELinux override through its wrapper:
 ./scripts/fedora-prod-docker-up.sh --build
 ```
 
+### Fedora CoreOS
+
+Keep the deployment checkout and `.env` under `/var` (for example,
+`/var/opt/photo-portfolio`); Fedora CoreOS keeps `/var` writable and persistent,
+while the operating-system tree is read-only. The Fedora wrapper automatically
+adds the SELinux-labelled Garage bind mount on both Fedora and Fedora CoreOS.
+
+The wrapper supports `docker compose`, `docker-compose`, and `podman compose`.
+For Podman, `podman compose version` must succeed first; Podman's Compose command
+requires an installed external Compose provider. Run the production wrapper as
+the same user that owns the container volumes and registry credentials:
+
+```bash
+cd /var/opt/photo-portfolio
+./scripts/fedora-prod-docker-up.sh --build -d
+```
+
+Production services use `restart: unless-stopped` so a Docker daemon restart or
+host reboot brings them back. A Podman deployment should additionally be managed
+by systemd/Quadlet for guaranteed startup after a CoreOS reboot.
+
 ## Container images
 
 GitHub Actions validates the frontend and backend on pull requests and pushes to
@@ -182,15 +203,19 @@ Actions repository secrets:
 - `TS_OAUTH_SECRET`: the OAuth client secret.
 - `TS_DEPLOY_HOST`: the target machine's Tailscale IP address or MagicDNS name.
 - `TS_DEPLOY_USER`: the Unix user accepted by the target's Tailscale SSH policy.
-- `TS_DEPLOY_PATH`: the directory on the target containing
-  `docker-compose.prod.yml`, `docker-compose.prod.fedora.yml` when the target is
-  Fedora, and its production environment configuration.
+- `TS_DEPLOY_PATH`: the directory on the target containing the production
+  environment configuration. The directory must already exist and be writable
+  by `TS_DEPLOY_USER`;
+  the workflow synchronizes the production Compose and Garage configuration
+  files into it before each deployment.
 
 The tailnet policy must allow `tag:deploy` to reach the target on TCP port 22.
 If the target uses Tailscale SSH, its SSH policy must also accept `tag:deploy`
-as a source for the intended Unix user. The target must have Docker Compose,
-the production Compose file and environment configuration in `TS_DEPLOY_PATH`,
-and permission to pull the GHCR package when it is private.
+as a source for the intended Unix user. The target must have a working Docker
+Compose or Podman Compose command, environment configuration in
+`TS_DEPLOY_PATH`, access to its container engine, and permission to pull the
+GHCR package when it is private. Its Compose provider must support `up --wait`
+so the workflow fails instead of reporting success for an unhealthy deployment.
 
 Pull the application image with:
 
@@ -213,6 +238,13 @@ already available locally.
 ## Database and object storage
 
 The Go API, Postgres, and Garage run in the default stack. Astro's development server and production Nginx proxy same-origin `/api/` requests to Go, so full images also work from phones and other devices on the network.
+
+Development and production use separate Compose projects
+(`photo-portfolio-dev` and `photo-portfolio-prod`) so their persistent volumes
+cannot be mixed accidentally. The backend database URL is derived from
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`; use URL-safe characters
+for these values. Postgres only uses them when initializing a new volume, so
+credential changes for an existing database must be migrated explicitly.
 
 Garage data persists in the `garage_data` volume. Do not use `docker compose down -v` unless you intend to delete the original library. The optional `uploads` profile adds pgAdmin; the backend upload endpoints and Garage itself are active by default:
 
