@@ -21,6 +21,16 @@ services:
       retries: 20
       start_period: 10s
 
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in the deployment environment}
+    depends_on:
+      frontend:
+        condition: service_healthy
+
   backend:
     image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-ghcr.io/maxorozco213/photo-portfolio-backend:latest}
     restart: unless-stopped
