@@ -1,22 +1,13 @@
 services:
-  frontend:
+  app:
+    image: ${PHOTO_PORTFOLIO_IMAGE:-ghcr.io/maxorozco213/photo-portfolio:latest}
     build:
       context: .
-      dockerfile: ./frontend/Dockerfile
+      dockerfile: deploy/combined/Dockerfile
     ports:
       - "8080:8080"
     environment:
-      NODE_ENV: ${NODE_ENV:-production}
-    depends_on:
-      backend:
-        condition: service_healthy
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    environment:
-      AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
+      AUTH_HTTP_PORT: 4000
       AUTH_DATABASE_URL: ${AUTH_DATABASE_URL:?Set AUTH_DATABASE_URL in the deployment environment}
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
@@ -24,15 +15,13 @@ services:
       GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in the deployment environment}
       GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in the deployment environment}
       GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
-    expose:
-      - "4000"
     depends_on:
       db:
         condition: service_healthy
       garage:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/healthz >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]
       interval: 5s
       timeout: 3s
       retries: 20

@@ -142,35 +142,44 @@ corepack pnpm run scan
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Serve `frontend/dist/` with an `/api/` reverse proxy to the Go backend, or use the included Nginx image after scanning:
+Build the combined Nginx/frontend and Go API image after scanning:
 
 ```bash
-docker compose -f docker-compose.prod.yml up --build frontend
+docker compose -f docker-compose.prod.yml up --build app
 ```
 
 ## Container images
 
-GitHub Actions validates the frontend and backend on pull requests to `master`.
-Pushes to `master`, version tags such as `v1.2.3`, and manual workflow runs also
-publish the production images to GitHub Container Registry:
+GitHub Actions validates the frontend and backend on pull requests and pushes to
+`master`. Container publication is manual: open the repository's Actions tab,
+select **Build and publish containers**, choose the Git ref to build, and click
+**Run workflow**. The workflow reruns the complete test suite before publishing
+the combined production image to GitHub Container Registry:
 
 ```text
-ghcr.io/maxorozco213/photo-portfolio-frontend
-ghcr.io/maxorozco213/photo-portfolio-backend
+ghcr.io/maxorozco213/photo-portfolio
 ```
 
 The default branch publishes `latest`, every published build gets a `sha-...`
 tag, branch builds get the branch name, and version tags get semantic-version
-tags. Pull requests build both images without publishing them. The workflow uses
-GitHub's built-in `GITHUB_TOKEN`; the repository workflow permissions must allow
-read and write access to packages.
+tags. The workflow uses GitHub's built-in `GITHUB_TOKEN`; the repository workflow
+permissions must allow read and write access to packages.
 
-Pull an image with:
+Pull the application image with:
 
 ```bash
-docker pull ghcr.io/maxorozco213/photo-portfolio-frontend:latest
-docker pull ghcr.io/maxorozco213/photo-portfolio-backend:latest
+docker pull ghcr.io/maxorozco213/photo-portfolio:latest
 ```
+
+Deploy the pulled image alongside the separate Postgres and Garage services:
+
+```bash
+PHOTO_PORTFOLIO_IMAGE=ghcr.io/maxorozco213/photo-portfolio:latest \
+docker compose -f docker-compose.prod.yml up -d --no-build
+```
+
+Only the application is a project-specific image. Compose still pulls the
+standard Postgres and Garage images when they are not already available locally.
 
 ## Database and object storage
 
