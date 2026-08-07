@@ -5,11 +5,10 @@ FROM golang:alpine AS build
 WORKDIR /app
 
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN go mod download
 
 COPY . .
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache \
-    CGO_ENABLED=0 GOOS=linux go build -o /bin/authservice ./cmd
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/authservice ./cmd
 
 FROM alpine:latest
 RUN addgroup -S auth && adduser -S auth -G auth

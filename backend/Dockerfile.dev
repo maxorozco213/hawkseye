@@ -6,8 +6,9 @@ ENV PATH="/go/bin:${PATH}"
 
 WORKDIR /app
 
+ARG AIR_VERSION=v1.67.1
 RUN apk add --no-cache git \
-    && go install github.com/air-verse/air@latest
+    && go install github.com/air-verse/air@${AIR_VERSION}
 
 # Pre-fetch modules for better reload performance
 COPY go.mod go.sum ./ 
