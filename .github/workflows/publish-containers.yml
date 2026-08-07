@@ -87,6 +87,21 @@ jobs:
           tags: tag:deploy
           ping: ${{ secrets.TS_DEPLOY_HOST }}
 
+      - name: Sync production deployment files
+        env:
+          DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
+          DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          tar -czf - \
+            docker-compose.prod.yml \
+            docker-compose.prod.fedora.yml \
+            infra/garage/garage.toml \
+          | tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" \
+              sh -c 'set -eu; deploy_path=$1; test -d "$deploy_path"; tar -xzf - -C "$deploy_path"' \
+              sh "$DEPLOY_PATH"
+
       - name: Deploy published image over Tailscale SSH
         env:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}

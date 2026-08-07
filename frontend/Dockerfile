@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 RUN corepack enable \
     && corepack prepare "pnpm@9.12.0" --activate
