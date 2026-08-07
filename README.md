@@ -142,17 +142,26 @@ corepack pnpm run scan
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Serve `frontend/dist/` with an `/api/` reverse proxy to the Go backend, or use the included Nginx image after scanning:
+Build the production frontend and backend images after scanning:
 
 ```bash
-docker compose -f docker-compose.prod.yml up --build frontend
+docker compose -f docker-compose.prod.yml up --build
+```
+
+On Fedora, use the production SELinux override through its wrapper:
+
+```bash
+./scripts/fedora-prod-docker-up.sh --build
 ```
 
 ## Container images
 
-GitHub Actions validates the frontend and backend on pull requests to `master`.
-Pushes to `master`, version tags such as `v1.2.3`, and manual workflow runs also
-publish the production images to GitHub Container Registry:
+GitHub Actions validates the frontend and backend on pull requests and pushes to
+`master`. Container publication is manual: open the repository's Actions tab,
+select **Build, publish, and deploy containers**, choose the Git ref to build,
+and click **Run workflow**. The workflow builds and publishes both production
+images to GitHub Container Registry, then deploys those exact image digests over
+Tailscale SSH:
 
 ```text
 ghcr.io/maxorozco213/photo-portfolio-frontend
@@ -161,16 +170,45 @@ ghcr.io/maxorozco213/photo-portfolio-backend
 
 The default branch publishes `latest`, every published build gets a `sha-...`
 tag, branch builds get the branch name, and version tags get semantic-version
-tags. Pull requests build both images without publishing them. The workflow uses
-GitHub's built-in `GITHUB_TOKEN`; the repository workflow permissions must allow
-read and write access to packages.
+tags. The workflow uses GitHub's built-in `GITHUB_TOKEN`; the repository workflow
+permissions must allow read and write access to packages.
 
-Pull an image with:
+The publishing runner joins the deployment tailnet as an ephemeral `tag:deploy`
+node and runs the deployment through `tailscale ssh`. Configure these GitHub
+Actions repository secrets:
+
+- `TS_OAUTH_CLIENT_ID`: a Tailscale OAuth client ID authorized to create
+  `tag:deploy` auth keys.
+- `TS_OAUTH_SECRET`: the OAuth client secret.
+- `TS_DEPLOY_HOST`: the target machine's Tailscale IP address or MagicDNS name.
+- `TS_DEPLOY_USER`: the Unix user accepted by the target's Tailscale SSH policy.
+- `TS_DEPLOY_PATH`: the directory on the target containing
+  `docker-compose.prod.yml`, `docker-compose.prod.fedora.yml` when the target is
+  Fedora, and its production environment configuration.
+
+The tailnet policy must allow `tag:deploy` to reach the target on TCP port 22.
+If the target uses Tailscale SSH, its SSH policy must also accept `tag:deploy`
+as a source for the intended Unix user. The target must have Docker Compose,
+the production Compose file and environment configuration in `TS_DEPLOY_PATH`,
+and permission to pull the GHCR package when it is private.
+
+Pull the application image with:
 
 ```bash
 docker pull ghcr.io/maxorozco213/photo-portfolio-frontend:latest
 docker pull ghcr.io/maxorozco213/photo-portfolio-backend:latest
 ```
+
+Deploy the pulled image alongside the separate Postgres and Garage services:
+
+```bash
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend:latest \
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend:latest \
+docker compose -f docker-compose.prod.yml up -d --no-build
+```
+
+Compose still pulls the standard Postgres and Garage images when they are not
+already available locally.
 
 ## Database and object storage
 

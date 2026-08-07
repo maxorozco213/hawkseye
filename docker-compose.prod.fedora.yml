@@ -1,0 +1,5 @@
+services:
+  garage:
+    volumes:
+      - garage_data:/var/lib/garage
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro,Z

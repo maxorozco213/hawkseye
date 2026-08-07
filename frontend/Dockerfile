@@ -15,10 +15,11 @@ COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY frontend/package.json ./package.json
 RUN pnpm install --frozen-lockfile
 
-# Copy source and build
+# Copy source and build. Photo imports happen before the production image build.
 COPY frontend/. .
 # Keep Astro's content-addressed image variants between BuildKit rebuilds.
-RUN --mount=type=cache,target=/app/node_modules/.astro pnpm run build
+RUN --mount=type=cache,target=/app/node_modules/.astro \
+    SKIP_SCAN=true pnpm run build
 
 # Serve with Nginx
 FROM nginx:alpine AS runner

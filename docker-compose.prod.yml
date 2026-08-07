@@ -1,8 +1,9 @@
 services:
   frontend:
+    image: ${PHOTO_PORTFOLIO_FRONTEND_IMAGE:-ghcr.io/maxorozco213/photo-portfolio-frontend:latest}
     build:
       context: .
-      dockerfile: ./frontend/Dockerfile
+      dockerfile: frontend/Dockerfile
     ports:
       - "8080:8080"
     environment:
@@ -10,8 +11,15 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   backend:
+    image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-ghcr.io/maxorozco213/photo-portfolio-backend:latest}
     build:
       context: ./backend
       dockerfile: Dockerfile
