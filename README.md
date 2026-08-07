@@ -116,8 +116,14 @@ Quality gates:
 ```bash
 corepack pnpm run lint
 corepack pnpm run typecheck
+corepack pnpm test
+corepack pnpm run test:coverage
 SKIP_SCAN=true corepack pnpm run build
 ```
+
+Frontend tests use Vitest with React Testing Library and Astro's component
+container. `test` runs the suite once, `test:watch` reruns affected tests during
+development, and `test:coverage` writes an HTML report to `frontend/coverage/`.
 
 Generated content lives under `frontend/src/content/` and is ignored by Git. It contains metadata plus bounded WebP derivatives—not original files. On later imports, the scanner uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
 
