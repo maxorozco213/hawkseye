@@ -23,7 +23,12 @@ docker compose up --build
 ```
 
 Set the required Postgres and Garage credentials in an ignored `.env` or in the
-deployment environment before starting the stack. Never commit `.env`.
+deployment environment before starting the stack. Set `SITE_PASSWORD` to the
+single password visitors must enter before any page, asset, photo, or API data is
+served. Never commit `.env`.
+
+When enabling the gate on a previously public deployment, purge any CDN cache
+once so responses cached under the old public cache policy are removed.
 
 Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage. The API health check is available at `http://localhost:4000/healthz`.
 
@@ -252,10 +257,13 @@ Garage data persists in the `garage_data` volume. Do not use `docker compose dow
 docker compose --profile uploads up --build
 ```
 
-Only the frontend is exposed to the local network by default. Direct API,
+Only the frontend is exposed to the local network by default. The frontend gate
+and API use the same `SITE_PASSWORD`; successful login creates a signed,
+HTTP-only cookie that remains valid for 30 days or until the password changes.
+Direct API,
 Postgres, pgAdmin, and Garage host ports bind to loopback, and production Nginx
-allows only `GET`/`HEAD` requests through `/api/`. Keep importer and mutation
-endpoints private until authentication and authorization are implemented.
+allows only `GET`/`HEAD` requests through `/api/`. The shared password is basic
+access control, so importer and mutation endpoints remain private.
 
 ## Tech stack
 

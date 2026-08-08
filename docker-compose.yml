@@ -33,6 +33,7 @@ services:
     environment:
       IMAGE_DIRECTORY: /imports
       PHOTO_STORAGE_API_URL: http://backend:4000/api
+      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
@@ -48,6 +49,7 @@ services:
       AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
       AUTH_DATABASE_URL: postgres://${POSTGRES_USER:-photo_portfolio}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-photo_portfolio}?sslmode=disable
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
+      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
       GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
       GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in .env}

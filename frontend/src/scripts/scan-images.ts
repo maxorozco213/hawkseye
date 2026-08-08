@@ -45,6 +45,13 @@ const IMAGE_CONTENT_TYPES: Record<string, string> = {
    '.gif': 'image/gif',
 }
 
+function storageHeaders(headers: Record<string, string> = {}) {
+   const password = process.env.SITE_PASSWORD
+   return password
+      ? { ...headers, 'X-Portfolio-Password': password }
+      : headers
+}
+
 type MetadataValue = string | string[]
 
 interface PhotoSidecar {
@@ -357,7 +364,10 @@ async function syncOriginals(
          fileVersions[relativePath] = version
          const endpoint = objectURL(storageAPIURL, photo.storageKey)
 
-         const headResponse = await fetch(endpoint, { method: 'HEAD' })
+         const headResponse = await fetch(endpoint, {
+            method: 'HEAD',
+            headers: storageHeaders(),
+         })
          const storedSize = Number(headResponse.headers.get('content-length'))
          if (
             headResponse.ok &&
@@ -371,7 +381,7 @@ async function syncOriginals(
          const contentType = IMAGE_CONTENT_TYPES[extname(photo.sourcePath).toLowerCase()]
          const response = await fetch(endpoint, {
             method: 'PUT',
-            headers: { 'Content-Type': contentType },
+            headers: storageHeaders({ 'Content-Type': contentType }),
             body: contents,
          })
          if (!response.ok) {
@@ -437,7 +447,7 @@ async function indexPhotoCatalog(
       `${storageAPIURL.replace(/\/$/, '')}/v1/photos/index`,
       {
          method: 'PUT',
-         headers: { 'Content-Type': 'application/json' },
+         headers: storageHeaders({ 'Content-Type': 'application/json' }),
          body: JSON.stringify({ photos: indexedPhotos, albums }),
       }
    )
