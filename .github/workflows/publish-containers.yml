@@ -123,13 +123,17 @@ jobs:
           DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
         run: |
           set -euo pipefail
+          : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
+          : "${DEPLOY_PATH:?TS_DEPLOY_PATH secret is not set}"
+          : "${DEPLOY_USER:?TS_DEPLOY_USER secret is not set}"
+          printf -v deploy_path_q '%q' "$DEPLOY_PATH"
+          remote_command="set -eu; deploy_path=$deploy_path_q; if [ ! -d \"\$deploy_path\" ]; then echo \"deployment directory does not exist: \$deploy_path\" >&2; exit 2; fi; tar -xzf - -C \"\$deploy_path\""
+
           tar -czf - \
             docker-compose.prod.yml \
             docker-compose.prod.fedora.yml \
             infra/garage/garage.toml \
-          | tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" \
-              sh -c 'set -eu; deploy_path=$1; test -d "$deploy_path"; tar -xzf - -C "$deploy_path"' \
-              sh "$DEPLOY_PATH"
+          | tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command"
 
       - name: Deploy published image over Tailscale SSH
         env:
@@ -138,7 +142,17 @@ jobs:
           DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
           BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ needs.build_backend.outputs.digest }}
           FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend@${{ needs.build_frontend.outputs.digest }}
-        run: >-
-          tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST"
-          sh -s -- "$DEPLOY_PATH" "$FRONTEND_IMAGE" "$BACKEND_IMAGE"
-          < scripts/remote-deploy.sh
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
+          : "${DEPLOY_PATH:?TS_DEPLOY_PATH secret is not set}"
+          : "${DEPLOY_USER:?TS_DEPLOY_USER secret is not set}"
+          : "${FRONTEND_IMAGE:?frontend image digest is not set}"
+          : "${BACKEND_IMAGE:?backend image digest is not set}"
+          printf -v deploy_path_q '%q' "$DEPLOY_PATH"
+          printf -v frontend_image_q '%q' "$FRONTEND_IMAGE"
+          printf -v backend_image_q '%q' "$BACKEND_IMAGE"
+          remote_command="sh -s -- $deploy_path_q $frontend_image_q $backend_image_q"
+
+          tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command" \
+            < scripts/remote-deploy.sh
