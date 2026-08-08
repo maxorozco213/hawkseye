@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content'
+import HawkDrawing from '../components/HawkDrawing.astro'
 import { SearchableGallery } from '../components/gallery/SearchableGallery'
 import Layout from '../layouts/Layout.astro'
 import { buildGalleryImages } from '../lib/photoLibrary'
@@ -26,6 +27,7 @@ const galleryImages = await buildGalleryImages(photos)
 >
    <main>
       <header class="page-header">
+         <HawkDrawing />
          <h1 class="page-header__title">{featuredData.title}</h1>
          {
             featuredData.subtitle && (
