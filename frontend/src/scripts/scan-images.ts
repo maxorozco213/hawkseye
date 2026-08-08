@@ -13,18 +13,15 @@ import {
 import { basename, dirname, extname, join, relative, sep } from 'path'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
+import {
+   IMAGE_CONTENT_TYPES,
+   IMAGE_EXTENSIONS,
+   validateImageFiles,
+} from '../lib/imageValidation'
 
 config()
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
-const IMAGE_EXTENSIONS = new Set([
-   '.jpg',
-   '.jpeg',
-   '.png',
-   '.webp',
-   '.avif',
-   '.gif',
-])
 const KNOWN_PHOTO_FIELDS = new Set([
    'title',
    'alt',
@@ -36,15 +33,6 @@ const KNOWN_PHOTO_FIELDS = new Set([
    'featured',
    'metadata',
 ])
-const IMAGE_CONTENT_TYPES: Record<string, string> = {
-   '.jpg': 'image/jpeg',
-   '.jpeg': 'image/jpeg',
-   '.png': 'image/png',
-   '.webp': 'image/webp',
-   '.avif': 'image/avif',
-   '.gif': 'image/gif',
-}
-
 function storageHeaders(headers: Record<string, string> = {}) {
    const password = process.env.SITE_PASSWORD
    return password
@@ -739,6 +727,8 @@ async function main() {
       )
       return
    }
+   await validateImageFiles(sourceImages)
+   console.log(`✓ Validated ${sourceImages.length} image file(s)`)
    const publicAPIBaseURL =
       process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
    const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()

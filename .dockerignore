@@ -6,6 +6,8 @@ frontend/.pnpm-store
 frontend/dist
 frontend/.astro
 photos
+!frontend/src/content/photos/
+!frontend/src/content/photos/**
 imports
 .env
 .env.*

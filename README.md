@@ -66,6 +66,10 @@ imports/
 ```
 
 Photo files may be JPG/JPEG, PNG, WebP, AVIF, or GIF.
+Before Garage or Postgres is changed, every discovered file must use one of
+those extensions, its detected format must match the extension, and Sharp must
+successfully decode its pixel data. A renamed or corrupt image aborts the import
+with its path in the error.
 
 ## Photo metadata and tags
 
@@ -147,11 +151,19 @@ corepack pnpm run scan
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Build the production frontend and backend images after scanning:
+Use the production wrapper to start Postgres, Garage, and the backend; import
+the local `./imports` directory; and then build and start the current static
+frontend:
 
 ```bash
-docker compose -f docker-compose.prod.yml up --build
+./scripts/prod-docker-up.sh --build
 ```
+
+Set `PHOTO_IMPORT_DIRECTORY` to use a directory other than `./imports`. The
+import runs only when `--build` is present; ordinary starts do not rescan the
+library. The importer is also available directly through the production tools
+profile with `docker compose -f docker-compose.prod.yml --profile tools run
+--rm photo-import` after the backend is healthy.
 
 On Fedora, use the production SELinux override through its wrapper:
 
