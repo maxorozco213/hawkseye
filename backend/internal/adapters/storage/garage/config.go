@@ -16,6 +16,7 @@ type Config struct {
 	GarageBucket    string
 	GarageRegion    string
 	LogLevel        string
+	SitePassword    string
 	ShutdownTimeout time.Duration
 }
 
@@ -34,11 +35,12 @@ func FromEnv() (Config, error) {
 		GarageBucket:    valueOrDefault("GARAGE_BUCKET", "photos"),
 		GarageRegion:    valueOrDefault("GARAGE_S3_REGION", "garage"),
 		LogLevel:        valueOrDefault("AUTH_LOG_LEVEL", "info"),
+		SitePassword:    os.Getenv("SITE_PASSWORD"),
 		ShutdownTimeout: shutdown,
 	}
 
-	if cfg.GarageAccessKey == "" || cfg.GarageSecretKey == "" {
-		return Config{}, fmt.Errorf("GARAGE_ACCESS_KEY and GARAGE_SECRET_KEY are required")
+	if cfg.GarageAccessKey == "" || cfg.GarageSecretKey == "" || cfg.SitePassword == "" {
+		return Config{}, fmt.Errorf("GARAGE_ACCESS_KEY, GARAGE_SECRET_KEY, and SITE_PASSWORD are required")
 	}
 
 	return cfg, nil

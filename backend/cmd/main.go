@@ -44,7 +44,7 @@ func main() {
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
-	server := httpserver.New(cfg.HTTPPort, authService, photoService, rootLogger.With("component", "http"))
+	server := httpserver.New(cfg.HTTPPort, cfg.SitePassword, authService, photoService, rootLogger.With("component", "http"))
 
 	go func() {
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

@@ -53,4 +53,10 @@ go test ./...
 go build ./...
 ```
 
-Required object-storage settings are `GARAGE_ACCESS_KEY` and `GARAGE_SECRET_KEY`. Optional settings with defaults are `AUTH_HTTP_PORT`, `AUTH_DATABASE_URL`, `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`, `GARAGE_S3_REGION`, and `GARAGE_BUCKET`.
+Required settings are `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`, and
+`SITE_PASSWORD`. The site password protects every API route except `/healthz`
+and the `/access/*` login flow. Internal import requests may provide the same
+password in `X-Portfolio-Password`. Optional settings with defaults are
+`AUTH_HTTP_PORT`, `AUTH_DATABASE_URL`, `AUTH_LOG_LEVEL`,
+`AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`, `GARAGE_S3_REGION`, and
+`GARAGE_BUCKET`.

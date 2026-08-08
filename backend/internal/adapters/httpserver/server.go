@@ -24,8 +24,10 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger) *http.Server {
+func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger) *http.Server {
 	mux := http.NewServeMux()
+	access := newAccessControl(sitePassword)
+	access.register(mux)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -257,7 +259,7 @@ func New(port string, authService interfaces.AuthService, photoService interface
 		if blob.ContentLength >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(blob.ContentLength, 10))
 		}
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", "private, no-cache")
 		w.WriteHeader(http.StatusOK)
 		if _, err := io.Copy(w, blob.Body); err != nil {
 			logger.Warn("photo response interrupted", "key", r.PathValue("key"), "error", err)
@@ -275,7 +277,7 @@ func New(port string, authService interfaces.AuthService, photoService interface
 
 	return &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           access.protect(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
