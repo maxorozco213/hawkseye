@@ -1,50 +1,82 @@
-# Photo Portfolio API
+# Photo Portfolio Backend
 
-Go API organized with ports and adapters. `cmd/main.go` composes core services with HTTP, Postgres, Garage S3, in-memory token, and structured logging adapters.
+The Go backend is the private runtime API for the portfolio. It owns the shared
+password gate, stores catalog data in Postgres, and streams full-resolution
+objects from Garage. Static pages and thumbnails are built by the frontend
+importer; the backend does not render the site.
 
-## Layout
+## Supported routes
 
-```text
-backend/
-├── cmd/main.go                 # composition root and graceful shutdown
-├── internal/core/interfaces/  # service and storage ports
-├── internal/core/models/      # API/domain data
-├── internal/core/services/    # auth and photo behavior
-└── internal/adapters/         # HTTP, Postgres, Garage, token, logging
-```
+Access and health:
 
-## Routes
+- `GET /healthz` checks the backend's required dependencies, including Postgres
+  and Garage.
+- `GET /access/login` renders the shared-password form.
+- `POST /access/login` verifies `SITE_PASSWORD` and creates the access cookie.
+- `POST /access/logout` removes the cookie.
+- `GET /access/check` is used by Astro development middleware and production
+  Nginx.
 
-- `GET /healthz`
-- `POST /api/v1/signup` (scaffold; not implemented)
-- `POST /api/v1/login` (scaffold; not implemented)
-- `GET /api/v1/profile` (scaffold; auth persistence is not implemented)
-- `POST /api/v1/photos` (multipart fields: `album`, one or more `photos`)
-- `GET /api/v1/photos` (Postgres-backed catalog)
-- `PUT /api/v1/photos/index` (catalog import/upsert)
-- `PUT /api/v1/photos/{object-key...}` (deterministic scanner sync)
-- `HEAD /api/v1/photos/{object-key...}` (object existence and size)
-- `GET /api/v1/photos/{object-key...}`
-- `DELETE /api/v1/photos/{object-key...}`
+Photo reads:
 
-Photo uploads accept up to 50 raster image files, 50 MiB each, and 256 MiB per request. They are stored in the configured Garage bucket under an album prefix. Object reads stream through the API so Garage credentials remain server-side.
+- `GET /api/v1/photos` returns the Postgres-backed catalog.
+- `HEAD /api/v1/photos/{object-key...}` returns object metadata.
+- `GET /api/v1/photos/{object-key...}` streams an original from Garage.
 
-## Run and verify
+Private import and maintenance routes:
 
-The default repository Compose stack starts the API, Postgres, and Garage. Startup applies the embedded photo-library migrations, and the health endpoint verifies both persistence services:
+- `PUT /api/v1/photos/index` upserts the imported catalog and albums.
+- `PUT /api/v1/photos/{object-key...}` stores an original at a deterministic
+  key.
+- `POST /api/v1/photos` accepts multipart uploads.
+- `DELETE /api/v1/photos/{object-key...}` deletes an object from Garage.
+
+All routes except `/healthz` and `/access/*` require either the signed access
+cookie or the site password in `X-Portfolio-Password`. Production Nginx exposes
+only read methods under `/api/`; the importer uses the mutation routes over the
+private Compose network.
+
+Multipart uploads accept at most 50 raster files, 50 MiB per file, and 256 MiB
+per request. The production import workflow is preferred because it also
+validates and decodes images, indexes metadata, and generates frontend content.
+
+## Configuration
+
+Required:
+
+- `GARAGE_ACCESS_KEY`
+- `GARAGE_SECRET_KEY`
+- `SITE_PASSWORD`
+
+Optional settings and defaults:
+
+| Variable | Default |
+| --- | --- |
+| `AUTH_HTTP_PORT` | `4000` |
+| `AUTH_DATABASE_URL` | `postgres://auth@db:5432/auth?sslmode=disable` |
+| `AUTH_LOG_LEVEL` | `info` |
+| `AUTH_SHUTDOWN_TIMEOUT_SECONDS` | `10` |
+| `GARAGE_S3_ENDPOINT` | `http://garage:3900` |
+| `GARAGE_S3_REGION` | `garage` |
+| `GARAGE_BUCKET` | `photos` |
+
+Database migrations are embedded in the binary and run when the Postgres
+adapter connects. `/healthz` is unhealthy if either Postgres or Garage is
+unavailable.
+
+## Run with Compose
+
+From the repository root:
 
 ```bash
-docker compose up --build
+./scripts/docker-up.sh --build -d
 curl --fail http://localhost:4000/healthz
 ```
 
-Garage-backed upload routes are active by default:
+The development Compose file binds port 4000 to `127.0.0.1`. The production
+Compose file exposes it only to the internal network.
 
-```bash
-curl -F album=uploads -F photos=@/path/to/photo.jpg http://localhost:4000/api/v1/photos
-```
-
-For code-only verification:
+## Verify the backend
 
 ```bash
 cd backend
@@ -53,10 +85,13 @@ go test ./...
 go build ./...
 ```
 
-Required settings are `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`, and
-`SITE_PASSWORD`. The site password protects every API route except `/healthz`
-and the `/access/*` login flow. Internal import requests may provide the same
-password in `X-Portfolio-Password`. Optional settings with defaults are
-`AUTH_HTTP_PORT`, `AUTH_DATABASE_URL`, `AUTH_LOG_LEVEL`,
-`AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`, `GARAGE_S3_REGION`, and
-`GARAGE_BUCKET`.
+## Code layout
+
+```text
+backend/
+├── cmd/main.go                 # composition and graceful shutdown
+├── internal/core/interfaces/  # storage and service ports
+├── internal/core/models/      # photo and catalog models
+├── internal/core/services/    # service behavior and dependency health
+└── internal/adapters/         # HTTP, Postgres, Garage, token, and logging
+```

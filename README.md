@@ -1,57 +1,120 @@
 # Photo Portfolio
 
-A static Astro photo portfolio with responsive galleries, tag-driven albums, client-side search, and an accessible lightbox.
+A private, statically generated photo portfolio with responsive galleries,
+folder-based albums, client-side search, and full-resolution originals stored in
+Garage.
 
-## Photo storage workflow
+## Current architecture
 
-Full-resolution originals live only in Garage. Postgres stores their catalog, albums, tags, metadata, and likes. Astro keeps bounded 1600px WebP inputs for generating responsive thumbnails and static album pages.
+The current system separates build-time frontend generation from runtime
+storage and delivery:
 
-The one-shot importer reads a staging directory and:
+| Component | Responsibility |
+| --- | --- |
+| Astro + React | Generates album pages, searchable gallery data, and responsive thumbnails. |
+| Nginx | Serves the production site, enforces the access gate, and proxies read-only API requests. |
+| Go backend | Handles access cookies, exposes the photo catalog, and streams originals from Garage. |
+| Postgres | Stores the imported catalog, albums, tags, and metadata. |
+| Garage | Stores full-resolution originals under deterministic object keys. |
+| Cloudflare Tunnel | Provides production ingress without publishing host ports. |
 
-- uploads missing or changed originals to deterministic Garage keys;
-- upserts the searchable catalog and album relationships in Postgres;
-- generates small ignored thumbnail inputs for Astro;
-- generates album pages and featured-photo metadata.
+The importer is a one-shot Node/Sharp process rather than a permanent service:
 
-The browser loads the catalog from `GET /api/v1/photos`. Astro serves the thumbnail grid, while opening a photo streams the original from Garage through Go.
+```text
+./imports
+   |
+   +--> validate and decode images
+   +--> upload originals ----------> Garage
+   +--> upsert catalog ------------> Postgres
+   +--> generate bounded WebP input -> frontend/src/content
+                                         |
+                                         +--> Astro production build
+```
 
-## Docker quick start
+Astro thumbnails and page data are static. When a gallery opens a full-size
+photo, the browser resolves its current URL from `GET /api/v1/photos` and the Go
+backend streams the original from Garage. Garage credentials never reach the
+browser.
+
+There are no visitor accounts. Access is controlled by one `SITE_PASSWORD`.
+Successful login creates a signed, HTTP-only cookie valid for 30 days or until
+the site password changes.
+
+## Requirements
+
+- Docker Compose, `docker-compose`, or Podman Compose
+- A local directory containing the images to import; `./imports` is the default
+- A Cloudflare Tunnel token for the production stack
+- Node.js 22 and Go 1.22 only when running checks outside containers
+
+Create an ignored `.env` in the repository root. Development supplies defaults
+for the Postgres user and database; production requires them explicitly.
+
+```dotenv
+POSTGRES_USER=photo_portfolio
+POSTGRES_PASSWORD=replace-me
+POSTGRES_DB=photo_portfolio
+
+SITE_PASSWORD=replace-me
+
+GARAGE_ACCESS_KEY=replace-me
+GARAGE_SECRET_KEY=replace-me
+GARAGE_RPC_SECRET=replace-with-a-64-character-hex-secret
+GARAGE_ADMIN_TOKEN=replace-me
+GARAGE_METRICS_TOKEN=replace-me
+
+# Required by docker-compose.prod.yml only.
+CLOUDFLARE_TUNNEL_TOKEN=replace-me
+```
+
+Never commit `.env`. Use URL-safe values for the Postgres credentials because
+Compose inserts them directly into `AUTH_DATABASE_URL`.
+
+## Development
+
+Create the default staging directory and start the development stack:
 
 ```bash
 mkdir -p imports
-docker compose up --build
+./scripts/docker-up.sh --build -d
 ```
 
-Set the required Postgres and Garage credentials in an ignored `.env` or in the
-deployment environment before starting the stack. Set `SITE_PASSWORD` to the
-single password visitors must enter before any page, asset, photo, or API data is
-served. Never commit `.env`.
+The wrapper automatically adds the SELinux Compose override on Fedora and
+Fedora CoreOS. The development site is available at
+`http://localhost:8080`; the backend health endpoint is bound to loopback at
+`http://localhost:4000/healthz`.
 
-When enabling the gate on a previously public deployment, purge any CDN cache
-once so responses cached under the old public cache policy are removed.
+The regular development stack starts Astro, Go, Postgres, and Garage. The
+`photo-import` and `pgadmin` services are opt-in Compose profiles.
 
-Open `http://localhost:8080`. The default Compose stack starts Astro, the Go API, Postgres, and Garage. The API health check is available at `http://localhost:4000/healthz`.
+### Import during development
 
-To import photos, place them under `imports/`, then run:
+Place the complete library to scan under `./imports`, then run:
 
 ```bash
 docker compose stop frontend
 docker compose --profile tools run --rm photo-import
-docker compose up -d frontend
+./scripts/docker-up.sh -d frontend
 ```
 
-After a successful import, the files under `imports/` are duplicates and can be removed. Garage is the source of truth.
-
-Fedora/SELinux:
+On Fedora or Fedora CoreOS, include the SELinux override when invoking the tool
+directly:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.fedora.yml up --build
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.fedora.yml \
+  --profile tools run --rm photo-import
 ```
 
-## Import directory
+Set `PHOTO_IMPORT_DIRECTORY` in `.env` or the command environment to bind a
+directory other than `./imports`.
 
-Directories automatically become albums and preserve their hierarchy. `/albums` shows top-level folders, a parent such as `/albums/washington` shows its immediate child albums, and a leaf such as `/albums/washington/barclay-lake` shows that folder's photos. The special `featured/` directory places photos on the home page without creating a `featured` album.
-If files are still being transferred during a scan, changing files are omitted with a warning instead of producing a broken build; scan again after the transfer finishes.
+## Import library format
+
+Folders become albums and preserve their hierarchy. A photo belongs to every
+ancestor folder album. The reserved top-level `featured/` folder marks photos
+for the home page without creating a `featured` album.
 
 ```text
 imports/
@@ -65,15 +128,20 @@ imports/
     └── person.jpg
 ```
 
-Photo files may be JPG/JPEG, PNG, WebP, AVIF, or GIF.
-Before Garage or Postgres is changed, every discovered file must use one of
-those extensions, its detected format must match the extension, and Sharp must
-successfully decode its pixel data. A renamed or corrupt image aborts the import
-with its path in the error.
+Supported extensions are JPG/JPEG, PNG, WebP, AVIF, and GIF. Before Garage or
+Postgres is changed, the importer:
 
-## Photo metadata and tags
+1. checks the extension allowlist;
+2. detects the actual image format and requires it to match the extension; and
+3. decodes pixel data with Sharp to reject corrupt or truncated files.
 
-Add JSON beside an image using either `photo.jpg.json` (preferred) or `photo.json`:
+A validation failure stops the import and reports the file path. Files that
+change while thumbnails are being generated are omitted, and the import should
+be rerun after the copy finishes.
+
+### Sidecar metadata
+
+Add JSON beside an image as `photo.jpg.json` (preferred) or `photo.json`:
 
 ```json
 {
@@ -93,36 +161,136 @@ Add JSON beside an image using either `photo.jpg.json` (preferred) or `photo.jso
 }
 ```
 
-Known fields:
+Supported fields:
 
-- `title`, `alt`: display/accessibility text.
-- `date`, `location`, `type`: searchable photo facts.
-- `tags`: free-form searchable tags.
-- `albums`: album tags; one photo may appear in multiple albums.
-- `featured`: include the photo on the home page.
-- `metadata`: arbitrary string or string-array fields.
+- `title` and `alt` control display and accessibility text.
+- `date`, `location`, and `type` are searchable photo facts.
+- `tags` adds free-form searchable tags.
+- `albums` adds the photo to additional top-level collections.
+- `featured` includes the photo on the home page.
+- `metadata` accepts arbitrary string or string-array values.
 
-Unknown top-level string, number, or string-array fields such as `camera`, `lens`, or `event` are also retained as searchable metadata. See [`examples/photo.jpg.json`](examples/photo.jpg.json).
+Unknown top-level strings, numbers, and string arrays are retained as searchable
+metadata. Folder albums and explicit `albums` values are combined. For example,
+`street/night/photo.jpg` with `"albums": ["california"]` appears in `street`,
+`street/night`, and `california`.
 
-Folder album membership and explicit `albums` values are combined. A photo belongs to every ancestor folder album, while explicit album tags remain top-level collections. For example, a photo under `street/night/` with `"albums": ["california"]` appears in `/albums/street`, `/albums/street/night`, and `/albums/california`.
+Search runs in the browser over the metadata embedded in each static page.
 
-Search is entirely client-side over metadata embedded in the static page. The top of `/albums` searches the complete library; home and individual album pages offer the same filtering within their current photo set.
+### Import behavior and retention
 
-## Local development
+Originals use deterministic keys such as `library/street/night-market.jpg`.
+The scanner fingerprints paths, file sizes, timestamps, sidecars, the public API
+base, and its own source. Unchanged generated content is reused, and Garage
+`HEAD` requests prevent unnecessary uploads when the saved file version still
+matches.
+
+An import upserts discovered records; it does not garbage-collect Garage objects
+or Postgres rows for files missing from a later staging directory. Deleting an
+image is therefore a separate storage/catalog maintenance operation.
+
+Generated build input lives in ignored `frontend/src/content/`. It contains
+metadata and bounded 1600px WebP derivatives, never the full-resolution
+originals. Garage is the runtime source of originals, but a clean checkout still
+needs the source library to regenerate static thumbnails. Keep an independent
+backup before removing files from `./imports`.
+
+## Production build from local imports
+
+Use the production wrapper for a library-aware build:
+
+```bash
+./scripts/prod-docker-up.sh --build -d
+```
+
+With `--build`, the wrapper performs the required staged sequence:
+
+1. build and start Postgres, Garage, and the backend;
+2. wait for the backend health check;
+3. validate and import `${PHOTO_IMPORT_DIRECTORY:-./imports}`;
+4. generate the current static catalog and thumbnails; and
+5. build and start the frontend and Cloudflare Tunnel.
+
+The staging is intentional: Compose builds images before starting services, so
+a plain `docker compose -f docker-compose.prod.yml up --build` cannot import
+through the backend before the frontend image is built.
+
+Running the wrapper without `--build` starts the current images and does not
+rescan the library:
+
+```bash
+./scripts/prod-docker-up.sh -d
+```
+
+The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
+Fedora CoreOS. `scripts/fedora-prod-docker-up.sh` remains as a compatible alias.
+Run the wrapper as the user who owns the checkout and container volumes so the
+generated frontend files retain the correct ownership.
+
+Production exposes the site through `cloudflared`; it does not publish Nginx,
+the Go API, Postgres, or Garage on host ports.
+
+## Access and network boundaries
+
+- `/healthz` is the only unauthenticated backend route.
+- `/access/login` accepts `SITE_PASSWORD` and creates the access cookie.
+- Nginx checks the cookie before serving pages, assets, or API data.
+- Production Nginx permits browser reads through `/api/` and blocks mutation
+  methods.
+- The importer reaches mutation endpoints over the private Compose network and
+  authenticates with `X-Portfolio-Password`.
+- Development binds the backend, Postgres, Garage, and optional pgAdmin ports to
+  `127.0.0.1` only.
+
+If the password gate is enabled on a previously public deployment, purge the CDN
+cache once so content cached under the old policy is removed.
+
+## Persistence and backups
+
+Development and production use separate Compose projects and therefore separate
+named volumes:
+
+- `auth_db_data` contains Postgres catalog data.
+- `garage_data` contains Garage metadata and original image objects.
+- frontend, Go, and Astro cache volumes contain rebuildable dependencies or
+  generated caches.
+
+Back up both `auth_db_data` and `garage_data`. Do not run
+`docker compose down -v` unless deleting the entire stored library is
+intentional. Postgres
+migrations run automatically when the backend connects.
+
+Changing Postgres credentials in `.env` does not rewrite an already initialized
+database volume; migrate existing credentials explicitly.
+
+## Run without Docker
+
+Start the backend dependencies first, then run the scanner and Astro locally:
 
 ```bash
 cd frontend
 corepack pnpm install --frozen-lockfile
+
 IMAGE_DIRECTORY=/absolute/path/to/imports \
 PHOTO_STORAGE_API_URL=http://localhost:4000/api \
+SITE_PASSWORD=your-site-password \
 PUBLIC_API_BASE_URL=/api \
 corepack pnpm run scan
+
 API_PROXY_TARGET=http://localhost:4000 corepack pnpm run dev
 ```
 
-Quality gates:
+The Go backend reads its settings from the same environment names used in
+Compose. See [backend/README.md](backend/README.md) for its supported API and
+verification commands.
+
+## Verification
+
+Frontend:
 
 ```bash
+cd frontend
+corepack pnpm install --frozen-lockfile
 corepack pnpm run lint
 corepack pnpm run typecheck
 corepack pnpm test
@@ -130,156 +298,42 @@ corepack pnpm run test:coverage
 SKIP_SCAN=true corepack pnpm run build
 ```
 
-Frontend tests use Vitest with React Testing Library and Astro's component
-container. `test` runs the suite once, `test:watch` reruns affected tests during
-development, and `test:coverage` writes an HTML report to `frontend/coverage/`.
-
-Generated content lives under `frontend/src/content/` and is ignored by Git. It contains metadata plus bounded WebP derivatives—not original files. On later imports, the scanner uses file versions and Garage `HEAD` checks to upload only missing or changed originals.
-
-The scanner fingerprints photo paths, sizes, timestamps, sidecars, and its own indexing logic. If that fingerprint is unchanged, it reuses the generated index. Astro's content-addressed image cache is preserved separately, including through local Docker restarts and BuildKit production rebuilds. Removing the `frontend_node_modules` volume or clearing the Docker build cache causes one cold image-processing build.
-
-## Static production build
-
-Import the source library before building, then build from the generated thumbnail inputs:
+Backend:
 
 ```bash
-cd frontend
-IMAGE_DIRECTORY=/absolute/path/to/imports \
-PHOTO_STORAGE_API_URL=http://localhost:4000/api \
-PUBLIC_API_BASE_URL=/api \
-corepack pnpm run scan
-SKIP_SCAN=true corepack pnpm run build
+cd backend
+go test ./...
+go build ./...
 ```
 
-Use the production wrapper to start Postgres, Garage, and the backend; import
-the local `./imports` directory; and then build and start the current static
-frontend:
+CI runs these checks for pushes and pull requests targeting `master`.
 
-```bash
-./scripts/prod-docker-up.sh --build
-```
+## Container publishing and remote deployment
 
-Set `PHOTO_IMPORT_DIRECTORY` to use a directory other than `./imports`. The
-import runs only when `--build` is present; ordinary starts do not rescan the
-library. The importer is also available directly through the production tools
-profile with `docker compose -f docker-compose.prod.yml --profile tools run
---rm photo-import` after the backend is healthy.
-
-On Fedora, use the production SELinux override through its wrapper:
-
-```bash
-./scripts/fedora-prod-docker-up.sh --build
-```
-
-### Fedora CoreOS
-
-Keep the deployment checkout and `.env` under `/var` (for example,
-`/var/opt/photo-portfolio`); Fedora CoreOS keeps `/var` writable and persistent,
-while the operating-system tree is read-only. The Fedora wrapper automatically
-adds the SELinux-labelled Garage bind mount on both Fedora and Fedora CoreOS.
-
-The wrapper supports `docker compose`, `docker-compose`, and `podman compose`.
-For Podman, `podman compose version` must succeed first; Podman's Compose command
-requires an installed external Compose provider. Run the production wrapper as
-the same user that owns the container volumes and registry credentials:
-
-```bash
-cd /var/opt/photo-portfolio
-./scripts/fedora-prod-docker-up.sh --build -d
-```
-
-Production services use `restart: unless-stopped` so a Docker daemon restart or
-host reboot brings them back. A Podman deployment should additionally be managed
-by systemd/Quadlet for guaranteed startup after a CoreOS reboot.
-
-## Container images
-
-GitHub Actions validates the frontend and backend on pull requests and pushes to
-`master`. Container publication is manual: open the repository's Actions tab,
-select **Build, publish, and deploy containers**, choose the Git ref to build,
-and click **Run workflow**. The workflow builds and publishes both production
-images to GitHub Container Registry, then deploys those exact image digests over
-Tailscale SSH:
+The manually dispatched **Build, publish, and deploy containers** workflow
+publishes code images to:
 
 ```text
 ghcr.io/maxorozco213/photo-portfolio-frontend
 ghcr.io/maxorozco213/photo-portfolio-backend
 ```
 
-The default branch publishes `latest`, every published build gets a `sha-...`
-tag, branch builds get the branch name, and version tags get semantic-version
-tags. The workflow uses GitHub's built-in `GITHUB_TOKEN`; the repository workflow
-permissions must allow read and write access to packages.
+It then deploys the exact digests over Tailscale SSH using `tag:runner` and
+`scripts/remote-deploy.sh`. The target must already contain its `.env`, writable
+Compose project directory, container-engine access, and persistent Postgres and
+Garage volumes. The workflow synchronizes only the production Compose and
+Garage configuration files.
 
-The publishing runner joins the deployment tailnet as an ephemeral `tag:deploy`
-node and runs the deployment through `tailscale ssh`. Configure these GitHub
-Actions repository secrets:
+This remote path runs `up --no-build`; it does not import the target's
+`./imports` directory or regenerate ignored Astro content. Use the local
+production wrapper when a deployment must incorporate a local photo library.
 
-- `TS_OAUTH_CLIENT_ID`: a Tailscale OAuth client ID authorized to create
-  `tag:deploy` auth keys.
-- `TS_OAUTH_SECRET`: the OAuth client secret.
-- `TS_DEPLOY_HOST`: the target machine's Tailscale IP address or MagicDNS name.
-- `TS_DEPLOY_USER`: the Unix user accepted by the target's Tailscale SSH policy.
-- `TS_DEPLOY_PATH`: the directory on the target containing the production
-  environment configuration. The directory must already exist and be writable
-  by `TS_DEPLOY_USER`;
-  the workflow synchronizes the production Compose and Garage configuration
-  files into it before each deployment.
-
-The tailnet policy must allow `tag:deploy` to reach the target on TCP port 22.
-If the target uses Tailscale SSH, its SSH policy must also accept `tag:deploy`
-as a source for the intended Unix user. The target must have a working Docker
-Compose or Podman Compose command, environment configuration in
-`TS_DEPLOY_PATH`, access to its container engine, and permission to pull the
-GHCR package when it is private. Its Compose provider must support `up --wait`
-so the workflow fails instead of reporting success for an unhealthy deployment.
-
-Pull the application image with:
-
-```bash
-docker pull ghcr.io/maxorozco213/photo-portfolio-frontend:latest
-docker pull ghcr.io/maxorozco213/photo-portfolio-backend:latest
-```
-
-Deploy the pulled image alongside the separate Postgres and Garage services:
-
-```bash
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend:latest \
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend:latest \
-docker compose -f docker-compose.prod.yml up -d --no-build
-```
-
-Compose still pulls the standard Postgres and Garage images when they are not
-already available locally.
-
-## Database and object storage
-
-The Go API, Postgres, and Garage run in the default stack. Astro's development server and production Nginx proxy same-origin `/api/` requests to Go, so full images also work from phones and other devices on the network.
-
-Development and production use separate Compose projects
-(`photo-portfolio-dev` and `photo-portfolio-prod`) so their persistent volumes
-cannot be mixed accidentally. The backend database URL is derived from
-`POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`; use URL-safe characters
-for these values. Postgres only uses them when initializing a new volume, so
-credential changes for an existing database must be migrated explicitly.
-
-Garage data persists in the `garage_data` volume. Do not use `docker compose down -v` unless you intend to delete the original library. The optional `uploads` profile adds pgAdmin; the backend upload endpoints and Garage itself are active by default:
-
-```bash
-docker compose --profile uploads up --build
-```
-
-Only the frontend is exposed to the local network by default. The frontend gate
-and API use the same `SITE_PASSWORD`; successful login creates a signed,
-HTTP-only cookie that remains valid for 30 days or until the password changes.
-Direct API,
-Postgres, pgAdmin, and Garage host ports bind to loopback, and production Nginx
-allows only `GET`/`HEAD` requests through `/api/`. The shared password is basic
-access control, so importer and mutation endpoints remain private.
-
-## Tech stack
+## Stack
 
 - Astro 5 static generation and image optimization
-- React 19 islands for search, gallery state, and lightbox interactions
-- TypeScript content schemas
-- Custom mobile-first CSS
+- React 19 gallery, search, and lightbox islands
+- TypeScript and Sharp import tooling
+- Go 1.22 HTTP API
+- Postgres 16
+- Garage 2.3 S3-compatible object storage
+- Nginx and Cloudflare Tunnel in production
