@@ -14,7 +14,7 @@
       "preview": "astro preview",
       "astro": "astro",
       "scan": "tsx src/scripts/scan-images.ts",
-      "scan:watch": "tsx watch src/scripts/scan-images.ts"
+      "sync": "tsx src/scripts/watch-images.ts"
    },
    "dependencies": {
       "@astrojs/react": "^4.4.2",

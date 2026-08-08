@@ -1,14 +1,15 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 3 ]; then
-  echo "Usage: remote-deploy.sh DEPLOY_PATH FRONTEND_IMAGE BACKEND_IMAGE" >&2
+if [ "$#" -ne 4 ]; then
+  echo "Usage: remote-deploy.sh DEPLOY_PATH FRONTEND_IMAGE BACKEND_IMAGE SYNC_IMAGE" >&2
   exit 2
 fi
 
 deploy_path=$1
 frontend_image=$2
 backend_image=$3
+sync_image=$4
 
 cd "$deploy_path"
 
@@ -41,12 +42,15 @@ fi
 
 PHOTO_PORTFOLIO_FRONTEND_IMAGE="$frontend_image" \
 PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image" \
+PHOTO_PORTFOLIO_SYNC_IMAGE="$sync_image" \
   compose "$@" config --quiet
 
 PHOTO_PORTFOLIO_FRONTEND_IMAGE="$frontend_image" \
 PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image" \
-  compose "$@" pull frontend backend
+PHOTO_PORTFOLIO_SYNC_IMAGE="$sync_image" \
+  compose "$@" pull frontend backend photo-sync
 
 PHOTO_PORTFOLIO_FRONTEND_IMAGE="$frontend_image" \
 PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image" \
-  compose "$@" up -d --no-build --remove-orphans --wait --wait-timeout 180
+PHOTO_PORTFOLIO_SYNC_IMAGE="$sync_image" \
+  compose "$@" up -d --no-build --remove-orphans --wait --wait-timeout 1800

@@ -16,21 +16,17 @@ script_directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 project_directory=$(cd -- "$script_directory/.." && pwd)
 cd "$project_directory"
 
-# Keep scanner output owned by the user running the production build.
-export HOST_UID="${HOST_UID:-$(id -u)}"
-export HOST_GID="${HOST_GID:-$(id -g)}"
-
 compose_files=(-f docker-compose.prod.yml)
 if [[ -r /etc/os-release ]] && grep -Eq "^(ID=fedora|VARIANT_ID=coreos)$" /etc/os-release; then
   compose_files+=(-f docker-compose.prod.fedora.yml)
 fi
 
-build=0
+build_args=()
 extra_args=()
 for arg in "$@"; do
   case "$arg" in
     --build|-b)
-      build=1
+      build_args=(--build)
       ;;
     *)
       extra_args+=("$arg")
@@ -38,14 +34,5 @@ for arg in "$@"; do
   esac
 done
 
-if [[ "$build" -eq 1 ]]; then
-  # Garage and Postgres must be reachable before the scanner can synchronize
-  # originals and index the catalog. The frontend is deliberately built only
-  # after that scan so its generated thumbnails and album pages are current.
-  "${compose[@]}" "${compose_files[@]}" up -d --build db garage backend
-  "${compose[@]}" "${compose_files[@]}" --profile tools build photo-import
-  "${compose[@]}" "${compose_files[@]}" --profile tools run --rm photo-import
-  "${compose[@]}" "${compose_files[@]}" up --build "${extra_args[@]}"
-else
-  "${compose[@]}" "${compose_files[@]}" up "${extra_args[@]}"
-fi
+"${compose[@]}" "${compose_files[@]}" up \
+  "${build_args[@]}" "${extra_args[@]}"
