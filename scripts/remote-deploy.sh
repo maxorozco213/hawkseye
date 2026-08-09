@@ -37,6 +37,8 @@ fi
 
 export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}"
 export COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-1}"
+export HOST_UID="${HOST_UID:-$(id -u)}"
+export HOST_GID="${HOST_GID:-$(id -g)}"
 export PHOTO_PORTFOLIO_FRONTEND_IMAGE=photo-portfolio-frontend:prod-local
 export PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image"
 mkdir -p frontend/src/content
