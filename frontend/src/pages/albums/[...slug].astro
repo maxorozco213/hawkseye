@@ -36,6 +36,7 @@ const childAlbums = allAlbums
          sensitivity: 'base',
       })
    )
+
 const photos = (await getCollection('photos'))
    .filter((photo) => photo.data.directAlbums.includes(album.id))
    .sort(
@@ -43,6 +44,7 @@ const photos = (await getCollection('photos'))
          (right.data.date?.getTime() ?? 0) -
          (left.data.date?.getTime() ?? 0)
    )
+   
 const galleryImages = await buildGalleryImages(photos)
 const formattedDate = new Intl.DateTimeFormat('en-US', {
    year: 'numeric',

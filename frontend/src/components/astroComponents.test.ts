@@ -18,10 +18,22 @@ describe('Astro components', () => {
       })
 
       expect(html).toContain('aria-label="Main navigation"')
+      expect(html).toContain('aria-label="Maximilian H. Orozco"')
+      expect(html).not.toContain('site-header__name--animated')
       expect(html).toMatch(
          /href="\/albums\/"\s+class="site-header__link is-active"/
       )
       expect(html).toMatch(/href="\/"\s+class="site-header__link"/)
+   })
+
+   it('animates the site name on the home page', async () => {
+      const html = await container.renderToString(Header, {
+         props: { currentPath: '/' },
+      })
+
+      expect(html).toContain('site-header__name--animated')
+      expect(html).toContain('style="--letter-index: 0"')
+      expect(html).toMatch(/>\s*M\s+<\/span>/)
    })
 
    it('renders album details with an accessible missing-cover fallback', async () => {
