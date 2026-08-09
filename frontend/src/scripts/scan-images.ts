@@ -19,9 +19,8 @@ import {
    validateImageFiles,
 } from '../lib/imageValidation'
 
-config()
-
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
+const scanStartedAt = Date.now()
 const KNOWN_PHOTO_FIELDS = new Set([
    'title',
    'alt',
@@ -98,6 +97,31 @@ interface ScanManifest {
    fileVersions?: Record<string, string>
 }
 
+function elapsedTime() {
+   return `${((Date.now() - scanStartedAt) / 1000).toFixed(1)}s`
+}
+
+function logScan(message: string) {
+   console.log(`[scan +${elapsedTime()}] ${message}`)
+}
+
+function shouldLogProgress(completed: number, total: number) {
+   const interval = Math.max(1, Math.ceil(total / 20))
+   return completed === 1 || completed === total || completed % interval === 0
+}
+
+function logProgress(
+   phase: string,
+   completed: number,
+   total: number,
+   currentItem?: string
+) {
+   if (!shouldLogProgress(completed, total)) return
+   const percent = total === 0 ? 100 : Math.round((completed / total) * 100)
+   const item = currentItem ? ` — ${currentItem}` : ''
+   logScan(`${phase}: ${completed}/${total} (${percent}%)${item}`)
+}
+
 function sidecarCandidates(imagePath: string): string[] {
    const extension = extname(imagePath)
    return [
@@ -106,7 +130,18 @@ function sidecarCandidates(imagePath: string): string[] {
    ]
 }
 
-async function scanImages(directory: string): Promise<string[]> {
+interface ImageDiscoveryProgress {
+   directories: number
+   images: number
+}
+
+async function scanImages(
+   directory: string,
+   onProgress?: (directory: string, progress: ImageDiscoveryProgress) => void,
+   progress: ImageDiscoveryProgress = { directories: 0, images: 0 }
+): Promise<string[]> {
+   progress.directories += 1
+   onProgress?.(directory, progress)
    const entries = await readdir(directory, { withFileTypes: true })
    const images: string[] = []
 
@@ -115,12 +150,13 @@ async function scanImages(directory: string): Promise<string[]> {
 
       const fullPath = join(directory, entry.name)
       if (entry.isDirectory()) {
-         images.push(...(await scanImages(fullPath)))
+         images.push(...(await scanImages(fullPath, onProgress, progress)))
       } else if (
          entry.isFile() &&
          IMAGE_EXTENSIONS.has(extname(entry.name).toLowerCase())
       ) {
          images.push(fullPath)
+         progress.images += 1
       }
    }
 
@@ -144,13 +180,17 @@ async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
 async function photoLibraryFingerprint(
    imageDirectory: string,
    sourceImages: string[],
-   fullImageBaseURL: string
+   scannerConfiguration: string,
+   onProgress?: (completed: number, total: number, sourcePath: string) => void
 ): Promise<string> {
    const fingerprint = createHash('sha256')
    fingerprint.update(await readFile(fileURLToPath(import.meta.url)))
-   fingerprint.update(fullImageBaseURL)
+   fingerprint.update(
+      await readFile(new URL('../lib/imageValidation.ts', import.meta.url))
+   )
+   fingerprint.update(scannerConfiguration)
 
-   for (const sourcePath of sourceImages) {
+   for (const [index, sourcePath] of sourceImages.entries()) {
       const details = await stat(sourcePath)
       fingerprint.update(
          JSON.stringify([
@@ -166,6 +206,8 @@ async function photoLibraryFingerprint(
          fingerprint.update(relative(imageDirectory, sidecarPath))
          fingerprint.update(await readFile(sidecarPath))
       }
+
+      onProgress?.(index + 1, sourceImages.length, sourcePath)
    }
 
    return fingerprint.digest('hex')
@@ -337,10 +379,13 @@ async function buildPhoto(
 async function syncOriginals(
    photos: GeneratedPhoto[],
    storageAPIURL: string,
-   previousVersions: Record<string, string>
+   previousVersions: Record<string, string>,
+   imageDirectory: string
 ): Promise<Record<string, string>> {
    const fileVersions: Record<string, string> = {}
    let uploaded = 0
+   let unchanged = 0
+   let completed = 0
    let nextIndex = 0
 
    const syncNext = async () => {
@@ -362,6 +407,14 @@ async function syncOriginals(
             storedSize === details.size &&
             previousVersions[relativePath] === version
          ) {
+            unchanged += 1
+            completed += 1
+            logProgress(
+               'Synchronizing originals',
+               completed,
+               photos.length,
+               `${relative(imageDirectory, photo.sourcePath)} (unchanged)`
+            )
             continue
          }
 
@@ -378,12 +431,19 @@ async function syncOriginals(
             )
          }
          uploaded += 1
+         completed += 1
+         logProgress(
+            'Synchronizing originals',
+            completed,
+            photos.length,
+            `${relative(imageDirectory, photo.sourcePath)} (uploaded)`
+         )
       }
    }
 
    await Promise.all(Array.from({ length: Math.min(2, photos.length) }, syncNext))
-   console.log(
-      `✓ Garage originals synchronized (${uploaded} uploaded, ${photos.length - uploaded} unchanged)`
+   logScan(
+      `✓ Garage originals synchronized (${uploaded} uploaded, ${unchanged} unchanged)`
    )
    return fileVersions
 }
@@ -466,7 +526,8 @@ async function writeThumbnailSource(sourcePath: string, destination: string) {
 
 async function writePhotos(
    contentDirectory: string,
-   photos: GeneratedPhoto[]
+   photos: GeneratedPhoto[],
+   imageDirectory: string
 ): Promise<GeneratedPhoto[]> {
    const photosDirectory = join(contentDirectory, 'photos')
    await rm(photosDirectory, { recursive: true, force: true })
@@ -477,7 +538,7 @@ async function writePhotos(
       sourceModifiedAt: number
    }> = []
 
-   for (const photo of photos) {
+   for (const [index, photo] of photos.entries()) {
       const photoDirectory = join(photosDirectory, photo.id)
       await mkdir(photoDirectory, { recursive: true })
       const destinationPath = join(photoDirectory, photo.image)
@@ -512,6 +573,12 @@ async function writePhotos(
          sourceSize: sourceDetails.size,
          sourceModifiedAt: sourceDetails.mtimeMs,
       })
+      logProgress(
+         'Creating thumbnails',
+         index + 1,
+         photos.length,
+         relative(imageDirectory, photo.sourcePath)
+      )
    }
 
    const stablePhotos: GeneratedPhoto[] = []
@@ -628,6 +695,7 @@ async function writeAlbums(
       }
    }
 
+   let writtenAlbums = 0
    for (const [album, entries] of albumPhotos) {
       const albumRef = albumRefs.get(album)
       if (!albumRef) continue
@@ -683,6 +751,8 @@ async function writeAlbums(
       ].join('\n')
 
       await writeFile(indexPath, `${frontmatter}${body}`, 'utf8')
+      writtenAlbums += 1
+      logProgress('Writing albums', writtenAlbums, albumPhotos.size, album)
    }
 }
 
@@ -701,7 +771,9 @@ async function ensureFeaturedMetadata(contentDirectory: string) {
 
 async function main() {
    const frontendRoot = join(scriptDirectory, '../..')
-   config({ path: join(frontendRoot, '.env') })
+   config({ path: join(frontendRoot, '.env'), quiet: true })
+
+   logScan('Starting photo library scan')
 
    if (process.env.SKIP_SCAN === 'true' || process.env.CI === 'true') {
       console.warn('Skipping image scan (SKIP_SCAN=true or CI detected)')
@@ -720,57 +792,124 @@ async function main() {
    }
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
-   const sourceImages = await scanImages(imageDirectory)
+   const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()
+   const forceScan = process.env.FORCE_SCAN === 'true'
+   logScan(`Source: ${imageDirectory}`)
+   logScan(`Generated content: ${contentDirectory}`)
+   logScan(
+      storageAPIURL
+         ? `Original storage sync: ${storageAPIURL}`
+         : 'Original storage sync: disabled (PHOTO_STORAGE_API_URL is not set)'
+   )
+   logScan('Discovering supported image files...')
+   const sourceImages = await scanImages(imageDirectory, (directory, progress) => {
+      if (progress.directories === 1 || progress.directories % 25 === 0) {
+         logScan(
+            `Discovering files: ${progress.directories} director${progress.directories === 1 ? 'y' : 'ies'} checked, ${progress.images} image(s) found — ${relative(imageDirectory, directory) || '.'}`
+         )
+      }
+   })
+   logScan(`✓ Discovered ${sourceImages.length} supported image file(s)`)
    if (sourceImages.length === 0) {
       console.warn(
          `No photos found in ${imageDirectory}. Existing Garage catalog and Astro thumbnails were left unchanged.`
       )
       return
    }
-   await validateImageFiles(sourceImages)
-   console.log(`✓ Validated ${sourceImages.length} image file(s)`)
-   const publicAPIBaseURL =
-      process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
-   const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()
+   const publicAPIBaseURL = process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
    const manifestPath = join(contentDirectory, '.photo-library-scan.json')
+   logScan('Calculating library fingerprint...')
    const fingerprint = await photoLibraryFingerprint(
       imageDirectory,
       sourceImages,
-      storageAPIURL ? publicAPIBaseURL : ''
+      storageAPIURL ? `${publicAPIBaseURL}\0${storageAPIURL}` : '',
+      (completed, total, sourcePath) => {
+         logProgress(
+            'Fingerprinting files',
+            completed,
+            total,
+            relative(imageDirectory, sourcePath)
+         )
+      }
    )
+   logScan(`✓ Fingerprint: ${fingerprint.slice(0, 12)}`)
    const cachedScan = await readScanManifest(manifestPath)
    const generatedContentExists =
       existsSync(join(contentDirectory, 'photos')) &&
       existsSync(join(contentDirectory, 'albums')) &&
       existsSync(join(contentDirectory, 'featured', 'index.md'))
+   const cacheMatches =
+      generatedContentExists && cachedScan?.fingerprint === fingerprint
+   const cacheHasStorageState =
+      !storageAPIURL || cachedScan?.fileVersions !== undefined
+
+   if (!forceScan && cacheMatches && cacheHasStorageState && cachedScan) {
+      logScan(
+         `✓ Cache hit: ${cachedScan.photoCount} photo(s) and ${cachedScan.albumCount} album(s) are unchanged`
+      )
+      logScan('Skipping validation, metadata, storage sync, and thumbnail work')
+      logScan('Scan complete')
+      return
+   }
+
+   if (forceScan) {
+      logScan('Cache bypassed (FORCE_SCAN=true)')
+   } else if (!cachedScan) {
+      logScan('Cache miss: no previous scan manifest')
+   } else if (!generatedContentExists) {
+      logScan('Cache miss: generated content is incomplete')
+   } else if (!cacheMatches) {
+      logScan('Cache miss: the source library or scanner changed')
+   } else {
+      logScan('Cache refresh: storage synchronization state is missing')
+   }
+
+   logScan('Validating image headers and pixel data...')
+   await validateImageFiles(sourceImages, 4, (completed, total, sourcePath) => {
+      logProgress(
+         'Validating images',
+         completed,
+         total,
+         relative(imageDirectory, sourcePath)
+      )
+   })
+   logScan(`✓ Validated ${sourceImages.length} image file(s)`)
+   logScan('Reading sidecars and building photo metadata...')
+   let metadataCompleted = 0
    const discoveredPhotos = await Promise.all(
-      sourceImages.map((sourcePath) =>
-         buildPhoto(
+      sourceImages.map(async (sourcePath) => {
+         const photo = await buildPhoto(
             imageDirectory,
             sourcePath,
             storageAPIURL ? publicAPIBaseURL : undefined
          )
-      )
+         metadataCompleted += 1
+         logProgress(
+            'Building metadata',
+            metadataCompleted,
+            sourceImages.length,
+            relative(imageDirectory, sourcePath)
+         )
+         return photo
+      })
    )
+   logScan(`✓ Built metadata for ${discoveredPhotos.length} photo(s)`)
    const fileVersions = storageAPIURL
       ? await syncOriginals(
            discoveredPhotos,
            storageAPIURL,
-           cachedScan?.fileVersions ?? {}
+           cachedScan?.fileVersions ?? {},
+           imageDirectory
         )
       : {}
 
    if (storageAPIURL) {
+      logScan('Updating the searchable photo catalog...')
       await indexPhotoCatalog(discoveredPhotos, storageAPIURL)
    }
 
-   if (!storageAPIURL) {
-      console.warn(
-         'PHOTO_STORAGE_API_URL is not set. Garage original synchronization is disabled.'
-      )
-   }
-
    if (
+      !forceScan &&
       generatedContentExists &&
       cachedScan?.fingerprint === fingerprint
    ) {
@@ -781,18 +920,27 @@ async function main() {
             'utf8'
          )
       }
-      console.log(
-         `✓ Photo library unchanged; using cached index for ${cachedScan.photoCount} photo(s) and ${cachedScan.albumCount} album(s)`
+      logScan(
+         `✓ Storage state refreshed; keeping cached content for ${cachedScan.photoCount} photo(s) and ${cachedScan.albumCount} album(s)`
       )
+      logScan('Scan complete')
       return
    }
 
+   logScan('Library changed; rebuilding generated photo content...')
    await rm(manifestPath, { force: true })
 
    await mkdir(contentDirectory, { recursive: true })
-   const photos = await writePhotos(contentDirectory, discoveredPhotos)
+   const photos = await writePhotos(
+      contentDirectory,
+      discoveredPhotos,
+      imageDirectory
+   )
+   logScan(`✓ Created ${photos.length} thumbnail(s) and photo record(s)`)
+   logScan('Updating generated album entries...')
    await writeAlbums(contentDirectory, photos)
    await ensureFeaturedMetadata(contentDirectory)
+   logScan('✓ Album and featured metadata updated')
 
    if (photos.length !== discoveredPhotos.length) {
       console.warn(
@@ -802,6 +950,7 @@ async function main() {
 
    // Invalidate Astro's content index without deleting its expensive optimized
    // image cache. Image hashes safely invalidate only changed source files.
+   logScan("Invalidating Astro's generated content index...")
    await Promise.all([
       rm(join(frontendRoot, '.astro'), { recursive: true, force: true }),
       rm(join(frontendRoot, 'node_modules', '.astro', 'data-store.json'), {
@@ -811,13 +960,22 @@ async function main() {
          force: true,
       }),
    ])
+   logScan('✓ Astro content index invalidated')
 
    const albumCount = new Set(photos.flatMap((photo) => photo.albums)).size
    if (photos.length === discoveredPhotos.length) {
       const finalFingerprint = await photoLibraryFingerprint(
          imageDirectory,
          sourceImages,
-         storageAPIURL ? publicAPIBaseURL : ''
+         storageAPIURL ? `${publicAPIBaseURL}\0${storageAPIURL}` : '',
+         (completed, total, sourcePath) => {
+            logProgress(
+               'Verifying final fingerprint',
+               completed,
+               total,
+               relative(imageDirectory, sourcePath)
+            )
+         }
       )
       if (finalFingerprint === fingerprint) {
          const manifest: ScanManifest = {
@@ -834,9 +992,10 @@ async function main() {
       }
    }
 
-   console.log(
+   logScan(
       `✓ Indexed ${photos.length} photo(s), ${albumCount} album tag(s), and ${photos.filter((photo) => photo.featured).length} featured photo(s)`
    )
+   logScan('Scan complete')
 }
 
 main().catch((error) => {

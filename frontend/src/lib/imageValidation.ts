@@ -61,14 +61,18 @@ export async function validateImageFile(filePath: string): Promise<void> {
 
 export async function validateImageFiles(
    filePaths: string[],
-   concurrency = 4
+   concurrency = 4,
+   onProgress?: (completed: number, total: number, filePath: string) => void
 ): Promise<void> {
    let nextIndex = 0
+   let completed = 0
 
    const validateNext = async () => {
       while (nextIndex < filePaths.length) {
          const filePath = filePaths[nextIndex++]
          await validateImageFile(filePath)
+         completed += 1
+         onProgress?.(completed, filePaths.length, filePath)
       }
    }
 

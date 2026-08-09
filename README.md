@@ -285,6 +285,12 @@ corepack pnpm run scan
 API_PROXY_TARGET=http://localhost:4000 corepack pnpm run dev
 ```
 
+The scanner stores a fingerprint manifest under the generated content directory.
+When the image tree, sidecars, scanner code, and generated content are unchanged,
+subsequent scans skip image decoding, metadata processing, storage synchronization,
+and thumbnail generation. Use `FORCE_SCAN=true corepack pnpm run scan` to bypass
+the cache for deliberate revalidation or storage resynchronization.
+
 The Go backend reads its settings from the same environment names used in
 Compose. See [backend/README.md](backend/README.md) for its supported API and
 verification commands.
