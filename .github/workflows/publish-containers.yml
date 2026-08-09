@@ -44,12 +44,17 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
+      - name: Prepare generated content build context
+        run: mkdir -p frontend/src/content
+
       - name: Build and publish frontend image
         id: frontend_build
         uses: docker/build-push-action@v7
         with:
           context: .
           file: frontend/Dockerfile
+          build-contexts: |
+            content=./frontend/src/content
           push: true
           tags: ${{ steps.frontend_meta.outputs.tags }}
           labels: ${{ steps.frontend_meta.outputs.labels }}
