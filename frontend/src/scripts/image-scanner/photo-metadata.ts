@@ -22,6 +22,7 @@ const KNOWN_PHOTO_FIELDS = new Set([
    'metadata',
 ])
 
+/** Return the supported sidecar naming variants for an image. */
 export function sidecarCandidates(imagePath: string): string[] {
    const extension = extname(imagePath)
    return [
@@ -30,6 +31,7 @@ export function sidecarCandidates(imagePath: string): string[] {
    ]
 }
 
+/** Normalize a relative path to stable forward-slash separators. */
 export function portableRelativePath(
    imageDirectory: string,
    sourcePath: string
@@ -37,6 +39,7 @@ export function portableRelativePath(
    return relative(imageDirectory, sourcePath).split(sep).join('/')
 }
 
+/** Filter, trim, and deduplicate string-list metadata values. */
 export function cleanList(values: unknown): string[] {
    if (!Array.isArray(values)) return []
    return Array.from(
@@ -49,6 +52,7 @@ export function cleanList(values: unknown): string[] {
    )
 }
 
+/** Convert a label or path component into a URL-safe slug. */
 function slugify(value: string): string {
    return (
       value
@@ -59,6 +63,7 @@ function slugify(value: string): string {
    )
 }
 
+/** Turn a filename or folder name into a readable title. */
 function titleFromName(value: string): string {
    const extension = extname(value)
    const name = extension ? value.slice(0, -extension.length) : value
@@ -69,29 +74,37 @@ function titleFromName(value: string): string {
       .join(' ')
 }
 
+/** Create a readable, path-derived ID with a collision-resistant suffix. */
 export function photoID(relativePath: string): string {
    const extension = extname(relativePath)
    const pathWithoutExtension = extension
       ? relativePath.slice(0, -extension.length)
       : relativePath
    const readable = slugify(pathWithoutExtension)
-   const hash = createHash('sha1').update(relativePath).digest('hex').slice(0, 8)
+   const hash = createHash('sha1')
+      .update(relativePath)
+      .digest('hex')
+      .slice(0, 8)
    return `${readable}-${hash}`
 }
 
+/** Build the stable remote object key for a relative library path. */
 function storageKey(relativePath: string): string {
    return `library/${relativePath.split(sep).join('/')}`
 }
 
+/** Build an encoded API URL for a stored original image. */
 export function objectURL(apiBaseURL: string, key: string): string {
    const encodedKey = key.split('/').map(encodeURIComponent).join('/')
    return `${apiBaseURL.replace(/\/$/, '')}/v1/photos/${encodedKey}`
 }
 
+/** Convert filesystem album parts into a hierarchical album ID. */
 function albumID(pathParts: string[]): string {
    return pathParts.map(slugify).join('/')
 }
 
+/** Load the first valid sidecar found beside an image. */
 async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
    for (const candidate of sidecarCandidates(imagePath)) {
       if (!existsSync(candidate)) continue
@@ -99,13 +112,16 @@ async function readPhotoSidecar(imagePath: string): Promise<PhotoSidecar> {
       try {
          return JSON.parse(await readFile(candidate, 'utf8')) as PhotoSidecar
       } catch (error) {
-         throw new Error(`Invalid photo metadata ${candidate}: ${String(error)}`)
+         throw new Error(
+            `Invalid photo metadata ${candidate}: ${String(error)}`
+         )
       }
    }
 
    return {}
 }
 
+/** Collect custom sidecar fields into the searchable metadata map. */
 function collectMetadata(sidecar: PhotoSidecar): Record<string, MetadataValue> {
    const metadata: Record<string, MetadataValue> = {}
 
@@ -127,6 +143,7 @@ function collectMetadata(sidecar: PhotoSidecar): Record<string, MetadataValue> {
    return metadata
 }
 
+/** Build normalized photo metadata, albums, IDs, and storage URLs. */
 export async function buildPhoto(
    imageDirectory: string,
    sourcePath: string,

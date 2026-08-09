@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { existsSync } from 'fs'
 import { open, readFile, readdir, stat } from 'fs/promises'
-import { basename, extname, join, relative, sep } from 'path'
+import { basename, dirname, extname, join, relative, sep } from 'path'
 import { fileURLToPath } from 'url'
 import { IMAGE_EXTENSIONS } from '../../lib/imageValidation'
 import { logProgress } from './logging'
@@ -18,6 +18,7 @@ import type {
    ScanManifest,
 } from './types'
 
+/** Recursively collect supported, non-hidden image files in sorted order. */
 export async function scanImages(
    directory: string,
    onProgress?: (directory: string, progress: ImageDiscoveryProgress) => void,
@@ -46,18 +47,21 @@ export async function scanImages(
    return images.sort((left, right) => left.localeCompare(right))
 }
 
+/** Hash scanner sources and generation settings to invalidate stale caches. */
 async function scannerVersion(generatedPhotoConfiguration: string) {
+   const scannerDirectory = dirname(fileURLToPath(import.meta.url))
    const sourceFiles = [
       fileURLToPath(import.meta.url),
-      fileURLToPath(new URL('./photo-metadata.ts', import.meta.url)),
-      fileURLToPath(new URL('./generated-content.ts', import.meta.url)),
-      fileURLToPath(new URL('../../lib/imageValidation.ts', import.meta.url)),
+      join(scannerDirectory, 'photo-metadata.ts'),
+      join(scannerDirectory, 'generated-content.ts'),
+      join(scannerDirectory, '../../lib/imageValidation.ts'),
    ]
    const hash = createHash('sha256')
    for (const sourceFile of sourceFiles) hash.update(await readFile(sourceFile))
    return hash.update(generatedPhotoConfiguration).digest('hex')
 }
 
+/** Build library and per-photo fingerprints from files and sidecars. */
 export async function photoLibraryFingerprint(
    imageDirectory: string,
    sourceImages: string[],
@@ -116,6 +120,7 @@ export async function photoLibraryFingerprint(
    }
 }
 
+/** Read a prior scan manifest, treating missing or invalid files as no cache. */
 export async function readScanManifest(
    path: string
 ): Promise<ScanManifest | null> {
@@ -128,6 +133,7 @@ export async function readScanManifest(
    }
 }
 
+/** Create a path-independent identity from file size and edge samples. */
 async function assetCacheKey(sourcePath: string): Promise<string> {
    const details = await stat(sourcePath)
    const sampleSize = Math.min(64 * 1024, details.size)
@@ -138,12 +144,7 @@ async function assetCacheKey(sourcePath: string): Promise<string> {
    try {
       const firstRead = await file.read(firstSample, 0, sampleSize, 0)
       const lastPosition = Math.max(0, details.size - sampleSize)
-      const lastRead = await file.read(
-         lastSample,
-         0,
-         sampleSize,
-         lastPosition
-      )
+      const lastRead = await file.read(lastSample, 0, sampleSize, lastPosition)
       return createHash('sha256')
          .update(String(details.size))
          .update(firstSample.subarray(0, firstRead.bytesRead))
@@ -154,6 +155,7 @@ async function assetCacheKey(sourcePath: string): Promise<string> {
    }
 }
 
+/** Calculate move-safe identities concurrently for source images. */
 export async function calculateAssetCacheKeys(
    sourceImages: string[],
    imageDirectory: string
@@ -162,6 +164,7 @@ export async function calculateAssetCacheKeys(
    let nextIndex = 0
    let completed = 0
 
+   // Process a slice of the work queue while respecting the concurrency cap.
    const calculateNext = async () => {
       while (nextIndex < sourceImages.length) {
          const sourcePath = sourceImages[nextIndex++]
@@ -183,10 +186,12 @@ export async function calculateAssetCacheKeys(
    return assetKeys
 }
 
+/** Build the legacy filename/version key used by older manifests. */
 function legacyAssetKey(relativePath: string, version: string) {
    return `${basename(relativePath).toLowerCase()}\0${version}`
 }
 
+/** Match current files to cached IDs and storage keys, including moves. */
 export function resolveCachedAssets(
    sourceImages: string[],
    imageDirectory: string,
@@ -222,6 +227,7 @@ export function resolveCachedAssets(
    return assignments
 }
 
+/** Persist the unique content-identity-to-asset mapping for the next scan. */
 export function buildAssetManifest(
    photos: GeneratedPhoto[],
    imageDirectory: string,
@@ -231,7 +237,10 @@ export function buildAssetManifest(
    const duplicateKeys = new Set<string>()
 
    for (const photo of photos) {
-      const relativePath = portableRelativePath(imageDirectory, photo.sourcePath)
+      const relativePath = portableRelativePath(
+         imageDirectory,
+         photo.sourcePath
+      )
       const key = assetKeys[relativePath]
       if (duplicateKeys.has(key)) continue
       if (assets[key]) {

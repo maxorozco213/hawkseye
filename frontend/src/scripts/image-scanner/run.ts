@@ -19,32 +19,41 @@ import {
    writePhotos,
 } from './generated-content'
 import { logProgress, logScan } from './logging'
-import {
-   buildPhoto,
-   photoID,
-   portableRelativePath,
-} from './photo-metadata'
+import { buildPhoto, photoID, portableRelativePath } from './photo-metadata'
 import { indexPhotoCatalog, syncOriginals } from './remote-library'
 import type { ScanManifest } from './types'
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url))
 
+export interface ImageScanOptions {
+   /** Override the Astro frontend root (useful for isolated integration tests). */
+   frontendRoot?: string
+   /** Provide an explicit environment without loading the project .env file. */
+   environment?: NodeJS.ProcessEnv
+}
+
+/** Persist the completed scan state used by future cache checks. */
 async function writeManifest(path: string, manifest: ScanManifest) {
    await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 }
 
-export async function runImageScan() {
-   const frontendRoot = join(moduleDirectory, '../../..')
-   config({ path: join(frontendRoot, '.env'), quiet: true })
+/** Execute discovery, caching, generation, remote sync, and indexing. */
+export async function runImageScan(options: ImageScanOptions = {}) {
+   const frontendRoot =
+      options.frontendRoot ?? join(moduleDirectory, '../../..')
+   if (!options.environment) {
+      config({ path: join(frontendRoot, '.env'), quiet: true })
+   }
+   const environment = options.environment ?? process.env
 
    logScan('Starting photo library scan')
 
-   if (process.env.SKIP_SCAN === 'true' || process.env.CI === 'true') {
+   if (environment.SKIP_SCAN === 'true' || environment.CI === 'true') {
       console.warn('Skipping image scan (SKIP_SCAN=true or CI detected)')
       return
    }
 
-   const imageDirectory = process.env.IMAGE_DIRECTORY?.trim()
+   const imageDirectory = environment.IMAGE_DIRECTORY?.trim()
    if (!imageDirectory) {
       console.warn(
          'IMAGE_DIRECTORY is not set. Skipping image scan. Set it in frontend/.env to enable static photos.'
@@ -56,9 +65,9 @@ export async function runImageScan() {
    }
 
    const contentDirectory = join(frontendRoot, 'src', 'content')
-   const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim()
-   const forceScan = process.env.FORCE_SCAN === 'true'
-   const publicAPIBaseURL = process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
+   const storageAPIURL = environment.PHOTO_STORAGE_API_URL?.trim()
+   const forceScan = environment.FORCE_SCAN === 'true'
+   const publicAPIBaseURL = environment.PUBLIC_API_BASE_URL?.trim() || '/api'
    const manifestPath = join(contentDirectory, '.photo-library-scan.json')
 
    logScan(`Source: ${imageDirectory}`)
@@ -70,13 +79,16 @@ export async function runImageScan() {
    )
 
    logScan('Discovering supported image files...')
-   const sourceImages = await scanImages(imageDirectory, (directory, progress) => {
-      if (progress.directories === 1 || progress.directories % 25 === 0) {
-         logScan(
-            `Discovering files: ${progress.directories} director${progress.directories === 1 ? 'y' : 'ies'} checked, ${progress.images} image(s) found — ${relative(imageDirectory, directory) || '.'}`
-         )
+   const sourceImages = await scanImages(
+      imageDirectory,
+      (directory, progress) => {
+         if (progress.directories === 1 || progress.directories % 25 === 0) {
+            logScan(
+               `Discovering files: ${progress.directories} director${progress.directories === 1 ? 'y' : 'ies'} checked, ${progress.images} image(s) found — ${relative(imageDirectory, directory) || '.'}`
+            )
+         }
       }
-   })
+   )
    logScan(`✓ Discovered ${sourceImages.length} supported image file(s)`)
    if (sourceImages.length === 0) {
       console.warn(
@@ -100,12 +112,8 @@ export async function runImageScan() {
          )
       }
    )
-   const {
-      fingerprint,
-      photoVersions,
-      sourceVersions,
-      sourceFileVersions,
-   } = fingerprintResult
+   const { fingerprint, photoVersions, sourceVersions, sourceFileVersions } =
+      fingerprintResult
    logScan(`✓ Fingerprint: ${fingerprint.slice(0, 12)}`)
 
    const cachedScan = await readScanManifest(manifestPath)
@@ -186,45 +194,46 @@ export async function runImageScan() {
    const thumbnailCacheCompatible =
       cachedScan?.thumbnailVersion === undefined ||
       cachedScan.thumbnailVersion === THUMBNAIL_CACHE_VERSION
-   const sourceImagesToProcess = forceScan || !thumbnailCacheCompatible
-      ? sourceImages
-      : (
-           await Promise.all(
-              sourceImages.map(async (sourcePath) => {
-                 const relativePath = portableRelativePath(
-                    imageDirectory,
-                    sourcePath
-                 )
-                 const resolvedPhotoID =
-                    cachedAssets.get(sourcePath)?.id ??
-                    photoID(relative(imageDirectory, sourcePath))
-                 const thumbnailPath = join(
-                    contentDirectory,
-                    'photos',
-                    resolvedPhotoID,
-                    'image.webp'
-                 )
-                 if (!existsSync(thumbnailPath)) return sourcePath
-                 if (cachedAssets.has(sourcePath)) return null
+   const sourceImagesToProcess =
+      forceScan || !thumbnailCacheCompatible
+         ? sourceImages
+         : (
+              await Promise.all(
+                 sourceImages.map(async (sourcePath) => {
+                    const relativePath = portableRelativePath(
+                       imageDirectory,
+                       sourcePath
+                    )
+                    const resolvedPhotoID =
+                       cachedAssets.get(sourcePath)?.id ??
+                       photoID(relative(imageDirectory, sourcePath))
+                    const thumbnailPath = join(
+                       contentDirectory,
+                       'photos',
+                       resolvedPhotoID,
+                       'image.webp'
+                    )
+                    if (!existsSync(thumbnailPath)) return sourcePath
+                    if (cachedAssets.has(sourcePath)) return null
 
-                 const cachedSourceVersion =
-                    cachedScan?.sourceVersions?.[relativePath]
-                 if (cachedSourceVersion !== undefined) {
-                    return cachedSourceVersion === sourceVersions[relativePath]
+                    const cachedSourceVersion =
+                       cachedScan?.sourceVersions?.[relativePath]
+                    if (cachedSourceVersion !== undefined) {
+                       return cachedSourceVersion ===
+                          sourceVersions[relativePath]
+                          ? null
+                          : sourcePath
+                    }
+
+                    const [sourceDetails, thumbnailDetails] = await Promise.all(
+                       [stat(sourcePath), stat(thumbnailPath)]
+                    )
+                    return thumbnailDetails.mtimeMs >= sourceDetails.mtimeMs
                        ? null
                        : sourcePath
-                 }
-
-                 const [sourceDetails, thumbnailDetails] = await Promise.all([
-                    stat(sourcePath),
-                    stat(thumbnailPath),
-                 ])
-                 return thumbnailDetails.mtimeMs >= sourceDetails.mtimeMs
-                    ? null
-                    : sourcePath
-              })
-           )
-        ).filter((sourcePath): sourcePath is string => sourcePath !== null)
+                 })
+              )
+           ).filter((sourcePath): sourcePath is string => sourcePath !== null)
    const reusedPhotoCount = sourceImages.length - sourceImagesToProcess.length
    logScan(
       `Photo workset: ${sourceImagesToProcess.length} to process, ${reusedPhotoCount} cached`
@@ -243,7 +252,9 @@ export async function runImageScan() {
             )
          }
       )
-      logScan(`✓ Validated ${sourceImagesToProcess.length} changed image file(s)`)
+      logScan(
+         `✓ Validated ${sourceImagesToProcess.length} changed image file(s)`
+      )
    }
 
    logScan('Reading sidecars and building photo metadata...')

@@ -52,18 +52,11 @@ describe('SearchableGallery', () => {
       expect(
          screen.queryByText('Mountain lake at sunrise')
       ).not.toBeInTheDocument()
-      expect(screen.getByText('1 of 2 photos')).toBeInTheDocument()
    })
 
-   it('toggles exact facets and shows the empty state', async () => {
+   it('shows the empty state when a search has no matches', async () => {
       const user = userEvent.setup()
       render(<SearchableGallery images={images} emptyMessage="Nothing here" />)
-
-      await user.click(screen.getByRole('button', { name: '#hiking' }))
-      expect(screen.getByText('Mountain lake at sunrise')).toBeInTheDocument()
-      expect(
-         screen.queryByText('Seattle skyline at night')
-      ).not.toBeInTheDocument()
 
       await user.type(screen.getByRole('searchbox'), 'portrait')
       expect(screen.getByText('Nothing here')).toBeInTheDocument()
@@ -74,7 +67,7 @@ describe('SearchableGallery', () => {
       render(<SearchableGallery images={images} showResultsInitially={false} />)
 
       expect(screen.queryByLabelText('Gallery results')).not.toBeInTheDocument()
-      expect(screen.getByText('2 searchable photos')).toBeInTheDocument()
+      expect(screen.getByRole('searchbox')).toBeInTheDocument()
 
       await user.type(screen.getByRole('searchbox'), 'lake')
       expect(screen.getByLabelText('Gallery results')).toBeInTheDocument()

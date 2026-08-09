@@ -12,12 +12,9 @@ import { dirname, join, relative, sep } from 'path'
 import sharp from 'sharp'
 import { logProgress, logScan } from './logging'
 import { cleanList } from './photo-metadata'
-import type {
-   ExistingAlbum,
-   GeneratedAlbum,
-   GeneratedPhoto,
-} from './types'
+import type { ExistingAlbum, GeneratedAlbum, GeneratedPhoto } from './types'
 
+/** Generate the normalized WebP thumbnail consumed by the frontend. */
 async function writeThumbnail(sourcePath: string, destination: string) {
    await sharp(sourcePath)
       .rotate()
@@ -31,6 +28,7 @@ async function writeThumbnail(sourcePath: string, destination: string) {
       .toFile(destination)
 }
 
+/** Remove stale records and write changed thumbnails plus photo metadata. */
 export async function writePhotos(
    contentDirectory: string,
    photos: GeneratedPhoto[],
@@ -41,7 +39,9 @@ export async function writePhotos(
    await mkdir(photosDirectory, { recursive: true })
    const activePhotoIDs = new Set(photos.map((photo) => photo.id))
    let removedPhotos = 0
-   for (const entry of await readdir(photosDirectory, { withFileTypes: true })) {
+   for (const entry of await readdir(photosDirectory, {
+      withFileTypes: true,
+   })) {
       if (!entry.isDirectory() || activePhotoIDs.has(entry.name)) continue
       await rm(join(photosDirectory, entry.name), {
          recursive: true,
@@ -58,6 +58,7 @@ export async function writePhotos(
    let nextIndex = 0
    let completed = 0
 
+   // Process thumbnail work from a shared queue with bounded concurrency.
    const writeNext = async () => {
       while (nextIndex < photosToWrite.length) {
          const photo = photosToWrite[nextIndex++]
@@ -91,16 +92,9 @@ export async function writePhotos(
    await Promise.all(
       Array.from({ length: Math.min(2, photosToWrite.length) }, writeNext)
    )
-   const stablePhotos = photos.filter(
-      (photo) => !omittedPhotoIDs.has(photo.id)
-   )
+   const stablePhotos = photos.filter((photo) => !omittedPhotoIDs.has(photo.id))
    for (const photo of stablePhotos) {
-      const {
-         sourcePath: _,
-         id: __,
-         albumRefs: ___,
-         ...photoData
-      } = photo
+      const { sourcePath: _, id: __, albumRefs: ___, ...photoData } = photo
       await writeFile(
          join(photosDirectory, photo.id, 'index.json'),
          `${JSON.stringify(photoData, null, 2)}\n`,
@@ -110,11 +104,13 @@ export async function writePhotos(
    return stablePhotos
 }
 
+/** Extract a simple scalar value from generated album frontmatter. */
 function readFrontmatterValue(frontmatter: string, key: string) {
    const match = frontmatter.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'))
    return match?.[1]?.trim().replace(/^['"]|['"]$/g, '')
 }
 
+/** Read editable album fields so regeneration preserves user content. */
 async function readExistingAlbum(indexPath: string): Promise<ExistingAlbum> {
    if (!existsSync(indexPath)) return {}
 
@@ -141,6 +137,7 @@ async function readExistingAlbum(indexPath: string): Promise<ExistingAlbum> {
    }
 }
 
+/** Return the most recent non-empty capture date in an album. */
 function newestPhotoDate(photos: GeneratedPhoto[]) {
    return photos
       .map((photo) => photo.date)
@@ -149,6 +146,7 @@ function newestPhotoDate(photos: GeneratedPhoto[]) {
       .at(-1)
 }
 
+/** Rebuild album indexes, covers, hierarchy, and generated metadata. */
 export async function writeAlbums(
    contentDirectory: string,
    photos: GeneratedPhoto[]
@@ -168,6 +166,7 @@ export async function writeAlbums(
    }
 
    const activeAlbums = new Set(albumPhotos.keys())
+   // Walk nested album directories to find generated indexes that may be stale.
    const existingIndexes = async (directory: string): Promise<string[]> => {
       const entries = await readdir(directory, { withFileTypes: true })
       const indexes: string[] = []
@@ -262,6 +261,7 @@ export async function writeAlbums(
    }
 }
 
+/** Ensure the featured collection has a minimal content entry. */
 export async function ensureFeaturedMetadata(contentDirectory: string) {
    const featuredDirectory = join(contentDirectory, 'featured')
    const indexPath = join(featuredDirectory, 'index.md')

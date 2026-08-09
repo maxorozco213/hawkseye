@@ -5,13 +5,13 @@ import { logProgress, logScan } from './logging'
 import { objectURL } from './photo-metadata'
 import type { GeneratedPhoto } from './types'
 
+/** Add the optional site password header to remote storage requests. */
 function storageHeaders(headers: Record<string, string> = {}) {
    const password = process.env.SITE_PASSWORD
-   return password
-      ? { ...headers, 'X-Portfolio-Password': password }
-      : headers
+   return password ? { ...headers, 'X-Portfolio-Password': password } : headers
 }
 
+/** Upload changed originals while recovering same-sized remote objects. */
 export async function syncOriginals(
    photos: GeneratedPhoto[],
    storageAPIURL: string,
@@ -24,6 +24,7 @@ export async function syncOriginals(
    let completed = 0
    let nextIndex = 0
 
+   // Process uploads from a shared queue with bounded concurrency.
    const syncNext = async () => {
       while (nextIndex < photos.length) {
          const photo = photos[nextIndex++]
@@ -50,7 +51,9 @@ export async function syncOriginals(
                method: 'HEAD',
                headers: storageHeaders(),
             })
-            const storedSize = Number(headResponse.headers.get('content-length'))
+            const storedSize = Number(
+               headResponse.headers.get('content-length')
+            )
             if (headResponse.ok && storedSize === details.size) {
                unchanged += 1
                completed += 1
@@ -88,13 +91,16 @@ export async function syncOriginals(
       }
    }
 
-   await Promise.all(Array.from({ length: Math.min(2, photos.length) }, syncNext))
+   await Promise.all(
+      Array.from({ length: Math.min(2, photos.length) }, syncNext)
+   )
    logScan(
       `✓ Garage originals synchronized (${uploaded} uploaded, ${unchanged} unchanged)`
    )
    return fileVersions
 }
 
+/** Replace the remote searchable photo and album catalog for this scan. */
 export async function indexPhotoCatalog(
    photos: GeneratedPhoto[],
    storageAPIURL: string
@@ -127,14 +133,17 @@ export async function indexPhotoCatalog(
    const albums = Array.from(
       new Map(
          photos.flatMap((photo) =>
-            photo.albumRefs.map((album) => [
-               album.id,
-               {
-                  path: album.id,
-                  title: album.title,
-                  parent: album.parent,
-               },
-            ] as const)
+            photo.albumRefs.map(
+               (album) =>
+                  [
+                     album.id,
+                     {
+                        path: album.id,
+                        title: album.title,
+                        parent: album.parent,
+                     },
+                  ] as const
+            )
          )
       ).values()
    )
