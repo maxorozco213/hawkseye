@@ -1,4 +1,4 @@
-name: Build backend and deploy master
+name: Build, publish, and deploy containers
 
 on:
   workflow_dispatch:
@@ -12,6 +12,55 @@ permissions:
   packages: write
 
 jobs:
+  build_frontend:
+    name: Build and publish frontend
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.frontend_build.outputs.digest }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate frontend image metadata
+        id: frontend_meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-frontend
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Prepare generated content build context
+        run: mkdir -p frontend/src/content
+
+      - name: Build and publish frontend image
+        id: frontend_build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: frontend/Dockerfile
+          build-contexts: |
+            content=./frontend/src/content
+          push: true
+          tags: ${{ steps.frontend_meta.outputs.tags }}
+          labels: ${{ steps.frontend_meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
   build_backend:
     name: Build and publish backend
     runs-on: ubuntu-latest
@@ -58,7 +107,7 @@ jobs:
 
   deploy:
     name: Deploy application
-    needs: [build_backend]
+    needs: [build_frontend, build_backend]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -79,21 +128,24 @@ jobs:
           tags: tag:runner
           ping: ${{ secrets.TS_DEPLOY_HOST }}
 
-      - name: Pull master, scan photos, and deploy over Tailscale SSH
+      - name: Pull master and deploy published images over Tailscale SSH
         env:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
           DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
           DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
+          FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend@${{ needs.build_frontend.outputs.digest }}
           BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ needs.build_backend.outputs.digest }}
         run: |
           set -euo pipefail
           : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
           : "${DEPLOY_PATH:?TS_DEPLOY_PATH secret is not set}"
           : "${DEPLOY_USER:?TS_DEPLOY_USER secret is not set}"
+          : "${FRONTEND_IMAGE:?frontend image digest is not set}"
           : "${BACKEND_IMAGE:?backend image digest is not set}"
           printf -v deploy_path_q '%q' "$DEPLOY_PATH"
+          printf -v frontend_image_q '%q' "$FRONTEND_IMAGE"
           printf -v backend_image_q '%q' "$BACKEND_IMAGE"
-          remote_command="sh -s -- $deploy_path_q $backend_image_q"
+          remote_command="sh -s -- $deploy_path_q $frontend_image_q $backend_image_q"
 
           tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command" \
             < scripts/remote-deploy.sh
