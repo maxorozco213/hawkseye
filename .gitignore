@@ -45,3 +45,6 @@ resolv.conf
 # temporary files
 backend/tmp/
 authservice
+
+photo-config.sh
+photo.sh
