@@ -227,6 +227,11 @@ Fedora CoreOS. `scripts/fedora-prod-docker-up.sh` remains as a compatible alias.
 Run the wrapper as the user who owns the checkout and container volumes so the
 generated frontend files retain the correct ownership.
 
+The production frontend and importer use the production Dockerfile. Sharp is
+compiled against Alpine's system libvips so the images also run on x86-64
+CoreOS VMs that expose only the baseline SSE2 CPU feature set; the Docker build
+fails if Sharp falls back to its SSE4.2 prebuilt binary or loses AVIF support.
+
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
 

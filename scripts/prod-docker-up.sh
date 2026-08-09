@@ -19,6 +19,7 @@ cd "$project_directory"
 # Keep scanner output owned by the user running the production build.
 export HOST_UID="${HOST_UID:-$(id -u)}"
 export HOST_GID="${HOST_GID:-$(id -g)}"
+mkdir -p frontend/src/content
 
 compose_files=(-f docker-compose.prod.yml)
 if [[ -r /etc/os-release ]] && grep -Eq "^(ID=fedora|VARIANT_ID=coreos)$" /etc/os-release; then
