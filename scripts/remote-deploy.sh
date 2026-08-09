@@ -8,6 +8,7 @@ fi
 
 deploy_path=$1
 backend_image=$2
+repository_url=https://github.com/maxorozco213/photo-portfolio.git
 
 # The checkout may be owned by the host provisioning account while this
 # script runs as the deployment account. Trust only this explicitly supplied
@@ -33,8 +34,8 @@ if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
   exit 2
 fi
 
-echo "Pulling origin/master into the production checkout..."
-git_checkout pull --ff-only origin master
+echo "Pulling master from $repository_url into the production checkout..."
+git_checkout pull --ff-only "$repository_url" master
 
 cd "$deploy_path"
 
