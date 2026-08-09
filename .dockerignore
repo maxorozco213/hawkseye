@@ -6,8 +6,9 @@ frontend/.pnpm-store
 frontend/dist
 frontend/.astro
 photos
-!frontend/src/content/photos/
-!frontend/src/content/photos/**
+# Generated Astro content is supplied as a separate build context and mounted
+# only while the static frontend is being generated.
+frontend/src/content/
 imports
 .env
 .env.*

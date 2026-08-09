@@ -45,7 +45,8 @@ CMD ["pnpm", "run", "scan"]
 
 FROM application AS build
 
-RUN SKIP_SCAN=true pnpm run build
+RUN --mount=type=bind,from=content,target=/app/src/content,ro \
+    SKIP_SCAN=true pnpm run build
 
 # Serve with Nginx
 FROM nginx:alpine AS runner

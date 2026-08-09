@@ -60,6 +60,14 @@ export default defineConfig({
   },
   vite: {
     plugins: [accessGate],
-    server: { proxy: apiProxy },
+    server: {
+      proxy: apiProxy,
+      // Bind mounts can miss native filesystem events on Docker/Podman hosts.
+      // Polling keeps Markdown and component edits hot-reloadable in dev.
+      watch: {
+        usePolling: process.env.ASTRO_USE_POLLING !== 'false',
+        interval: 100,
+      },
+    },
   },
 });
