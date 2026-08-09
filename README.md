@@ -395,10 +395,12 @@ ghcr.io/maxorozco213/photo-portfolio-photo-sync
 
 It then deploys the exact digests over Tailscale SSH using `tag:runner` and
 `scripts/remote-deploy.sh`. The target must already contain its `.env`, import
-directory, writable Compose project directory, container-engine access, and
-persistent volumes. The workflow synchronizes the production Compose and Garage
-configuration, pulls all three exact image digests, and starts the stack with
-`up --no-build`.
+directory, production Compose files, Garage configuration, writable Compose
+project directory, container-engine access, and persistent volumes. The
+workflow does not overwrite files in that directory; it only pulls all three
+exact image digests and starts the stack with `up --no-build`. Update the
+remote Compose/configuration files separately before deploying configuration
+changes.
 
 The deployed `photo-sync` service reads the target's local `./imports` and
 regenerates the static site whenever either that library or the deployed

@@ -166,25 +166,8 @@ jobs:
           tags: tag:runner
           ping: ${{ secrets.TS_DEPLOY_HOST }}
 
-      - name: Sync production deployment files
-        env:
-          DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
-          DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
-          DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
-        run: |
-          set -euo pipefail
-          : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
-          : "${DEPLOY_PATH:?TS_DEPLOY_PATH secret is not set}"
-          : "${DEPLOY_USER:?TS_DEPLOY_USER secret is not set}"
-          printf -v deploy_path_q '%q' "$DEPLOY_PATH"
-          remote_command="set -eu; deploy_path=$deploy_path_q; if [ ! -d \"\$deploy_path\" ]; then echo \"deployment directory does not exist: \$deploy_path\" >&2; exit 2; fi; tar -xzf - -C \"\$deploy_path\""
-
-          tar -czf - \
-            docker-compose.prod.yml \
-            docker-compose.prod.fedora.yml \
-            infra/garage/garage.toml \
-          | tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command"
-
+      # The deployment directory owns its Compose and Garage configuration.
+      # Do not copy tracked files into it: it may also be a Git checkout.
       - name: Deploy published image over Tailscale SSH
         env:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
