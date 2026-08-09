@@ -154,10 +154,16 @@ export async function writeAlbums(
    const albumsDirectory = join(contentDirectory, 'albums')
    await mkdir(albumsDirectory, { recursive: true })
 
+   // Album indexes belong inside their album directories. Remove the legacy
+   // root index so it cannot be loaded as an album by the content collection.
+   await rm(join(albumsDirectory, 'index.md'), { force: true })
+
    const albumPhotos = new Map<string, GeneratedPhoto[]>()
    const albumRefs = new Map<string, GeneratedAlbum>()
    for (const photo of photos) {
       for (const album of photo.albumRefs) {
+         if (!album.id.trim()) continue
+
          const entries = albumPhotos.get(album.id) ?? []
          entries.push(photo)
          albumPhotos.set(album.id, entries)
