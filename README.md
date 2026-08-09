@@ -236,6 +236,12 @@ compiled against Alpine's system libvips so the images also run on x86-64
 CoreOS VMs that expose only the baseline SSE2 CPU feature set; the Docker build
 fails if Sharp falls back to its SSE4.2 prebuilt binary or loses AVIF support.
 
+The GitHub Actions container workflow is manually started through
+`workflow_dispatch`. It publishes immutable frontend/backend image digests, and
+the remote deploy script explicitly recreates the running services from those
+digests. The remote checkout is a Compose deployment directory, not a
+source-code mirror; application code is delivered through the published images.
+
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
 
