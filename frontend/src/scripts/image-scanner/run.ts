@@ -120,7 +120,8 @@ export async function runImageScan(options: ImageScanOptions = {}) {
    const generatedContentExists =
       existsSync(join(contentDirectory, 'photos')) &&
       existsSync(join(contentDirectory, 'albums')) &&
-      existsSync(join(contentDirectory, 'featured', 'index.md'))
+      existsSync(join(contentDirectory, 'featured', 'index.md')) &&
+      !existsSync(join(contentDirectory, 'albums', 'index.md'))
    const cacheMatches =
       generatedContentExists && cachedScan?.fingerprint === fingerprint
    const cacheHasStorageState =
