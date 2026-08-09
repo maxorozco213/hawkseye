@@ -132,14 +132,14 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
           DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
-          DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
+          DEPLOY_USER: core
           FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend@${{ needs.build_frontend.outputs.digest }}
           BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ needs.build_backend.outputs.digest }}
         run: |
           set -euo pipefail
           : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
           : "${DEPLOY_PATH:?TS_DEPLOY_PATH secret is not set}"
-          : "${DEPLOY_USER:?TS_DEPLOY_USER secret is not set}"
+          : "${DEPLOY_USER:?deployment user is not set}"
           : "${FRONTEND_IMAGE:?frontend image digest is not set}"
           : "${BACKEND_IMAGE:?backend image digest is not set}"
           printf -v deploy_path_q '%q' "$DEPLOY_PATH"
