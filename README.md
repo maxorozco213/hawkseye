@@ -182,8 +182,12 @@ Search runs in the browser over the metadata embedded in each static page.
 Originals use deterministic keys such as `library/street/night-market.jpg`.
 The scanner fingerprints paths, file sizes, timestamps, sidecars, the public API
 base, and its own source. Unchanged generated content is reused, and Garage
-`HEAD` requests prevent unnecessary uploads when the saved file version still
-matches.
+uploads are skipped when the saved file version matches. A `HEAD` request is
+used only to recover storage state when a per-file version is missing.
+
+The scanner entry point is `frontend/src/scripts/scan-images.ts`. Its discovery
+and cache, metadata, remote-library, generated-content, logging, and shared-type
+code is organized under `frontend/src/scripts/image-scanner/`.
 
 An import upserts discovered records; it does not garbage-collect Garage objects
 or Postgres rows for files missing from a later staging directory. Deleting an
@@ -284,6 +288,18 @@ corepack pnpm run scan
 
 API_PROXY_TARGET=http://localhost:4000 corepack pnpm run dev
 ```
+
+The scanner stores a fingerprint manifest under the generated content directory.
+When the image tree, sidecars, scanner code, and generated content are unchanged,
+subsequent scans skip image decoding, metadata processing, storage synchronization,
+and thumbnail generation. When only part of the library changes, existing
+thumbnails and stored originals are retained and only new or modified images are
+decoded and regenerated. Images moved or renamed within the library are matched
+by a path-independent sampled-content identity, preserving their generated ID,
+thumbnail, and object-storage key while album metadata is updated. Run the
+scanner once before a large reorganization to populate these identities. Use
+`FORCE_SCAN=true corepack pnpm run scan` to bypass the cache for deliberate
+revalidation or storage resynchronization.
 
 The Go backend reads its settings from the same environment names used in
 Compose. See [backend/README.md](backend/README.md) for its supported API and
