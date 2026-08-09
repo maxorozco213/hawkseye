@@ -229,7 +229,7 @@ p {
 }
 
 /* --------------------------------------------------------------------------
-   Gallery (Pinterest-style Masonry Layout)
+   Gallery (Responsive Photo Grid)
    -------------------------------------------------------------------------- */
 .gallery-wrapper {
   width: 100%;
@@ -239,18 +239,19 @@ p {
 }
 
 .gallery {
-  column-count: auto;
-  column-width: clamp(220px, 18vw, 360px);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 360px));
   column-gap: clamp(12px, 1.25vw, 24px);
+  row-gap: clamp(12px, 1.25vw, 24px);
   width: 100%;
-  display: block;
   margin: 0;
   padding: 0;
+  justify-content: center;
+  align-items: start;
 }
 
 .gallery-item {
-  break-inside: avoid;
-  margin-bottom: clamp(12px, 1.25vw, 24px);
+  margin-bottom: 0;
   width: 100%;
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -309,17 +310,21 @@ p {
    -------------------------------------------------------------------------- */
 .album-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 360px));
   gap: clamp(var(--space-md), 1.5vw, var(--space-xl));
   width: 100%;
   margin-left: auto;
   margin-right: auto;
   padding: var(--space-md) clamp(var(--space-lg), 2vw, var(--space-2xl));
   box-sizing: border-box;
+  justify-content: center;
 }
 
 .album-grid > .album-card {
   min-width: 0;
+  width: 100%;
+  max-width: 360px;
+  justify-self: center;
 }
 
 /* --------------------------------------------------------------------------

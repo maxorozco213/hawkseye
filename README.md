@@ -87,6 +87,30 @@ Fedora CoreOS. The development site is available at
 The regular development stack starts Astro, Go, Postgres, and Garage. The
 `photo-import` and `pgadmin` services are opt-in Compose profiles.
 
+Astro watches the bind-mounted frontend source with polling enabled, so edits
+to `frontend/src/content/featured/index.md` and other frontend files reload
+without rebuilding the image or restarting the container. Set
+`ASTRO_USE_POLLING=false` in `.env` if the host reliably forwards filesystem
+events.
+
+The featured Markdown file controls the page heading and can optionally curate
+the photo order:
+
+```yaml
+---
+title: "Featured"
+subtitle: "A little bit of this, a little bit of that."
+photos:
+  - "washington-barclay-lake-20260712-dsc03630-bb0007a6"
+  - "library/Washington/Barclay Lake/20260712-DSC03632.jpg"
+---
+```
+
+Values in `photos` may be generated photo IDs or library paths. If `photos` is
+omitted, the existing `featured: true` sidecar field and top-level
+`imports/featured/` folder behavior is used. Changes to images or sidecar JSON
+still require rerunning the one-shot `photo-import` scan.
+
 ### Import during development
 
 Place the complete library to scan under `./imports`, then run:

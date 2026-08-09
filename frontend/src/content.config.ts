@@ -48,6 +48,9 @@ const featured = defineCollection({
   schema: z.object({
     title: z.string(),
     subtitle: z.string().optional(),
+    // Optional curated photo IDs/storage keys. When omitted, photo sidecar
+    // metadata and the imports/featured folder continue to control the page.
+    photos: z.array(z.string()).default([]),
   }),
 });
 
