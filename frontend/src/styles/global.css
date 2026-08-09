@@ -51,7 +51,23 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.5);
+
+  /* Offset for the two-row mobile header; updated for its desktop layout. */
+  --site-header-offset: calc(
+    42px + var(--space-xs) + 44px + var(--space-sm) + var(--space-sm) + 1px +
+      env(safe-area-inset-top)
+  );
   
+}
+
+/* The header becomes a single row at 640px and above. */
+@media (min-width: 640px) {
+  :root {
+    --site-header-offset: calc(
+      44px + var(--space-md) + var(--space-md) + 1px +
+        env(safe-area-inset-top)
+    );
+  }
 }
 
 /* Tablet breakpoint (768px+) */
@@ -601,11 +617,19 @@ p {
    Back Link
    -------------------------------------------------------------------------- */
 .back-link {
-  display: inline-flex;
+  position: sticky;
+  top: calc(var(--site-header-offset) + var(--space-sm));
+  z-index: 90;
+  display: flex;
+  width: fit-content;
   align-items: center;
   gap: var(--space-xs);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+  background-color: rgba(10, 10, 10, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: var(--radius-sm);
   padding: var(--space-sm);
   margin: var(--space-sm);
   transition: color var(--transition-fast);
