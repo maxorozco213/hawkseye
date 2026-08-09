@@ -213,6 +213,12 @@ the initial import, and publishes a complete Astro build to the `static_site`
 volume. The frontend and Cloudflare Tunnel wait for that first release to become
 healthy.
 
+The production frontend and `photo-sync` images use separate targets from the
+same production Dockerfile. Sharp is compiled against Alpine's system libvips
+so both targets run on x86-64 CoreOS VMs that expose only the baseline SSE2 CPU
+feature set. The Docker build fails if Sharp falls back to its SSE4.2 prebuilt
+binary or loses AVIF support.
+
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
 

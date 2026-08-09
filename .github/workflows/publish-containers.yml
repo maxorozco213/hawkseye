@@ -137,7 +137,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: frontend/Dockerfile.sync
+          file: frontend/Dockerfile
+          target: sync
           push: true
           tags: ${{ steps.sync_meta.outputs.tags }}
           labels: ${{ steps.sync_meta.outputs.labels }}

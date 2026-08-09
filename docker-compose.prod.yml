@@ -30,7 +30,8 @@ services:
     restart: unless-stopped
     build:
       context: .
-      dockerfile: ./frontend/Dockerfile.sync
+      dockerfile: ./frontend/Dockerfile
+      target: sync
     volumes:
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
       - generated_content:/app/src/content
