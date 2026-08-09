@@ -34,7 +34,21 @@ if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
 fi
 
 echo "Pulling origin/master into the production checkout..."
-git_checkout pull --ff-only origin master
+origin_url=$(git_checkout remote get-url origin)
+pull_remote=$origin_url
+case "$origin_url" in
+  git@github-photo:*)
+    # github-photo is a local SSH alias. Use GitHub's real hostname when the
+    # deploy account does not have that alias in its SSH configuration.
+    pull_remote="git@github.com:${origin_url#git@github-photo:}"
+    echo "Using github.com for the Git pull (origin uses unavailable github-photo alias)..."
+    ;;
+  ssh://git@github-photo/*)
+    pull_remote="ssh://git@github.com/${origin_url#ssh://git@github-photo/}"
+    echo "Using github.com for the Git pull (origin uses unavailable github-photo alias)..."
+    ;;
+esac
+git_checkout pull --ff-only "$pull_remote" master
 
 cd "$deploy_path"
 
