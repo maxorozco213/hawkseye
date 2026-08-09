@@ -36,7 +36,7 @@ if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
 fi
 
 echo "Pulling master from $repository_url into the production checkout..."
-git_checkout pull --ff-only "$repository_url" master
+git_checkout pull --ff-only
 
 cd "$deploy_path"
 
