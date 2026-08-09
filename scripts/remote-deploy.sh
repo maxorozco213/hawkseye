@@ -9,24 +9,32 @@ fi
 deploy_path=$1
 backend_image=$2
 
+# The checkout may be owned by the host provisioning account while this
+# script runs as the deployment account. Trust only this explicitly supplied
+# checkout for the Git commands in this deployment; do not disable Git's
+# ownership check globally.
+git_checkout() {
+  git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@"
+}
+
 if [ ! -d "$deploy_path/.git" ]; then
   echo "Deployment path is not a Git checkout: $deploy_path" >&2
   exit 2
 fi
 
-current_branch=$(git -C "$deploy_path" branch --show-current)
+current_branch=$(git_checkout branch --show-current)
 if [ "$current_branch" != "master" ]; then
   echo "Deployment checkout must be on master, found: ${current_branch:-detached HEAD}" >&2
   exit 2
 fi
 
-if ! git -C "$deploy_path" diff --quiet || ! git -C "$deploy_path" diff --cached --quiet; then
+if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
   echo "Deployment checkout has local tracked changes; refusing to pull master" >&2
   exit 2
 fi
 
 echo "Pulling origin/master into the production checkout..."
-git -C "$deploy_path" pull --ff-only origin master
+git_checkout pull --ff-only origin master
 
 cd "$deploy_path"
 
