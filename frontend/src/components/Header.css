@@ -63,9 +63,58 @@
   max-width: 100%;
 }
 
-.site-header__logo-container a {
+.site-header__name {
+  display: inline-block;
   min-width: 0;
   overflow-wrap: anywhere;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-family: 'Caveat', 'Leckerli One', cursive;
+  font-size: clamp(1.3rem, 2.5vw + 0.55rem, 1.75rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  transition: opacity var(--transition-fast);
+}
+
+.site-header__name:hover {
+  opacity: 0.8;
+}
+
+.site-header__name-letter {
+  display: inline-block;
+}
+
+.site-header__name--animated .site-header__name-letter {
+  opacity: 0;
+  transform: translateY(0.3em) rotate(3deg);
+  animation: site-name-write 420ms cubic-bezier(0.2, 0.75, 0.25, 1) forwards;
+  animation-delay: calc(var(--letter-index) * 42ms);
+}
+
+@keyframes site-name-write {
+  0% {
+    opacity: 0;
+    transform: translateY(0.3em) rotate(3deg);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateY(-0.04em) rotate(-1deg);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-header__name--animated .site-header__name-letter {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
 }
 
 .site-header__nav {
