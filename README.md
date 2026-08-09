@@ -370,17 +370,20 @@ ghcr.io/maxorozco213/photo-portfolio-backend
 ```
 
 The deploy job waits for both image digests, then connects over Tailscale SSH
-and runs `scripts/remote-deploy.sh`. The target must be a clean Git checkout
-on the `master` branch and contain its `.env`, container-engine access, and
-persistent Postgres and Garage volumes.
+as the `core` user and runs `scripts/remote-deploy.sh` with non-interactive
+`sudo`. The target must be a clean Git checkout on the `master` branch and
+contain its `.env`, passwordless sudo for `core`, container-engine access, and
+persistent Postgres and Garage volumes. GitHub SSH authentication must be
+available at `/home/deploy-user/.ssh/photo-deploy-key`, with GitHub's host key in
+`/home/deploy-user/.ssh/known_hosts`.
 
 If the old deployment workflow left tracked Compose or Garage files modified,
 review and clean those changes once before the first Git-based deployment; the
 deploy script refuses to pull over a dirty checkout.
 
-The remote deploy fast-forwards the checkout from the full GitHub repository
-URL, pulls both published image digests, and starts them with `--no-build`. It
-does not import the target's `./imports` directory or regenerate ignored Astro
+The remote deploy fast-forwards the checkout from the full GitHub SSH URL,
+pulls both published image digests, and starts them with `--no-build`. It does
+not import the target's `./imports` directory or regenerate ignored Astro
 content; use the local production wrapper when a deployment must incorporate a
 local photo library.
 

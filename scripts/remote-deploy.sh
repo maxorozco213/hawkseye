@@ -10,16 +10,23 @@ deploy_path=$1
 frontend_image=$2
 backend_image=$3
 repository_url=git@github.com:maxorozco213/photo-portfolio.git
+core_home=$(getent passwd core | cut -d: -f6)
+if [ -z "$core_home" ]; then
+  echo "The core user does not exist on the deployment host" >&2
+  exit 2
+fi
+git_ssh_command="ssh -i $core_home/.ssh/photo-deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$core_home/.ssh/known_hosts"
 
-# The checkout may be owned by the host provisioning account while this
-# script runs as the deployment account. Trust only this explicitly supplied
-# checkout for the Git commands in this deployment; do not disable Git's
-# ownership check globally.
+# The script runs as core while the checkout may be root-owned. Run Git with
+# sudo, but use core's explicit deployment key for the GitHub connection.
+# Trust only this explicitly supplied checkout; do not disable Git's ownership
+# check globally.
 git_checkout() {
-  git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@"
+  sudo -n env "GIT_SSH_COMMAND=$git_ssh_command" \
+    git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@"
 }
 
-if [ ! -d "$deploy_path/.git" ]; then
+if ! sudo -n test -d "$deploy_path/.git"; then
   echo "Deployment path is not a Git checkout: $deploy_path" >&2
   exit 2
 fi
@@ -36,11 +43,9 @@ if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
 fi
 
 echo "Pulling master from $repository_url into the production checkout..."
-git_checkout pull --ff-only
+git_checkout pull --ff-only "$repository_url" master
 
-cd "$deploy_path"
-
-if [ ! -f docker-compose.prod.yml ]; then
+if ! sudo -n test -f "$deploy_path/docker-compose.prod.yml"; then
   echo "docker-compose.prod.yml is missing from $deploy_path" >&2
   exit 2
 fi
@@ -49,12 +54,24 @@ export PHOTO_PORTFOLIO_FRONTEND_IMAGE="$frontend_image"
 export PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image"
 
 compose() {
-  if docker compose version >/dev/null 2>&1; then
-    docker compose "$@"
-  elif command -v docker-compose >/dev/null 2>&1; then
-    docker-compose "$@"
-  elif podman compose version >/dev/null 2>&1; then
-    podman compose "$@"
+  if sudo -n docker compose version >/dev/null 2>&1; then
+    sudo -n env \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
+      sh -c 'cd "$1" && shift && exec docker compose "$@"' \
+      sh "$deploy_path" "$@"
+  elif sudo -n docker-compose version >/dev/null 2>&1; then
+    sudo -n env \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
+      sh -c 'cd "$1" && shift && exec docker-compose "$@"' \
+      sh "$deploy_path" "$@"
+  elif sudo -n podman compose version >/dev/null 2>&1; then
+    sudo -n env \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
+      sh -c 'cd "$1" && shift && exec podman compose "$@"' \
+      sh "$deploy_path" "$@"
   else
     echo "No working Compose command found (docker compose, docker-compose, or podman compose)" >&2
     return 127
@@ -62,9 +79,9 @@ compose() {
 }
 
 container_runtime() {
-  if command -v docker >/dev/null 2>&1; then
+  if sudo -n docker --version >/dev/null 2>&1; then
     printf '%s\n' docker
-  elif command -v podman >/dev/null 2>&1; then
+  elif sudo -n podman --version >/dev/null 2>&1; then
     printf '%s\n' podman
   else
     echo "No container runtime found (docker or podman)" >&2
@@ -74,7 +91,7 @@ container_runtime() {
 
 set -- -f docker-compose.prod.yml
 if [ -r /etc/os-release ] && grep -Eq '^(ID=fedora|VARIANT_ID=coreos)$' /etc/os-release; then
-  if [ ! -f docker-compose.prod.fedora.yml ]; then
+  if ! sudo -n test -f "$deploy_path/docker-compose.prod.fedora.yml"; then
     echo "docker-compose.prod.fedora.yml is missing from $deploy_path" >&2
     exit 2
   fi
@@ -100,10 +117,10 @@ if [ -z "$frontend_container" ] || [ -z "$backend_container" ]; then
   exit 1
 fi
 
-expected_frontend=$($runtime image inspect --format '{{.Id}}' "$frontend_image")
-expected_backend=$($runtime image inspect --format '{{.Id}}' "$backend_image")
-actual_frontend=$($runtime inspect --format '{{.Image}}' "$frontend_container")
-actual_backend=$($runtime inspect --format '{{.Image}}' "$backend_container")
+expected_frontend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$frontend_image")
+expected_backend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$backend_image")
+actual_frontend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$frontend_container")
+actual_backend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$backend_container")
 if [ "$expected_frontend" != "$actual_frontend" ]; then
   echo "Deployment failed: frontend is running $actual_frontend, expected published image $expected_frontend" >&2
   exit 1
