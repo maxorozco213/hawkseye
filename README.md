@@ -361,28 +361,28 @@ CI runs these checks for pushes and pull requests targeting `master`.
 
 ## Container publishing and remote deployment
 
-The manually dispatched **Build backend and deploy master** workflow publishes
-the backend image to:
+The manually dispatched **Build, publish, and deploy containers** workflow
+builds and publishes the frontend and backend images in parallel to:
 
 ```text
+ghcr.io/maxorozco213/photo-portfolio-frontend
 ghcr.io/maxorozco213/photo-portfolio-backend
 ```
 
-It then connects over Tailscale SSH and runs `scripts/remote-deploy.sh`. The
-target must be a clean Git checkout on the `master` branch and contain its
-`.env`, import directory, container-engine access, and persistent Postgres and
-Garage volumes.
+The deploy job waits for both image digests, then connects over Tailscale SSH
+and runs `scripts/remote-deploy.sh`. The target must be a clean Git checkout
+on the `master` branch and contain its `.env`, container-engine access, and
+persistent Postgres and Garage volumes.
 
 If the old deployment workflow left tracked Compose or Garage files modified,
 review and clean those changes once before the first Git-based deployment; the
 deploy script refuses to pull over a dirty checkout.
 
-The remote deploy fast-forwards the checkout from `origin/master`, starts the
-backend dependencies, runs the one-shot `photo-import` scan against the target's
-`./imports` directory, and builds the frontend from the resulting generated
-Astro content. It refuses to replace the frontend if the scan produces no photo
-records. Production configuration is therefore updated by Git rather than by
-copying tracked files over the checkout.
+The remote deploy fast-forwards the checkout from the full GitHub repository
+URL, pulls both published image digests, and starts them with `--no-build`. It
+does not import the target's `./imports` directory or regenerate ignored Astro
+content; use the local production wrapper when a deployment must incorporate a
+local photo library.
 
 ## Stack
 
