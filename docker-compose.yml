@@ -14,6 +14,8 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
       API_PROXY_TARGET: http://backend:4000
+      ASTRO_USE_POLLING: ${ASTRO_USE_POLLING:-true}
+      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-1}
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
     depends_on:

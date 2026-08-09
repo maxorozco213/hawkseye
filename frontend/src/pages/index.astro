@@ -1,7 +1,7 @@
 ---
 import { getCollection } from 'astro:content'
 import HawkDrawing from '../components/HawkDrawing.astro'
-import { SearchableGallery } from '../components/gallery/SearchableGallery'
+import { Gallery } from '../components/gallery/Gallery'
 import Layout from '../layouts/Layout.astro'
 import { buildGalleryImages } from '../lib/photoLibrary'
 
@@ -9,14 +9,44 @@ const featuredCollection = await getCollection('featured')
 const featuredData = featuredCollection[0]?.data ?? {
    title: 'Featured',
    subtitle: 'A little bit of this, a little bit of that.',
+   photos: [],
 }
-const photos = (await getCollection('photos'))
-   .filter((photo) => photo.data.featured)
-   .sort(
-      (left, right) =>
-         (right.data.date?.getTime() ?? 0) -
-         (left.data.date?.getTime() ?? 0)
-   )
+const allPhotos = await getCollection('photos')
+const featuredSelectors = new Map(
+   featuredData.photos
+      .map((selector, index) => [selector.trim(), index] as const)
+      .filter(([selector]) => selector.length > 0)
+)
+
+/** Match a Markdown selector against a generated photo ID or library path. */
+function featuredPhotoRank(photo: (typeof allPhotos)[number]) {
+   const selectors = [
+      photo.id,
+      photo.data.storageKey,
+      photo.data.storageKey?.replace(/^library\//, ''),
+   ].filter((selector): selector is string => Boolean(selector))
+
+   return selectors
+      .map((selector) => featuredSelectors.get(selector))
+      .find((rank): rank is number => rank !== undefined)
+}
+
+const photos = featuredSelectors.size
+   ? allPhotos
+        .map((photo) => ({ photo, rank: featuredPhotoRank(photo) }))
+        .filter(
+           (entry): entry is { photo: (typeof allPhotos)[number]; rank: number } =>
+              entry.rank !== undefined
+        )
+        .sort((left, right) => left.rank - right.rank)
+        .map(({ photo }) => photo)
+   : allPhotos
+        .filter((photo) => photo.data.featured)
+        .sort(
+           (left, right) =>
+              (right.data.date?.getTime() ?? 0) -
+              (left.data.date?.getTime() ?? 0)
+        )
 const galleryImages = await buildGalleryImages(photos)
 ---
 
@@ -38,7 +68,7 @@ const galleryImages = await buildGalleryImages(photos)
 
       {
          galleryImages.length > 0 ? (
-            <SearchableGallery images={galleryImages} client:load />
+            <Gallery images={galleryImages} client:load />
          ) : (
             <div class="empty-state">
                <p>No featured photos yet.</p>

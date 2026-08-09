@@ -20,7 +20,7 @@ async function fixture() {
 }
 
 describe('photo sync fingerprints', () => {
-   it('changes for image, sidecar, application, and public URL changes', async () => {
+   it('changes for image, sidecar, application, and API configuration changes', async () => {
       const paths = await fixture()
 
       try {
@@ -52,10 +52,22 @@ describe('photo sync fingerprints', () => {
             paths.frontend,
             '/portfolio-api'
          )
+         const storageURL = await photoSyncFingerprint(
+            paths.imports,
+            paths.frontend,
+            '/api',
+            'http://new-backend/api'
+         )
 
          expect([
-            ...new Set([initial, sidecar, application, publicURL]),
-         ]).toHaveLength(4)
+            ...new Set([
+               initial,
+               sidecar,
+               application,
+               publicURL,
+               storageURL,
+            ]),
+         ]).toHaveLength(5)
       } finally {
          await rm(paths.root, { recursive: true, force: true })
       }

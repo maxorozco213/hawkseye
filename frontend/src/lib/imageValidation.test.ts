@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { validateImageFile } from './imageValidation'
+import { validateImageFile, validateImageFiles } from './imageValidation'
 
 async function temporaryDirectory() {
    return mkdtemp(join(tmpdir(), 'photo-import-validation-'))
@@ -100,5 +100,43 @@ describe('photo import image validation', () => {
       await expect(validateImageFile('/tmp/photo.bmp')).rejects.toThrow(
          'unsupported extension .bmp'
       )
+   })
+
+   it('reports progress after each successfully validated image', async () => {
+      const directory = await temporaryDirectory()
+      const imagePaths = [join(directory, 'one.jpg'), join(directory, 'two.jpg')]
+
+      try {
+         await Promise.all(
+            imagePaths.map((imagePath) =>
+               sharp({
+                  create: {
+                     width: 2,
+                     height: 2,
+                     channels: 3,
+                     background: '#336699',
+                  },
+               })
+                  .jpeg()
+                  .toFile(imagePath)
+            )
+         )
+         const progress: Array<[number, number, string]> = []
+
+         await validateImageFiles(
+            imagePaths,
+            1,
+            (completed, total, filePath) => {
+               progress.push([completed, total, filePath])
+            }
+         )
+
+         expect(progress).toEqual([
+            [1, 2, imagePaths[0]],
+            [2, 2, imagePaths[1]],
+         ])
+      } finally {
+         await rm(directory, { recursive: true, force: true })
+      }
    })
 })

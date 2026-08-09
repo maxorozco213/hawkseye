@@ -107,6 +107,30 @@ frontend restart is needed.
 Set `PHOTO_IMPORT_DIRECTORY` to use another directory and
 `PHOTO_SYNC_INTERVAL_SECONDS` to change the default 10-second poll interval.
 
+Astro watches the bind-mounted frontend source with polling enabled, so edits
+to `frontend/src/content/featured/index.md` and other frontend files reload
+without rebuilding the image or restarting the container. Set
+`ASTRO_USE_POLLING=false` in `.env` if the host reliably forwards filesystem
+events.
+
+The featured Markdown file controls the page heading and can optionally curate
+the photo order:
+
+```yaml
+---
+title: "Featured"
+subtitle: "A little bit of this, a little bit of that."
+photos:
+  - "washington-barclay-lake-20260712-dsc03630-bb0007a6"
+  - "library/Washington/Barclay Lake/20260712-DSC03632.jpg"
+---
+```
+
+Values in `photos` may be generated photo IDs or library paths. If `photos` is
+omitted, the existing `featured: true` sidecar field and top-level
+`imports/featured/` folder behavior is used. Changes to images or sidecar JSON
+are detected and published automatically by `photo-sync`.
+
 ## Import library format
 
 Folders become albums and preserve their hierarchy. A photo belongs to every
@@ -179,8 +203,13 @@ Search runs in the browser over the metadata embedded in each static page.
 Originals use deterministic keys such as `library/street/night-market.jpg`.
 The scanner fingerprints paths, file sizes, timestamps, sidecars, the public API
 base, and its own source. Unchanged generated content is reused, and Garage
-`HEAD` requests prevent unnecessary uploads when the saved file version still
-matches.
+uploads are skipped when the saved file version matches. At `photo-sync`
+startup, cached originals are verified with `HEAD`; missing Garage objects are
+re-uploaded without regenerating unchanged thumbnails.
+
+The scanner entry point is `frontend/src/scripts/scan-images.ts`. Its discovery
+and cache, metadata, remote-library, generated-content, logging, and shared-type
+code is organized under `frontend/src/scripts/image-scanner/`.
 
 An import upserts discovered records; it does not garbage-collect Garage objects
 or Postgres rows for files missing from a later staging directory. Deleting an
@@ -218,6 +247,12 @@ same production Dockerfile. Sharp is compiled against Alpine's system libvips
 so both targets run on x86-64 CoreOS VMs that expose only the baseline SSE2 CPU
 feature set. The Docker build fails if Sharp falls back to its SSE4.2 prebuilt
 binary or loses AVIF support.
+
+The GitHub Actions container workflow is manually started through
+`workflow_dispatch`. It publishes immutable frontend/backend image digests, and
+the remote deploy script explicitly recreates the running services from those
+digests. The remote checkout is a Compose deployment directory, not a
+source-code mirror; application code is delivered through the published images.
 
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
@@ -306,6 +341,18 @@ corepack pnpm run sync
 
 API_PROXY_TARGET=http://localhost:4000 corepack pnpm run dev
 ```
+
+The scanner stores a fingerprint manifest under the generated content directory.
+When the image tree, sidecars, scanner code, and generated content are unchanged,
+subsequent scans skip image decoding, metadata processing, storage synchronization,
+and thumbnail generation. When only part of the library changes, existing
+thumbnails and stored originals are retained and only new or modified images are
+decoded and regenerated. Images moved or renamed within the library are matched
+by a path-independent sampled-content identity, preserving their generated ID,
+thumbnail, and object-storage key while album metadata is updated. Run the
+scanner once before a large reorganization to populate these identities. Use
+`FORCE_SCAN=true corepack pnpm run scan` to bypass the cache for deliberate
+revalidation or storage resynchronization.
 
 The Go backend reads its settings from the same environment names used in
 Compose. See [backend/README.md](backend/README.md) for its supported API and

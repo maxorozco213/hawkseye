@@ -36,11 +36,15 @@ function log(message: string) {
    console.log(`${new Date().toISOString()} ${message}`)
 }
 
-function run(command: string, args: string[]) {
+function run(
+   command: string,
+   args: string[],
+   environment: NodeJS.ProcessEnv = {}
+) {
    return new Promise<void>((resolve, reject) => {
       const child = spawn(command, args, {
          cwd: frontendRoot,
-         env: process.env,
+         env: { ...process.env, ...environment },
          stdio: 'inherit',
       })
       child.on('error', reject)
@@ -156,6 +160,7 @@ async function main() {
       10
    )
    const publicAPIBaseURL = process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
+   const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim() || ''
 
    await mkdir(stateDirectory, { recursive: true })
    if (outputDirectory) await mkdir(outputDirectory, { recursive: true })
@@ -165,6 +170,7 @@ async function main() {
       pending: '',
    }
    let stopping = false
+   let storageVerified = !storageAPIURL
    process.once('SIGINT', () => {
       stopping = true
    })
@@ -182,10 +188,18 @@ async function main() {
 
    while (!stopping) {
       try {
+         if (!storageVerified) {
+            log('Verifying cached originals and refreshing the photo catalog')
+            await run('pnpm', ['run', 'scan'], { VERIFY_STORAGE: 'true' })
+            storageVerified = true
+            log('Garage storage verification completed')
+         }
+
          const fingerprint = await photoSyncFingerprint(
             imageDirectory,
             frontendRoot,
-            publicAPIBaseURL
+            publicAPIBaseURL,
+            storageAPIURL
          )
          const publicationExists = outputDirectory
             ? existsSync(join(outputDirectory, 'current', 'index.html'))
@@ -209,7 +223,8 @@ async function main() {
             const afterScan = await photoSyncFingerprint(
                imageDirectory,
                frontendRoot,
-               publicAPIBaseURL
+               publicAPIBaseURL,
+               storageAPIURL
             )
             if (afterScan !== fingerprint) {
                observation.pending = afterScan
@@ -223,7 +238,8 @@ async function main() {
                   const afterBuild = await photoSyncFingerprint(
                      imageDirectory,
                      frontendRoot,
-                     publicAPIBaseURL
+                     publicAPIBaseURL,
+                     storageAPIURL
                   )
                   if (afterBuild !== fingerprint) {
                      await rm(release.releaseDirectory, {

@@ -97,7 +97,8 @@ async function applicationEntries(
 export async function photoSyncFingerprint(
    imageDirectory: string,
    frontendRoot: string,
-   publicAPIBaseURL: string
+   publicAPIBaseURL: string,
+   storageAPIURL = ''
 ) {
    const [imports, application] = await Promise.all([
       importEntries(imageDirectory),
@@ -108,7 +109,14 @@ export async function photoSyncFingerprint(
    application.sort((left, right) => left.path.localeCompare(right.path))
 
    return createHash('sha256')
-      .update(JSON.stringify({ imports, application, publicAPIBaseURL }))
+      .update(
+         JSON.stringify({
+            imports,
+            application,
+            publicAPIBaseURL,
+            storageAPIURL,
+         })
+      )
       .digest('hex')
 }
 
