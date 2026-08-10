@@ -1,14 +1,26 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 3 ]; then
-  echo "Usage: remote-deploy.sh DEPLOY_PATH FRONTEND_IMAGE BACKEND_IMAGE" >&2
-  exit 2
-fi
+case "$#" in
+  2)
+    deploy_path=$1
+    backend_image=$2
+    ;;
+  3)
+    # Accept the old invocation while callers transition. The published
+    # frontend image is intentionally ignored; production builds it locally
+    # after scanning the host's import library.
+    deploy_path=$1
+    backend_image=$3
+    echo "Ignoring the legacy published frontend image; building frontend from local imports."
+    ;;
+  *)
+    echo "Usage: remote-deploy.sh DEPLOY_PATH BACKEND_IMAGE [LEGACY_FRONTEND_IMAGE]" >&2
+    exit 2
+    ;;
+esac
 
-deploy_path=$1
-frontend_image=$2
-backend_image=$3
+local_frontend_image=photo-portfolio-prod-frontend:local
 repository_url=git@github.com:maxorozco213/photo-portfolio.git
 core_home=$(getent passwd core | cut -d: -f6)
 if [ -z "$core_home" ]; then
@@ -50,25 +62,37 @@ if ! sudo -n test -f "$deploy_path/docker-compose.prod.yml"; then
   exit 2
 fi
 
-export PHOTO_PORTFOLIO_FRONTEND_IMAGE="$frontend_image"
-export PHOTO_PORTFOLIO_BACKEND_IMAGE="$backend_image"
+export DOCKER_BUILDKIT=1
+export COMPOSE_DOCKER_CLI_BUILD=1
 
 compose() {
   if sudo -n docker compose version >/dev/null 2>&1; then
     sudo -n env \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
+      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
+      "HOST_UID=0" \
+      "HOST_GID=0" \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
       "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
       sh -c 'cd "$1" && shift && exec docker compose "$@"' \
       sh "$deploy_path" "$@"
   elif sudo -n docker-compose version >/dev/null 2>&1; then
     sudo -n env \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
+      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
+      "HOST_UID=0" \
+      "HOST_GID=0" \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
       "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
       sh -c 'cd "$1" && shift && exec docker-compose "$@"' \
       sh "$deploy_path" "$@"
   elif sudo -n podman compose version >/dev/null 2>&1; then
     sudo -n env \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
+      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
+      "HOST_UID=0" \
+      "HOST_GID=0" \
+      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
       "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
       sh -c 'cd "$1" && shift && exec podman compose "$@"' \
       sh "$deploy_path" "$@"
@@ -100,12 +124,21 @@ fi
 
 compose "$@" config --quiet
 
-echo "Pulling frontend image: $frontend_image"
 echo "Pulling backend image: $backend_image"
-compose "$@" pull frontend backend
+compose "$@" pull backend
 
-echo "Starting the published production images..."
-compose "$@" up -d --no-build --force-recreate --remove-orphans --wait --wait-timeout 180 db garage frontend backend cloudflared
+echo "Starting database, Garage, and the published backend..."
+compose "$@" up -d --no-build --force-recreate --remove-orphans --wait --wait-timeout 180 db garage backend
+
+echo "Scanning and importing the production photo library..."
+compose "$@" --profile tools build photo-import
+compose "$@" --profile tools run --rm photo-import
+
+echo "Building the frontend from the scanned photo content..."
+compose "$@" build frontend
+
+echo "Starting the locally built frontend and Cloudflare Tunnel..."
+compose "$@" up -d --no-build --force-recreate --remove-orphans --wait --wait-timeout 180 frontend cloudflared
 
 compose "$@" ps frontend backend cloudflared
 
@@ -117,16 +150,30 @@ if [ -z "$frontend_container" ] || [ -z "$backend_container" ]; then
   exit 1
 fi
 
-expected_frontend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$frontend_image")
+expected_frontend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$local_frontend_image")
 expected_backend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$backend_image")
 actual_frontend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$frontend_container")
 actual_backend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$backend_container")
 if [ "$expected_frontend" != "$actual_frontend" ]; then
-  echo "Deployment failed: frontend is running $actual_frontend, expected published image $expected_frontend" >&2
+  echo "Deployment failed: frontend is running $actual_frontend, expected locally built image $expected_frontend" >&2
   exit 1
 fi
 if [ "$expected_backend" != "$actual_backend" ]; then
   echo "Deployment failed: backend is running $actual_backend, expected $expected_backend" >&2
   exit 1
 fi
-echo "Verified the running published frontend and backend images."
+
+frontend_assets=$(sudo -n "$runtime" exec "$frontend_container" \
+  sh -c 'find /usr/share/nginx/html -type f -name "*.webp" | wc -l' | tr -d '[:space:]')
+case "$frontend_assets" in
+  ''|*[!0-9]*)
+    echo "Deployment failed: could not count generated frontend image assets" >&2
+    exit 1
+    ;;
+  0)
+    echo "Deployment failed: frontend contains no generated WebP image assets" >&2
+    exit 1
+    ;;
+esac
+
+echo "Verified the published backend and locally built frontend ($frontend_assets WebP assets)."
