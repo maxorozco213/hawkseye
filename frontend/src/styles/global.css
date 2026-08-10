@@ -229,7 +229,7 @@ p {
 }
 
 /* --------------------------------------------------------------------------
-   Gallery (Responsive Photo Grid)
+   Gallery (Pinterest-style Masonry Layout)
    -------------------------------------------------------------------------- */
 .gallery-wrapper {
   width: 100%;
@@ -239,19 +239,18 @@ p {
 }
 
 .gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 360px));
+  column-count: auto;
+  column-width: clamp(220px, 18vw, 360px);
   column-gap: clamp(12px, 1.25vw, 24px);
-  row-gap: clamp(12px, 1.25vw, 24px);
   width: 100%;
+  display: block;
   margin: 0;
   padding: 0;
-  justify-content: center;
-  align-items: start;
 }
 
 .gallery-item {
-  margin-bottom: 0;
+  break-inside: avoid;
+  margin-bottom: clamp(12px, 1.25vw, 24px);
   width: 100%;
   border-radius: var(--radius-md);
   overflow: hidden;
