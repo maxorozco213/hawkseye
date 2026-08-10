@@ -15,7 +15,8 @@ case "$#" in
     echo "Ignoring the legacy published frontend image; building frontend from local imports."
     ;;
   *)
-    echo "Usage: remote-deploy.sh DEPLOY_PATH BACKEND_IMAGE [LEGACY_FRONTEND_IMAGE]" >&2
+    echo "Usage: remote-deploy.sh DEPLOY_PATH BACKEND_IMAGE" >&2
+    echo "   or: remote-deploy.sh DEPLOY_PATH LEGACY_FRONTEND_IMAGE BACKEND_IMAGE" >&2
     exit 2
     ;;
 esac
@@ -62,14 +63,9 @@ if ! sudo -n test -f "$deploy_path/docker-compose.prod.yml"; then
   exit 2
 fi
 
-export DOCKER_BUILDKIT=1
-export COMPOSE_DOCKER_CLI_BUILD=1
-
 compose() {
   if sudo -n docker compose version >/dev/null 2>&1; then
     sudo -n env \
-      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
-      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
       "HOST_UID=0" \
       "HOST_GID=0" \
       "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
@@ -78,8 +74,6 @@ compose() {
       sh "$deploy_path" "$@"
   elif sudo -n docker-compose version >/dev/null 2>&1; then
     sudo -n env \
-      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
-      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
       "HOST_UID=0" \
       "HOST_GID=0" \
       "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
@@ -88,8 +82,6 @@ compose() {
       sh "$deploy_path" "$@"
   elif sudo -n podman compose version >/dev/null 2>&1; then
     sudo -n env \
-      "DOCKER_BUILDKIT=$DOCKER_BUILDKIT" \
-      "COMPOSE_DOCKER_CLI_BUILD=$COMPOSE_DOCKER_CLI_BUILD" \
       "HOST_UID=0" \
       "HOST_GID=0" \
       "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \

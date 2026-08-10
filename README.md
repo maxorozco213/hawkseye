@@ -255,16 +255,17 @@ Fedora CoreOS. `scripts/fedora-prod-docker-up.sh` remains as a compatible alias.
 Run the wrapper as the user who owns the checkout and container volumes so the
 generated frontend files retain the correct ownership.
 
-The production frontend and importer use the production Dockerfile. Sharp is
+The production frontend and importer use the production Dockerfile. Generated
+Astro content is included through the normal Docker build context, so the build
+works with either Docker's classic builder or BuildKit. Sharp is
 compiled against Alpine's system libvips so the images also run on x86-64
 CoreOS VMs that expose only the baseline SSE2 CPU feature set; the Docker build
 fails if Sharp falls back to its SSE4.2 prebuilt binary or loses AVIF support.
 
 The GitHub Actions container workflow is manually started through
-`workflow_dispatch`. It publishes immutable frontend/backend image digests, and
-the remote deploy script explicitly recreates the running services from those
-digests. The remote checkout is a Compose deployment directory, not a
-source-code mirror; application code is delivered through the published images.
+`workflow_dispatch`. It publishes an immutable backend image digest. The remote
+deploy script rebuilds the frontend from the deployment host's scanned content
+and explicitly recreates the running services.
 
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
@@ -385,7 +386,7 @@ pulls the published backend digest, scans the target's `./imports` directory,
 and builds the frontend on the deployment host from the generated content. It
 then verifies that the running frontend contains generated WebP assets before
 starting the tunnel. The deployment host therefore needs the source photo
-library and a working BuildKit-enabled container engine.
+library and a working container engine.
 
 ## Stack
 
