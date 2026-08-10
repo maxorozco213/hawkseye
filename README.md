@@ -42,7 +42,7 @@ the site password changes.
 
 ## Requirements
 
-- Docker Compose, `docker-compose`, or Podman Compose
+- Docker Engine with the Docker Compose plugin
 - A local directory containing the images to import; `./imports` is the default
 - A Cloudflare Tunnel token for the production stack
 - Node.js 22 and Go 1.22 only when running checks outside containers
@@ -228,10 +228,10 @@ backup before removing files from `./imports`.
 Use the production wrapper for a library-aware build:
 
 ```bash
-./scripts/prod-docker-up.sh --build -d
+./scripts/prod-docker-up.sh
 ```
 
-With `--build`, the wrapper performs the required staged sequence:
+The wrapper always performs the complete staged deployment:
 
 1. build and start Postgres, Garage, and the backend;
 2. wait for the backend health check;
@@ -239,33 +239,21 @@ With `--build`, the wrapper performs the required staged sequence:
 4. generate the current static catalog and thumbnails; and
 5. build and start the frontend and Cloudflare Tunnel.
 
-The staging is intentional: Compose builds images before starting services, so
-a plain `docker compose -f docker-compose.prod.yml up --build` cannot import
-through the backend before the frontend image is built.
-
-Running the wrapper without `--build` starts the current images and does not
-rescan the library:
-
-```bash
-./scripts/prod-docker-up.sh -d
-```
+The staging is intentional: the backend must be healthy before the one-shot
+importer can update Garage and Postgres, and the importer must finish before the
+static frontend is built. The wrapper runs detached, verifies the generated
+image before replacing the frontend, and fails unless the frontend, backend,
+and tunnel are running the expected images.
 
 The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
-Fedora CoreOS. `scripts/fedora-prod-docker-up.sh` remains as a compatible alias.
-Run the wrapper as the user who owns the checkout and container volumes so the
-generated frontend files retain the correct ownership.
+Fedora CoreOS. Run it as the user who owns the checkout and generated content.
 
-The production frontend and importer use the production Dockerfile. Generated
-Astro content is included through the normal Docker build context, so the build
-works with either Docker's classic builder or BuildKit. Sharp is
-compiled against Alpine's system libvips so the images also run on x86-64
-CoreOS VMs that expose only the baseline SSE2 CPU feature set; the Docker build
-fails if Sharp falls back to its SSE4.2 prebuilt binary or loses AVIF support.
-
-The GitHub Actions container workflow is manually started through
-`workflow_dispatch`. It publishes an immutable backend image digest. The remote
-deploy script rebuilds the frontend from the deployment host's scanned content
-and explicitly recreates the running services.
+The production Dockerfile has separate `importer` and `frontend` targets. The
+importer build excludes generated content; after the scan, the frontend build
+adds that content to the importer image and runs Astro. This keeps the 1600px
+derivatives out of the importer layer. Sharp is compiled against Alpine's
+system libvips so the images also run on x86-64 CoreOS VMs that expose only the
+baseline SSE2 CPU feature set.
 
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
@@ -369,24 +357,20 @@ publishes the backend image to:
 ghcr.io/maxorozco213/photo-portfolio-backend
 ```
 
-The deploy job waits for the backend image digest, then connects over Tailscale SSH
-as the `core` user and runs `scripts/remote-deploy.sh` with non-interactive
+The deploy job waits for the backend image digest, then connects over Tailscale
+SSH as the `core` user and runs `scripts/remote-deploy.sh` with non-interactive
 `sudo`. The target must be a clean Git checkout on the `master` branch and
-contain its `.env`, passwordless sudo for `core`, container-engine access, and
-persistent Postgres and Garage volumes. GitHub SSH authentication must be
-available at `/home/deploy-user/.ssh/photo-deploy-key`, with GitHub's host key in
+contain its `.env`, passwordless sudo for `core`, Docker access, and persistent
+Postgres and Garage volumes. GitHub SSH authentication must be available at
+`/home/deploy-user/.ssh/photo-deploy-key`, with GitHub's host key in
 `/home/deploy-user/.ssh/known_hosts`.
 
-If the old deployment workflow left tracked Compose or Garage files modified,
-review and clean those changes once before the first Git-based deployment; the
-deploy script refuses to pull over a dirty checkout.
-
-The remote deploy fast-forwards the checkout from the full GitHub SSH URL,
-pulls the published backend digest, scans the target's `./imports` directory,
-and builds the frontend on the deployment host from the generated content. It
-then verifies that the running frontend contains generated WebP assets before
-starting the tunnel. The deployment host therefore needs the source photo
-library and a working container engine.
+The remote deploy fast-forwards the checkout and requires it to match the exact
+GitHub revision that produced the backend image. It then calls the same
+production wrapper used for a local deployment: pull the immutable backend,
+scan the target's `./imports`, build and validate the frontend, and start the
+runtime services. The job cannot succeed after an intermediate image build;
+its final checks require the frontend, backend, and tunnel to be running.
 
 ## Stack
 

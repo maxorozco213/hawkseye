@@ -1,40 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if docker compose version >/dev/null 2>&1; then
-  compose=(docker compose)
-elif command -v docker-compose >/dev/null 2>&1; then
-  compose=(docker-compose)
-elif podman compose version >/dev/null 2>&1; then
-  compose=(podman compose)
-else
-  echo "No working Compose command found (docker compose, docker-compose, or podman compose)" >&2
+if ! docker compose version >/dev/null 2>&1; then
+  echo "Docker with the Compose plugin is required" >&2
   exit 1
 fi
 
-build_args=()
-extra_args=()
-for arg in "$@"; do
-  case "$arg" in
-    --build|-b)
-      build_args=(--build)
-      ;;
-    *)
-      extra_args+=("$arg")
-      ;;
-  esac
-done
+script_directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+project_directory=$(cd -- "$script_directory/.." && pwd)
+cd "$project_directory"
 
-is_fedora=0
-if [[ -r /etc/os-release ]]; then
-  if grep -Eq "^(ID=fedora|VARIANT_ID=coreos)$" /etc/os-release; then
-    is_fedora=1
-  fi
+compose_files=(-f docker-compose.yml)
+if [[ -r /etc/os-release ]] && grep -Eq "^(ID=fedora|VARIANT_ID=coreos)$" /etc/os-release; then
+  compose_files+=(-f docker-compose.fedora.yml)
 fi
 
-if [[ "$is_fedora" -eq 1 ]]; then
-  "${compose[@]}" -f docker-compose.yml -f docker-compose.fedora.yml \
-    up "${build_args[@]}" "${extra_args[@]}"
-else
-  "${compose[@]}" up "${build_args[@]}" "${extra_args[@]}"
-fi
+exec docker compose "${compose_files[@]}" up "$@"
