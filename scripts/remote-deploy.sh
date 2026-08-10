@@ -1,42 +1,42 @@
 #!/bin/sh
 set -eu
 
-case "$#" in
-  2)
-    deploy_path=$1
-    backend_image=$2
-    ;;
-  3)
-    # Accept the old invocation while callers transition. The published
-    # frontend image is intentionally ignored; production builds it locally
-    # after scanning the host's import library.
-    deploy_path=$1
-    backend_image=$3
-    echo "Ignoring the legacy published frontend image; building frontend from local imports."
-    ;;
-  *)
-    echo "Usage: remote-deploy.sh DEPLOY_PATH BACKEND_IMAGE" >&2
-    echo "   or: remote-deploy.sh DEPLOY_PATH LEGACY_FRONTEND_IMAGE BACKEND_IMAGE" >&2
+if [ "$#" -ne 3 ]; then
+  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE" >&2
+  exit 2
+fi
+
+deploy_path=$1
+source_revision=$2
+backend_image=$3
+repository_url=git@github.com:maxorozco213/photo-portfolio.git
+deploy_user=$(id -un)
+deploy_home=$(getent passwd "$deploy_user" | cut -d: -f6)
+if [ -z "$deploy_home" ]; then
+  echo "Could not determine the home directory for $deploy_user" >&2
+  exit 2
+fi
+git_ssh_command="ssh -i $deploy_home/.ssh/photo-deploy-key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$deploy_home/.ssh/known_hosts"
+
+case "$source_revision" in
+  ''|*[!0-9a-fA-F]*)
+    echo "Invalid source revision: $source_revision" >&2
     exit 2
     ;;
 esac
-
-local_frontend_image=photo-portfolio-prod-frontend:local
-repository_url=git@github.com:maxorozco213/photo-portfolio.git
-core_home=$(getent passwd core | cut -d: -f6)
-if [ -z "$core_home" ]; then
-  echo "The core user does not exist on the deployment host" >&2
+if [ "${#source_revision}" -ne 40 ]; then
+  echo "Source revision must be a full 40-character Git SHA" >&2
   exit 2
 fi
-git_ssh_command="ssh -i $core_home/.ssh/photo-deploy-key -o IdentitiesOnly=yes -o UserKnownHostsFile=$core_home/.ssh/known_hosts"
 
-# The script runs as core while the checkout may be root-owned. Run Git with
-# sudo, but use core's explicit deployment key for the GitHub connection.
+# The checkout may be root-owned. Run Git with sudo, but use the deployment
+# account's explicit key for the GitHub connection.
 # Trust only this explicitly supplied checkout; do not disable Git's ownership
 # check globally.
 git_checkout() {
   sudo -n env "GIT_SSH_COMMAND=$git_ssh_command" \
-    git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@"
+    git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@" \
+    </dev/null
 }
 
 if ! sudo -n test -d "$deploy_path/.git"; then
@@ -55,117 +55,29 @@ if ! git_checkout diff --quiet || ! git_checkout diff --cached --quiet; then
   exit 2
 fi
 
-echo "Pulling master from $repository_url into the production checkout..."
-git_checkout pull --ff-only "$repository_url" master
+echo "Fetching master from $repository_url..."
+git_checkout fetch --no-tags "$repository_url" master
+git_checkout merge --ff-only "$source_revision"
 
 if ! sudo -n test -f "$deploy_path/docker-compose.prod.yml"; then
   echo "docker-compose.prod.yml is missing from $deploy_path" >&2
   exit 2
 fi
 
-compose() {
-  if sudo -n docker compose version >/dev/null 2>&1; then
-    sudo -n env \
-      "HOST_UID=0" \
-      "HOST_GID=0" \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
-      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
-      sh -c 'cd "$1" && shift && exec docker compose "$@"' \
-      sh "$deploy_path" "$@"
-  elif sudo -n docker-compose version >/dev/null 2>&1; then
-    sudo -n env \
-      "HOST_UID=0" \
-      "HOST_GID=0" \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
-      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
-      sh -c 'cd "$1" && shift && exec docker-compose "$@"' \
-      sh "$deploy_path" "$@"
-  elif sudo -n podman compose version >/dev/null 2>&1; then
-    sudo -n env \
-      "HOST_UID=0" \
-      "HOST_GID=0" \
-      "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$local_frontend_image" \
-      "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
-      sh -c 'cd "$1" && shift && exec podman compose "$@"' \
-      sh "$deploy_path" "$@"
-  else
-    echo "No working Compose command found (docker compose, docker-compose, or podman compose)" >&2
-    return 127
-  fi
-}
-
-container_runtime() {
-  if sudo -n docker --version >/dev/null 2>&1; then
-    printf '%s\n' docker
-  elif sudo -n podman --version >/dev/null 2>&1; then
-    printf '%s\n' podman
-  else
-    echo "No container runtime found (docker or podman)" >&2
-    return 127
-  fi
-}
-
-set -- -f docker-compose.prod.yml
-if [ -r /etc/os-release ] && grep -Eq '^(ID=fedora|VARIANT_ID=coreos)$' /etc/os-release; then
-  if ! sudo -n test -f "$deploy_path/docker-compose.prod.fedora.yml"; then
-    echo "docker-compose.prod.fedora.yml is missing from $deploy_path" >&2
-    exit 2
-  fi
-  set -- "$@" -f docker-compose.prod.fedora.yml
-fi
-
-compose "$@" config --quiet
-
-echo "Pulling backend image: $backend_image"
-compose "$@" pull backend
-
-echo "Starting database, Garage, and the published backend..."
-compose "$@" up -d --no-build --force-recreate --remove-orphans --wait --wait-timeout 180 db garage backend
-
-echo "Scanning and importing the production photo library..."
-compose "$@" --profile tools build photo-import
-compose "$@" --profile tools run --rm photo-import
-
-echo "Building the frontend from the scanned photo content..."
-compose "$@" build frontend
-
-echo "Starting the locally built frontend and Cloudflare Tunnel..."
-compose "$@" up -d --no-build --force-recreate --remove-orphans --wait --wait-timeout 180 frontend cloudflared
-
-compose "$@" ps frontend backend cloudflared
-
-runtime=$(container_runtime)
-frontend_container=$(compose "$@" ps -q frontend)
-backend_container=$(compose "$@" ps -q backend)
-if [ -z "$frontend_container" ] || [ -z "$backend_container" ]; then
-  echo "Deployment failed: Compose did not report both running containers" >&2
+actual_revision=$(git_checkout rev-parse HEAD)
+if [ "$actual_revision" != "$source_revision" ]; then
+  echo "Deployment checkout is $actual_revision, expected $source_revision" >&2
+  echo "Refusing to deploy a backend and frontend from different revisions." >&2
   exit 1
 fi
 
-expected_frontend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$local_frontend_image")
-expected_backend=$(sudo -n "$runtime" image inspect --format '{{.Id}}' "$backend_image")
-actual_frontend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$frontend_container")
-actual_backend=$(sudo -n "$runtime" inspect --format '{{.Image}}' "$backend_container")
-if [ "$expected_frontend" != "$actual_frontend" ]; then
-  echo "Deployment failed: frontend is running $actual_frontend, expected locally built image $expected_frontend" >&2
-  exit 1
-fi
-if [ "$expected_backend" != "$actual_backend" ]; then
-  echo "Deployment failed: backend is running $actual_backend, expected $expected_backend" >&2
-  exit 1
+production_script=$deploy_path/scripts/prod-docker-up.sh
+if ! sudo -n test -x "$production_script"; then
+  echo "Production deploy script is missing or not executable: $production_script" >&2
+  exit 2
 fi
 
-frontend_assets=$(sudo -n "$runtime" exec "$frontend_container" \
-  sh -c 'find /usr/share/nginx/html -type f -name "*.webp" | wc -l' | tr -d '[:space:]')
-case "$frontend_assets" in
-  ''|*[!0-9]*)
-    echo "Deployment failed: could not count generated frontend image assets" >&2
-    exit 1
-    ;;
-  0)
-    echo "Deployment failed: frontend contains no generated WebP image assets" >&2
-    exit 1
-    ;;
-esac
-
-echo "Verified the published backend and locally built frontend ($frontend_assets WebP assets)."
+echo "Deploying source revision $source_revision..."
+sudo -n env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
+  "$production_script" --pull-backend \
+  </dev/null

@@ -2,11 +2,14 @@ name: photo-portfolio-prod
 
 services:
   frontend:
-    image: ${PHOTO_PORTFOLIO_FRONTEND_IMAGE:-ghcr.io/maxorozco213/photo-portfolio-frontend:latest}
+    image: photo-portfolio-prod-frontend:local
     restart: unless-stopped
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      # Application code comes from the importer image; this context contains
+      # only the generated catalog and thumbnails.
+      context: ./frontend/src/content
+      dockerfile: ../../Dockerfile
+      target: frontend
     expose:
       - "8080"
     environment:
@@ -15,7 +18,7 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -23,9 +26,10 @@ services:
 
   photo-import:
     profiles: ["tools"]
+    image: photo-portfolio-prod-importer:local
     build:
-      context: .
-      dockerfile: ./frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
       target: importer
     command: ["pnpm", "run", "scan"]
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
@@ -52,7 +56,7 @@ services:
         condition: service_healthy
 
   backend:
-    image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-ghcr.io/maxorozco213/photo-portfolio-backend:latest}
+    image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-photo-portfolio-prod-backend:local}
     restart: unless-stopped
     build:
       context: ./backend

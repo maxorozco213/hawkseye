@@ -3,8 +3,8 @@ name: photo-portfolio-dev
 services:
   frontend:
     build:
-      context: .
-      dockerfile: ./frontend/Dockerfile.dev
+      context: ./frontend
+      dockerfile: Dockerfile.dev
     ports:
       - "8080:8080"
     volumes:
@@ -25,8 +25,8 @@ services:
   photo-import:
     profiles: ["tools"]
     build:
-      context: .
-      dockerfile: ./frontend/Dockerfile.dev
+      context: ./frontend
+      dockerfile: Dockerfile.dev
     command: ["pnpm", "run", "scan"]
     volumes:
       - ./frontend:/app
