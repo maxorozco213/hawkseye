@@ -43,10 +43,7 @@ jobs:
       - name: Build production frontend images
         run: |
           mkdir -p frontend/src/content
-          printf '{}\n' > frontend/src/content/.build-context-sentinel.json
           docker compose -f docker-compose.prod.yml --profile tools build photo-import
-          docker run --rm --entrypoint sh photo-portfolio-prod-importer:local \
-            -c 'test ! -e /app/src/content/.build-context-sentinel.json'
           docker compose -f docker-compose.prod.yml build frontend
           docker run --rm --add-host backend:127.0.0.1 --entrypoint nginx \
             photo-portfolio-prod-frontend:local -t

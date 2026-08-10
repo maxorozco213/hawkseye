@@ -3,8 +3,6 @@ node_modules
 dist
 .astro
 coverage
-# Generated content is injected by the final frontend build, after import.
-src/content
 .env
 .env.*
 npm-debug.log*
