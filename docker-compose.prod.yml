@@ -5,10 +5,8 @@ services:
     image: photo-portfolio-prod-frontend:local
     restart: unless-stopped
     build:
-      # Application code comes from the importer image; this context contains
-      # only the generated catalog and thumbnails.
-      context: ./frontend/src/content
-      dockerfile: ../../Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
       target: frontend
     expose:
       - "8080"
@@ -26,7 +24,6 @@ services:
 
   photo-import:
     profiles: ["tools"]
-    image: photo-portfolio-prod-importer:local
     build:
       context: ./frontend
       dockerfile: Dockerfile

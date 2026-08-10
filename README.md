@@ -249,11 +249,11 @@ The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
 Fedora CoreOS. Run it as the user who owns the checkout and generated content.
 
 The production Dockerfile has separate `importer` and `frontend` targets. The
-importer build excludes generated content; after the scan, the frontend build
-adds that content to the importer image and runs Astro. This keeps the 1600px
-derivatives out of the importer layer. Sharp is compiled against Alpine's
-system libvips so the images also run on x86-64 CoreOS VMs that expose only the
-baseline SSE2 CPU feature set.
+importer refreshes the generated content on the deployment machine, then the
+frontend target builds Astro directly from that content. There is no published
+or separately named importer image dependency. Sharp is compiled against
+Alpine's system libvips so the images also run on x86-64 CoreOS VMs that expose
+only the baseline SSE2 CPU feature set.
 
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
