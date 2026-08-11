@@ -5,7 +5,7 @@
 1. Back up the Postgres and Garage volumes and the import directory.
 2. Deploy the generation-aware backend and run its migrations.
 3. Update the remotely managed Cloudflare Tunnel origin to
-   `http://frontend:4321`, then confirm Astro SSR, `/healthz`, password login,
+   `http://frontend:4321`, then confirm Nginx, Astro SSR, `/healthz`, password login,
    `/`, `/albums/`, `/search`, and one original/thumbnail media request.
 4. Start the Sharp generator and wait for its durable state file.
 5. Restart the generator and confirm the unchanged-library counters show zero

@@ -120,10 +120,10 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha
 ./scripts/prod-docker-up.sh
 ```
 
-Production runs the Astro `frontend`, Go `backend`, Sharp `generator`,
+Production runs Nginx in front of the Astro `frontend`, Go `backend`, Sharp `generator`,
 Postgres, Garage, and Cloudflare Tunnel. The frontend is an Astro Node SSR
-image; there is no static generation, Nginx publication, or `static_site`
-volume. The frontend can render the existing active catalog immediately while
+image behind Nginx; there is no static generation or `static_site` volume. The
+frontend can render the existing active catalog immediately while
 the generator reconciles the import directory.
 
 Production Compose includes Fedora/SELinux volume labels because production
