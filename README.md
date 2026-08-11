@@ -114,6 +114,9 @@ objects are deleted only after publication.
 ## Production
 
 ```bash
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend@sha256:... \
+PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/maxorozco213/photo-portfolio-generator@sha256:... \
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha256:... \
 ./scripts/prod-docker-up.sh
 ```
 
@@ -135,6 +138,9 @@ PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/example/generator@sha256:... \
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
 ./scripts/prod-docker-up.sh --pull
 ```
+
+Production pulls immutable images by default. Use `./scripts/prod-docker-up.sh
+--build` only for an explicit local production-image build.
 
 ## Migration and rollback
 
