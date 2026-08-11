@@ -123,6 +123,10 @@ image; there is no static generation, Nginx publication, or `static_site`
 volume. The frontend can render the existing active catalog immediately while
 the generator reconciles the import directory.
 
+Production Compose includes Fedora/SELinux volume labels because production
+runs on Fedora CoreOS. Local Fedora development keeps its separate
+`docker-compose.fedora.yml` override.
+
 The deployment wrapper supports immutable images supplied by CI:
 
 ```bash

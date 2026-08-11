@@ -30,13 +30,8 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-compose_files=(-f docker-compose.prod.yml)
-if [[ -r /etc/os-release ]] && grep -Eq "^(ID=fedora|VARIANT_ID=coreos)$" /etc/os-release; then
-  compose_files+=(-f docker-compose.prod.fedora.yml)
-fi
-
 compose() {
-  docker compose "${compose_files[@]}" "$@" </dev/null
+  docker compose -f docker-compose.prod.yml "$@" </dev/null
 }
 
 if [[ "$pull_images" -eq 1 ]]; then
