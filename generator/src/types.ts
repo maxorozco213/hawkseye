@@ -1,0 +1,130 @@
+export type MetadataValue = string | string[]
+
+export interface PhotoSidecar {
+  title?: string
+  alt?: string
+  date?: string
+  location?: string
+  type?: string
+  tags?: string[]
+  albums?: string[]
+  featured?: boolean
+  metadata?: Record<string, MetadataValue>
+  [key: string]: unknown
+}
+
+export interface AlbumRef {
+  path: string
+  title: string
+  parent?: string
+  depth: number
+  source: 'filesystem' | 'tag'
+}
+
+export interface DiscoveredPhoto {
+  id: string
+  sourcePath: string
+  sourceRelativePath: string
+  sourceFingerprint: string
+  title: string
+  alt: string
+  date?: string
+  location?: string
+  type?: string
+  tags: string[]
+  albums: string[]
+  albumRefs: AlbumRef[]
+  featured: boolean
+  metadata: Record<string, MetadataValue>
+  contentType: string
+  size: number
+  width: number
+  height: number
+  format: string
+  originalKey: string
+  thumbnailKey: string
+  thumbnailVersion: string
+  needsOriginalUpload: boolean
+  needsThumbnail: boolean
+}
+
+export interface GeneratorPhotoState {
+  id: string
+  sourcePath: string
+  sourceFingerprint: string
+  originalKey: string
+  thumbnailKey: string
+  width: number
+  height: number
+  contentType: string
+  size: number
+  thumbnailVersion: string
+  originalUploaded: boolean
+  thumbnailUploaded: boolean
+}
+
+export interface GeneratorState {
+  version: 1
+  libraryFingerprint: string
+  generationId?: string
+  generationFingerprint?: string
+  published: boolean
+  photos: Record<string, GeneratorPhotoState>
+  assets: Record<string, GeneratorPhotoState>
+  lastError?: string
+  updatedAt: string
+}
+
+export interface CatalogPhoto {
+  photoId?: string
+  sourcePath?: string
+  originalKey?: string
+  thumbnailKey?: string
+  fingerprint?: string
+  width?: number
+  height?: number
+  thumbnailVersion?: string
+  key: string
+}
+
+export interface GenerationPhotoPayload {
+  sourcePath: string
+  originalKey: string
+  thumbnailKey: string
+  fingerprint: string
+  width: number
+  height: number
+  thumbnailVersion: string
+  title: string
+  alt: string
+  date?: string
+  location?: string
+  type?: string
+  contentType: string
+  size: number
+  featured: boolean
+  tags: string[]
+  albums: string[]
+  metadata: Record<string, string[]>
+}
+
+export interface GenerationAlbumPayload {
+  title: string
+  parent?: string
+  description?: string
+  date?: string
+  coverKey: string
+  depth: number
+  featured: boolean
+  source: 'filesystem' | 'tag'
+  tags: string[]
+}
+
+export interface GeneratorConfig {
+  imageDirectory: string
+  stateDirectory: string
+  backendURL: string
+  sitePassword: string
+  thumbnailVersion: string
+  debounceMilliseconds: number
+}

@@ -68,6 +68,7 @@ type repository interface {
 	auth.Repository
 	interfaces.PhotoCatalog
 	interfaces.PortfolioCatalog
+	interfaces.GenerationRepository
 }
 
 func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {

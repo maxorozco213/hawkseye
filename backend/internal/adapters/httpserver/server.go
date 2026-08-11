@@ -34,6 +34,9 @@ func New(port string, sitePassword string, authService interfaces.AuthService, p
 		portfolioCatalog = catalogs[0]
 	}
 	registerPortfolioRoutes(mux, portfolioCatalog, logger)
+	if generationRepository, ok := portfolioCatalog.(interfaces.GenerationRepository); ok {
+		registerGenerationRoutes(mux, generationRepository, photoService, logger)
+	}
 	assets, _ := fs.Sub(presentationFiles, "assets")
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assets))))
 

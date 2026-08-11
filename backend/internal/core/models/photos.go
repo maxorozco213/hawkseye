@@ -130,5 +130,6 @@ type GenerationAlbum struct {
 	CoverKey    string   `json:"coverKey,omitempty"`
 	Depth       int      `json:"depth"`
 	Featured    bool     `json:"featured"`
+	Source      string   `json:"source,omitempty"`
 	Tags        []string `json:"tags"`
 }
