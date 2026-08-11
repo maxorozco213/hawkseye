@@ -194,6 +194,36 @@ describe('PhotoGenerator', () => {
     expect(backend.counters.publications).toBe(1)
   })
 
+  it('regenerates only the thumbnail when the thumbnail version changes', async () => {
+    const { backend, config } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const originalKey = backend.catalog[0]?.originalKey
+    const oldThumbnailKey = backend.catalog[0]?.thumbnailKey
+
+    const updatedConfig = { ...config, thumbnailVersion: 'sharp-webp-v2' }
+    const result = await new PhotoGenerator(updatedConfig).reconcile()
+
+    expect(result.changed).toBe(true)
+    expect(backend.counters.originalUploads).toBe(1)
+    expect(backend.counters.thumbnailUploads).toBe(2)
+    expect(backend.counters.originalDeletes).toBe(0)
+    expect(backend.counters.thumbnailDeletes).toBe(1)
+    expect(backend.catalog[0]?.originalKey).toBe(originalKey)
+    expect(backend.catalog[0]?.thumbnailKey).not.toBe(oldThumbnailKey)
+    expect(backend.catalog[0]?.thumbnailKey).toContain('sharp-webp-v2')
+  })
+
+  it('keeps the active catalog when source validation fails', async () => {
+    const { backend, config, directory } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const activeCatalog = JSON.stringify(backend.catalog)
+    await writeFile(join(directory, 'broken.jpg'), 'not an image')
+
+    await expect(new PhotoGenerator(config).reconcile()).rejects.toThrow()
+    expect(JSON.stringify(backend.catalog)).toBe(activeCatalog)
+    expect(backend.counters.publications).toBe(1)
+  })
+
   it('publishes changes under new keys and removes only superseded objects', async () => {
     const { backend, config, imagePath } = await fixture()
     await new PhotoGenerator(config).reconcile()

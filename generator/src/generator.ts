@@ -152,7 +152,10 @@ export class PhotoGenerator {
     }))
 
     const fingerprint = fingerprintLibrary(libraryPhotos)
-    if (state.published && state.libraryFingerprint === fingerprint) {
+    const thumbnailVersionsMatch = libraryPhotos.every((photo) => (
+      state.photos[photo.sourceRelativePath]?.thumbnailVersion === this.config.thumbnailVersion
+    ))
+    if (state.published && state.libraryFingerprint === fingerprint && thumbnailVersionsMatch) {
       return { changed: false, photos: libraryPhotos.length }
     }
 
