@@ -239,12 +239,13 @@ p {
 }
 
 .gallery {
-  column-count: auto;
+  column-count: var(--gallery-column-count, auto);
   column-width: clamp(220px, 18vw, 360px);
   column-gap: clamp(12px, 1.25vw, 24px);
   width: 100%;
+  max-width: var(--gallery-max-width, none);
   display: block;
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
 }
 
@@ -256,7 +257,7 @@ p {
   }
 
   .gallery {
-    column-count: 2;
+    --gallery-column-count: 2;
     column-width: auto;
     column-gap: var(--space-sm);
   }

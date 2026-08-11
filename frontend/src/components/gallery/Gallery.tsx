@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type CSSProperties,
+	type KeyboardEvent,
+} from 'react';
 import { preloadImage } from 'lib/imagePreload';
 import { loadPhotoCatalog } from 'lib/photoCatalog';
 import { Lightbox } from './Lightbox';
@@ -23,6 +31,13 @@ interface GalleryProps {
 	images: GalleryImage[];
 }
 
+interface GalleryLayout {
+	columnCount: number;
+	maxWidth: number;
+}
+
+const MAX_GALLERY_COLUMN_WIDTH = 360;
+
 function applyCatalogURLs(
 	images: GalleryImage[],
 	urls: ReadonlyMap<string, string>
@@ -38,6 +53,13 @@ function applyCatalogURLs(
 export function Gallery({ images }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+	const [galleryLayout, setGalleryLayout] = useState<GalleryLayout | null>(
+		images.length === 1
+			? { columnCount: 1, maxWidth: MAX_GALLERY_COLUMN_WIDTH }
+			: null
+	);
+	const galleryWrapperRef = useRef<HTMLDivElement | null>(null);
+	const galleryRef = useRef<HTMLDivElement | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
 	const catalogURLs = useRef<ReadonlyMap<string, string>>(new Map());
@@ -73,6 +95,61 @@ export function Gallery({ images }: GalleryProps) {
 	useEffect(() => () => {
 		document.body.classList.remove('lightbox-open');
 	}, []);
+
+	// Keep the masonry block no wider than the number of columns its content
+	// needs, so a small gallery is centered like the album grid and grows from
+	// the middle as more photos are added.
+	const updateGalleryLayout = useCallback(() => {
+		const wrapper = galleryWrapperRef.current;
+		const gallery = galleryRef.current;
+
+		if (!wrapper || !gallery || typeof window === 'undefined') return;
+
+		const wrapperStyles = window.getComputedStyle(wrapper);
+		const galleryStyles = window.getComputedStyle(gallery);
+		const horizontalPadding =
+			(parseFloat(wrapperStyles.paddingLeft) || 0) +
+			(parseFloat(wrapperStyles.paddingRight) || 0);
+		const availableWidth = Math.max(0, wrapper.clientWidth - horizontalPadding);
+		const gap = parseFloat(galleryStyles.columnGap) || 0;
+		const preferredColumnWidth = parseFloat(galleryStyles.columnWidth) || 220;
+		const isMobile =
+			window.matchMedia?.('(max-width: 639px)').matches ??
+			window.innerWidth <= 639;
+		const maxColumns = isMobile
+			? 2
+			: Math.max(
+					1,
+					Math.floor(
+						(availableWidth + gap) / (preferredColumnWidth + gap)
+					)
+			  );
+		const columnCount = Math.min(
+			Math.max(visibleImages.length, 1),
+			maxColumns
+		);
+		const maxWidth =
+			columnCount * MAX_GALLERY_COLUMN_WIDTH +
+			Math.max(0, columnCount - 1) * gap;
+
+		setGalleryLayout((current) =>
+			current?.columnCount === columnCount && current.maxWidth === maxWidth
+				? current
+				: { columnCount, maxWidth }
+		);
+	}, [visibleImages.length]);
+
+	useEffect(() => {
+		updateGalleryLayout();
+
+		const wrapper = galleryWrapperRef.current;
+		if (!wrapper || typeof ResizeObserver === 'undefined') return;
+
+		const observer = new ResizeObserver(updateGalleryLayout);
+		observer.observe(wrapper);
+
+		return () => observer.disconnect();
+	}, [updateGalleryLayout]);
 
 	const openLightbox = useCallback((index: number, trigger: HTMLDivElement) => {
 		lightboxTriggerRef.current = trigger;
@@ -167,8 +244,19 @@ export function Gallery({ images }: GalleryProps) {
 
 	return (
 		<>
-			<div className="gallery-wrapper">
-				<div className="gallery">
+			<div className="gallery-wrapper" ref={galleryWrapperRef}>
+				<div
+					className="gallery"
+					ref={galleryRef}
+					style={
+						galleryLayout
+							? ({
+									'--gallery-column-count': galleryLayout.columnCount,
+									'--gallery-max-width': `${galleryLayout.maxWidth}px`,
+							  } as CSSProperties)
+							: undefined
+					}
+				>
 					{galleryItems}
 				</div>
 			</div>
