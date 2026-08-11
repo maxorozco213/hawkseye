@@ -51,7 +51,7 @@ compose() {
   docker compose "${compose_files[@]}" "$@" </dev/null
 }
 
-photo_sync_timeout=${PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS:-600}
+photo_sync_timeout=${PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS:-1200}
 if [[ ! "$photo_sync_timeout" =~ ^[1-9][0-9]*$ ]]; then
   echo "PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS must be a positive integer" >&2
   exit 2

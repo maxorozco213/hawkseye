@@ -248,7 +248,7 @@ images before replacing the services, and fails unless the frontend, backend,
 
 Initial sync failures are written to `photo_sync_state` and immediately printed
 with the worker logs instead of waiting through the full health-check window.
-The initial publication timeout defaults to 600 seconds and can be changed with
+The initial publication timeout defaults to 1200 seconds and can be changed with
 `PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS` for unusually large libraries. The remote
 deployment job has a 30-minute outer timeout for stalled builds or
 infrastructure.
