@@ -53,7 +53,7 @@ p { color:var(--color-text-muted); line-height:1.7; }
 .site-header__logo { width:48px; height:42px; flex:0 0 auto; object-fit:contain; transition:opacity var(--transition-fast); }
 .site-header__logo:hover,.site-header__name:hover { opacity:.8; }
 .site-header__logo-container { display:flex; align-items:center; justify-content:center; gap:var(--space-xs); min-width:0; max-width:100%; }
-.site-header__name { display:inline-block; min-width:0; overflow-wrap:anywhere; white-space:nowrap; color:var(--color-text); font-family:Caveat,'Leckerli One',cursive; font-size:clamp(1.3rem,2.5vw + .55rem,1.75rem); line-height:1; transition:opacity var(--transition-fast); }
+.site-header__name { display:inline-block; min-width:0; overflow-wrap:anywhere; white-space:nowrap; color:var(--color-text); font-family:Caveat,'Leckerli One',cursive; font-size:clamp(1.3rem,2.5vw + .55rem,1.75rem); font-weight:400; line-height:1; letter-spacing:.01em; transition:opacity var(--transition-fast); }
 .site-header__name-letter { display:inline-block; }
 .site-header__name--animated .site-header__name-letter { opacity:0; transform:translateY(.3em) rotate(3deg); animation:site-name-write 420ms cubic-bezier(.2,.75,.25,1) forwards; animation-delay:calc(var(--letter-index) * 42ms); }
 @keyframes site-name-write { 0%{opacity:0;transform:translateY(.3em) rotate(3deg)} 70%{opacity:1;transform:translateY(-.04em) rotate(-1deg)} 100%{opacity:1;transform:none} }

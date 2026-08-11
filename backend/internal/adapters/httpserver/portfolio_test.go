@@ -116,6 +116,26 @@ func TestPortfolioRoutesRenderCatalogData(t *testing.T) {
 	}
 }
 
+func TestPortfolioHeaderKeepsHomeAndAlbumsOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	registerPortfolioRoutes(mux, newEmptyPortfolioCatalog(), testLogger{})
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, `href="/"`) || !strings.Contains(body, `href="/albums/"`) {
+		t.Fatal("header is missing the original Home or Albums navigation")
+	}
+	if strings.Contains(body, `class="site-header__link" href="/search"`) || strings.Contains(body, `href="/search" class="site-header__link`) {
+		t.Fatal("header unexpectedly contains a Search navigation tab")
+	}
+	if !strings.Contains(body, "font-family: 'Instrument Sans'") || !strings.Contains(body, "font-family: 'Leckerli One'") {
+		t.Fatal("header is missing the original font-face declarations")
+	}
+}
+
 func TestPortfolioAlbumRendersChildrenBeforePhotoGrid(t *testing.T) {
 	catalog := portfolioCatalogFixture{
 		photos: []models.CatalogPhoto{{
