@@ -1,6 +1,9 @@
 ---
-// @ts-expect-error - Astro-specific module resolution
-import { getImage, type ImageMetadata } from 'astro:assets'
+interface StaticImageMetadata {
+   src: string
+   width: number
+   height: number
+}
 
 interface Props {
    slug: string
@@ -28,13 +31,13 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
 }).format(date)
 
 // Import all images from album folders
-const allAlbumImages: Record<string, { default: ImageMetadata }> =
+const allAlbumImages: Record<string, { default: StaticImageMetadata }> =
    import.meta.glob(
       '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
       { eager: true }
    )
 
-let coverImage: Awaited<ReturnType<typeof getImage>> | null = null
+let coverImage: StaticImageMetadata | null = null
 
 if (cover) {
    // Normalize the cover path - remove leading ./ if present
@@ -54,20 +57,7 @@ if (cover) {
    })
 
    if (imageEntry) {
-      try {
-         const imageMetadata = imageEntry[1].default
-         coverImage = await getImage({
-            src: imageMetadata,
-            widths: [320, 480, 640],
-            format: 'webp',
-            quality: 50,
-         })
-      } catch (error: unknown) {
-         console.warn(
-            `Album "${title}": could not process cover ${cover}`,
-            error
-         )
-      }
+      coverImage = imageEntry[1].default
    } else {
       console.warn(
          `Album "${title}": cover image not found. Expected: ${expectedPath}`
@@ -81,12 +71,10 @@ if (cover) {
       coverImage ? (
          <img
             src={coverImage.src}
-            srcset={coverImage.attributes.srcset}
-            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1439px) 33vw, (max-width: 1919px) 25vw, 16vw"
             alt={`Cover image for ${title}`}
             class="album-card__image"
-            width={coverImage.attributes.width as number}
-            height={coverImage.attributes.height as number}
+            width={coverImage.width}
+            height={coverImage.height}
             loading={priority ? 'eager' : 'lazy'}
             {...(priority
                ? { fetchpriority: 'high' as const }

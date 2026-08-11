@@ -428,8 +428,7 @@ export async function runImageScan(options: ImageScanOptions = {}) {
       )
    }
 
-   // Invalidate Astro's content index without deleting its expensive optimized
-   // image cache. Image hashes safely invalidate only changed source files.
+   // Invalidate Astro's content index after refreshing generated content.
    logScan("Invalidating Astro's generated content index...")
    await Promise.all([
       rm(join(frontendRoot, '.astro'), { recursive: true, force: true }),

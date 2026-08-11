@@ -1,10 +1,13 @@
-import { getImage } from 'astro:assets'
 import type { CollectionEntry } from 'astro:content'
 import type { GalleryImage } from '../components/gallery/Gallery'
 
-const MAX_LIGHTBOX_DIMENSION = 2560
+interface StaticImageMetadata {
+   src: string
+   width: number
+   height: number
+}
 
-const photoModules: Record<string, { default: ImageMetadata }> =
+const photoModules: Record<string, { default: StaticImageMetadata }> =
    import.meta.glob(
       '/src/content/photos/**/image.{jpg,jpeg,png,webp,avif,gif}',
       { eager: true }
@@ -27,61 +30,24 @@ export async function buildGalleryImages(
             return null
          }
 
-         try {
-            let fullImageSrc = photo.data.fullImage
-            if (!fullImageSrc) {
-               const lightboxSize = image.width >= image.height
-                  ? { width: Math.min(image.width, MAX_LIGHTBOX_DIMENSION) }
-                  : { height: Math.min(image.height, MAX_LIGHTBOX_DIMENSION) }
-               const fullImage = await getImage({
-                  src: image,
-                  ...lightboxSize,
-                  format: 'webp',
-                  quality: 82,
-               })
-               fullImageSrc = fullImage.src
-            }
-            const thumbImage = await getImage({
-               src: image,
-               width: 800,
-               format: 'webp',
-               quality: 80,
-            })
-            const widths = [320, 640, 800]
-            const sourceSet = await Promise.all(
-               widths.map(async (width) => {
-                  const resized = await getImage({
-                     src: image,
-                     width,
-                     format: 'webp',
-                     quality: 80,
-                  })
-                  return `${resized.src} ${width}w`
-               })
-            )
-
-            const galleryImage: GalleryImage = {
-               key: photo.data.storageKey,
-               src: fullImageSrc,
-               thumbSrc: thumbImage.src,
-               alt: photo.data.alt,
-               title: photo.data.title,
-               width: thumbImage.attributes.width as number,
-               height: thumbImage.attributes.height as number,
-               srcSet: sourceSet.join(', '),
-               sizes: '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, 20vw',
-               tags: photo.data.tags,
-               albums: photo.data.albums,
-               location: photo.data.location,
-               date: photo.data.date?.toISOString().slice(0, 10),
-               type: photo.data.type,
-               metadata: photo.data.metadata,
-            }
-            return galleryImage
-         } catch (error) {
-            console.warn(`Skipping photo "${photo.id}":`, error)
-            return null
+         const galleryImage: GalleryImage = {
+            key: photo.data.storageKey,
+            src: photo.data.fullImage || image.src,
+            // The scanner already produced a bounded 1600px WebP. Reuse it
+            // directly instead of asking Astro to resize it on every build.
+            thumbSrc: image.src,
+            alt: photo.data.alt,
+            title: photo.data.title,
+            width: image.width,
+            height: image.height,
+            tags: photo.data.tags,
+            albums: photo.data.albums,
+            location: photo.data.location,
+            date: photo.data.date?.toISOString().slice(0, 10),
+            type: photo.data.type,
+            metadata: photo.data.metadata,
          }
+         return galleryImage
       })
    )
 

@@ -72,4 +72,26 @@ describe('SearchableGallery', () => {
       await user.type(screen.getByRole('searchbox'), 'lake')
       expect(screen.getByLabelText('Gallery results')).toBeInTheDocument()
    })
+
+   it('renders inserted sections after search and before photo results', () => {
+      render(
+         <SearchableGallery images={images} resultsHeading="Photos">
+            <section aria-label="Child albums">
+               <h2>Albums</h2>
+            </section>
+         </SearchableGallery>
+      )
+
+      const search = screen.getByRole('searchbox')
+      const albums = screen.getByRole('heading', { name: 'Albums' })
+      const photos = screen.getByRole('heading', { name: 'Photos' })
+
+      expect(
+         search.compareDocumentPosition(albums) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(
+         albums.compareDocumentPosition(photos) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(screen.getByLabelText('Gallery results')).toBeInTheDocument()
+   })
 })
