@@ -45,9 +45,23 @@
   outline-offset: 2px;
 }
 
+.photo-browser__section-header {
+  margin: var(--space-2xl) auto var(--space-xl);
+  padding: 0 var(--space-lg);
+  text-align: center;
+}
+
+.photo-browser__section-header h2 {
+  margin: 0;
+}
+
 @media (min-width: 768px) {
   .photo-browser__controls {
     width: calc(100% - 2 * var(--space-xl));
     padding: var(--space-xl);
+  }
+
+  .photo-browser__section-header {
+    padding: 0 var(--space-xl);
   }
 }
