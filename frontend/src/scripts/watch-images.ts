@@ -31,6 +31,12 @@ function log(message: string) {
    console.log(`${new Date().toISOString()} ${message}`)
 }
 
+function errorDetails(error: unknown) {
+   return error instanceof Error
+      ? (error.stack ?? error.message)
+      : String(error)
+}
+
 function run(
    command: string,
    args: string[],
@@ -202,11 +208,16 @@ async function main() {
       join(frontendRoot, '.photo-sync')
    const stateFile = join(stateDirectory, 'fingerprint')
    const readyFile = join(stateDirectory, 'ready')
+   const errorFile = join(stateDirectory, 'error')
    const publicAPIBaseURL = process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
    const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim() || ''
+   const syncRunID = process.env.PHOTO_SYNC_RUN_ID?.trim() || 'standalone'
 
    await mkdir(stateDirectory, { recursive: true })
-   await rm(readyFile, { force: true })
+   await Promise.all([
+      rm(readyFile, { force: true }),
+      rm(errorFile, { force: true }),
+   ])
    if (outputDirectory) await mkdir(outputDirectory, { recursive: true })
 
    let appliedFingerprint = await readAppliedFingerprint(stateFile)
@@ -345,10 +356,27 @@ async function main() {
          log('Reconciling photo library')
          await synchronize()
          if (!syncQueued) {
-            await writeFile(readyFile, `${new Date().toISOString()}\n`, 'utf8')
+            await rm(errorFile, { force: true })
+            await writeFile(
+               readyFile,
+               `${syncRunID}\n${new Date().toISOString()}\n`,
+               'utf8'
+            )
          }
       } catch (error) {
          console.error(`${new Date().toISOString()} Photo sync failed:`, error)
+         try {
+            await writeFile(
+               errorFile,
+               `${syncRunID}\n${new Date().toISOString()} ${errorDetails(error)}\n`,
+               'utf8'
+            )
+         } catch (stateError) {
+            console.error(
+               `${new Date().toISOString()} Could not record photo sync failure:`,
+               stateError
+            )
+         }
          if (!stopping) scheduleSync(retryDelayMilliseconds)
       } finally {
          syncing = false
