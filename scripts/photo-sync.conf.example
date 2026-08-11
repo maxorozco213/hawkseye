@@ -1,0 +1,21 @@
+# Copy this file to scripts/photo-sync.conf and edit the values.
+
+# SSH destination for the production host.
+SSH_TARGET="deploy@portfolio-host"
+SSH_PORT="22"
+
+# Leave empty to use the normal SSH agent/default key.
+SSH_IDENTITY_FILE=""
+
+# Local directory whose contents should be sent to production.
+SOURCE_DIRECTORY="/absolute/path/to/your/photo-library"
+
+# Import directory mounted read-only into the production generator.
+REMOTE_IMPORT_DIRECTORY="/var/home/deploy-user/photo-portfolio/imports"
+
+# Directory paths relative to SOURCE_DIRECTORY. Trailing slashes are optional.
+# These paths are excluded from transfer and are protected from --delete.
+EXCLUDED_DIRECTORIES=(
+  "private"
+  "exports"
+)

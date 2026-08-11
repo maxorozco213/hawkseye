@@ -73,6 +73,31 @@ Useful logs:
 docker compose logs -f backend generator
 ```
 
+## Syncing photos to production
+
+Create the local-only sync config and edit its paths:
+
+```bash
+cp scripts/photo-sync.conf.example scripts/photo-sync.conf
+$EDITOR scripts/photo-sync.conf
+```
+
+Preview changes, then sync over SSH:
+
+```bash
+./scripts/photo-sync.sh --dry-run
+./scripts/photo-sync.sh
+```
+
+`EXCLUDED_DIRECTORIES` contains paths relative to the source directory. The
+normal sync never deletes remote files. Use `--delete` only when the local
+directory should remove matching files from the production import directory;
+excluded directories remain protected:
+
+```bash
+./scripts/photo-sync.sh --delete
+```
+
 ## Import format
 
 Folders become hierarchical albums. The reserved top-level `featured/` folder
