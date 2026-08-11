@@ -11,14 +11,13 @@ WORKDIR /app
 ENV ASTRO_TELEMETRY_DISABLED=1
 
 # Install dependencies first for better layer caching
-COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
-COPY frontend/package.json ./package.json
+COPY pnpm-lock.yaml package.json ./
 RUN pnpm install --frozen-lockfile
 
 # Bring in the source
-COPY frontend/. .
+COPY . .
 
-COPY frontend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 8080

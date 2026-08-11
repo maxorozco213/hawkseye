@@ -1,4 +1,9 @@
 services:
+  photo-import:
+    volumes:
+      - ./frontend/src/content:/app/src/content:Z
+      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
+
   photo-sync:
     volumes:
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
