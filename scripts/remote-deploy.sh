@@ -69,7 +69,7 @@ fi
 actual_revision=$(git_checkout rev-parse HEAD)
 if [ "$actual_revision" != "$source_revision" ]; then
   echo "Deployment checkout is $actual_revision, expected $source_revision" >&2
-  echo "Refusing to deploy backend and generator images from different revisions." >&2
+  echo "Refusing to deploy images from different revisions." >&2
   exit 1
 fi
 
@@ -83,5 +83,5 @@ echo "Deploying source revision $source_revision..."
 sudo -n env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
   "PHOTO_PORTFOLIO_GENERATOR_IMAGE=$generator_image" \
   "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
-  "$production_script" --pull-backend --pull-generator --pull-frontend \
+  "$production_script" --pull \
   </dev/null

@@ -129,7 +129,7 @@ The deployment wrapper supports immutable images supplied by CI:
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/example/backend@sha256:... \
 PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/example/generator@sha256:... \
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
-./scripts/prod-docker-up.sh --pull-backend --pull-generator --pull-frontend
+./scripts/prod-docker-up.sh --pull
 ```
 
 ## Migration and rollback
