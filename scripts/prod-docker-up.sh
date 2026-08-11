@@ -6,13 +6,13 @@ project_directory=$(cd -- "$script_directory/.." && pwd)
 cd "$project_directory"
 
 usage() {
-  echo "Usage: $0 [--pull]" >&2
+  echo "Usage: $0 [--pull|--build]" >&2
 }
 
-pull_images=0
+pull_images=1
 case "${1:-}" in
-  "") ;;
-  --pull) pull_images=1 ;;
+  ""|--pull) ;;
+  --build) pull_images=0 ;;
   -h|--help) usage; exit 0 ;;
   *) usage; exit 2 ;;
 esac
@@ -35,9 +35,9 @@ compose() {
 }
 
 if [[ "$pull_images" -eq 1 ]]; then
-  : "${PHOTO_PORTFOLIO_BACKEND_IMAGE:?PHOTO_PORTFOLIO_BACKEND_IMAGE is required with --pull}"
-  : "${PHOTO_PORTFOLIO_GENERATOR_IMAGE:?PHOTO_PORTFOLIO_GENERATOR_IMAGE is required with --pull}"
-  : "${PHOTO_PORTFOLIO_FRONTEND_IMAGE:?PHOTO_PORTFOLIO_FRONTEND_IMAGE is required with --pull}"
+  : "${PHOTO_PORTFOLIO_BACKEND_IMAGE:?PHOTO_PORTFOLIO_BACKEND_IMAGE is required for production image pulls}"
+  : "${PHOTO_PORTFOLIO_GENERATOR_IMAGE:?PHOTO_PORTFOLIO_GENERATOR_IMAGE is required for production image pulls}"
+  : "${PHOTO_PORTFOLIO_FRONTEND_IMAGE:?PHOTO_PORTFOLIO_FRONTEND_IMAGE is required for production image pulls}"
 else
   export PHOTO_PORTFOLIO_BACKEND_IMAGE=photo-portfolio-prod-backend:local
   export PHOTO_PORTFOLIO_GENERATOR_IMAGE=photo-portfolio-prod-generator:local
