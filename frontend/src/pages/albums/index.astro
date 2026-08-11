@@ -1,0 +1,68 @@
+---
+import AlbumCard from '../../components/albums/AlbumCard.astro'
+import { SearchableGallery } from '../../components/gallery/SearchableGallery'
+import Layout from '../../layouts/Layout.astro'
+import { fetchPortfolio } from '../../lib/portfolioServer'
+import { galleryImage } from '../../lib/photoImages'
+import type { AlbumsPage } from '../../lib/portfolioTypes'
+
+const response = await fetchPortfolio(Astro, '/api/v1/portfolio/albums')
+if (response.status === 401) return Astro.redirect('/access/login')
+if (!response.ok) throw new Error(`portfolio albums: ${response.status}`)
+const page = await response.json() as AlbumsPage
+const galleryImages = page.photos.map(galleryImage)
+---
+
+<Layout
+   title="Albums | Photo Portfolio"
+   description="Browse photo albums"
+   currentPath="/albums"
+>
+   <main>
+      <header class="page-header albums-page__header">
+         <h1 class="page-header__title">Albums</h1>
+         <p class="page-header__description">
+            Find photographs by detail, or browse curated collections.
+         </p>
+      </header>
+
+      <SearchableGallery
+         images={galleryImages}
+         emptyMessage="No photos indexed yet."
+         showResultsInitially={false}
+         nextPageURL={page.nextPage}
+         client:load
+      />
+
+      <section class="album-directory" aria-labelledby="album-directory-title">
+         <header class="album-directory__header container">
+            <h2 id="album-directory-title">Collections</h2>
+            <p>Choose a folder to browse its albums and photographs.</p>
+         </header>
+
+         {page.albums.length > 0 ? (
+            <div class="album-grid">
+               {page.albums.map((album, index) => (
+                  <AlbumCard
+                     slug={album.path}
+                     title={album.title}
+                     description={album.description}
+                     date={album.date ? new Date(album.date) : undefined}
+                     cover={album.coverKey}
+                     photoCount={album.photoCount}
+                     priority={index < 2}
+                  />
+               ))}
+            </div>
+         ) : (
+            <div class="empty-state">
+               <p>No albums yet.</p>
+            </div>
+         )}
+      </section>
+   </main>
+</Layout>
+
+<style>
+   @import '../../styles/pages/albums/index.css';
+</style>

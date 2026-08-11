@@ -1,0 +1,67 @@
+---
+interface Props {
+   deferUntilName?: boolean
+}
+
+const { deferUntilName = false } = Astro.props
+---
+
+<div
+   class:list={[
+      'hawk-drawing',
+      { 'hawk-drawing--after-name': deferUntilName },
+   ]}
+   aria-hidden="true"
+>
+   <img
+      src="/hawk-line-art.svg"
+      alt=""
+      width="800"
+      height="470"
+      decoding="async"
+   />
+</div>
+
+<style>
+   .hawk-drawing {
+      width: min(94vw, 640px);
+      margin: 0 auto clamp(10px, 2vw, 18px);
+      opacity: 0.82;
+   }
+
+   .hawk-drawing img {
+      display: block;
+      width: 100%;
+      height: auto;
+   }
+
+   .hawk-drawing--after-name {
+      opacity: 0;
+      animation: hawk-reveal-after-name 500ms ease-out 1.218s forwards;
+   }
+
+   @keyframes hawk-reveal-after-name {
+      from {
+         opacity: 0;
+         transform: translateY(8px);
+      }
+
+      to {
+         opacity: 0.82;
+         transform: translateY(0);
+      }
+   }
+
+   @media (prefers-reduced-motion: reduce) {
+      .hawk-drawing--after-name {
+         opacity: 0.82;
+         animation: none;
+      }
+   }
+
+   @media (min-width: 768px) {
+      .hawk-drawing {
+         width: min(72vw, 720px);
+      }
+   }
+</style>

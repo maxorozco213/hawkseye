@@ -1,0 +1,68 @@
+---
+interface Props {
+   currentPath?: string
+}
+
+const { currentPath = '/' } = Astro.props
+const siteName = 'Maximilian H. Orozco'
+---
+
+<header class="site-header">
+   <div class="site-header__inner">
+      <div class="site-header__logo-container">
+         <img
+            class="site-header__logo"
+            src="/favicon.png"
+            alt={siteName}
+            width="48"
+            height="42"
+         />
+         <a
+            href="/"
+            class:list={[
+               'site-header__name',
+               { 'site-header__name--animated': currentPath === '/' },
+            ]}
+            aria-label={siteName}
+         >
+            <span aria-hidden="true">
+               {
+                  siteName.split('').map((character, index) => (
+                     <span
+                        class="site-header__name-letter"
+                        style={`--letter-index: ${index}`}
+                     >
+                        {character === ' ' ? '\u00a0' : character}
+                     </span>
+                  ))
+               }
+            </span>
+         </a>
+      </div>
+
+      <nav class="site-header__nav" aria-label="Main navigation">
+         <a
+            href="/"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath === '/' },
+            ]}
+         >
+            Home
+         </a>
+         <a
+            href="/albums/"
+            class:list={[
+               'site-header__link',
+               { 'is-active': currentPath.startsWith('/albums') },
+            ]}
+         >
+            Albums
+         </a>
+      </nav>
+   </div>
+</header>
+
+<style>
+   @import './Header.css';
+</style>

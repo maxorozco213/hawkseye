@@ -1,0 +1,42 @@
+---
+import HawkDrawing from '../components/HawkDrawing.astro'
+import { Gallery } from '../components/gallery/Gallery'
+import Layout from '../layouts/Layout.astro'
+import { fetchPortfolio } from '../lib/portfolioServer'
+import { galleryImage } from '../lib/photoImages'
+import type { HomePage } from '../lib/portfolioTypes'
+
+const response = await fetchPortfolio(Astro, '/api/v1/portfolio/home')
+if (response.status === 401) return Astro.redirect('/access/login')
+if (!response.ok) throw new Error(`portfolio home: ${response.status}`)
+const page = await response.json() as HomePage
+const galleryImages = page.photos.map(galleryImage)
+---
+
+<Layout
+   title={page.settings.title}
+   description={page.settings.subtitle}
+   currentPath="/"
+>
+   <main>
+      <header class="page-header">
+         <HawkDrawing />
+         <h1 class="page-header__title">{page.settings.title}</h1>
+         {page.settings.subtitle && (
+            <p class="page-header__description">{page.settings.subtitle}</p>
+         )}
+      </header>
+
+      {galleryImages.length > 0 ? (
+         <Gallery images={galleryImages} nextPageURL={page.nextPage} client:load />
+      ) : (
+         <div class="empty-state">
+            <p>No featured photos yet.</p>
+         </div>
+      )}
+   </main>
+</Layout>
+
+<style>
+   @import '../styles/pages/index.css';
+</style>

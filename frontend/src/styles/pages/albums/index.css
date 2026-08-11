@@ -1,0 +1,28 @@
+.empty-state {
+  text-align: center;
+  padding: var(--space-3xl) var(--space-lg);
+  color: var(--color-text-muted);
+}
+
+.albums-page__header {
+  padding-bottom: var(--space-lg);
+}
+
+.album-directory {
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-2xl);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.album-directory__header {
+  text-align: center;
+}
+
+.album-directory__header h2 {
+  margin-bottom: var(--space-xs);
+}
+
+.album-directory__header p {
+  max-width: 560px;
+  margin: 0 auto;
+}
