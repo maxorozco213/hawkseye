@@ -2,7 +2,7 @@ name: photo-portfolio-prod
 
 services:
   frontend:
-    image: ${PHOTO_PORTFOLIO_FRONTEND_IMAGE:-photo-portfolio-prod-frontend:local}
+    image: ${PHOTO_PORTFOLIO_FRONTEND_IMAGE:?Set PHOTO_PORTFOLIO_FRONTEND_IMAGE in .env or the environment}
     restart: unless-stopped
     build:
       context: ./frontend
@@ -23,7 +23,7 @@ services:
       start_period: 10s
 
   backend:
-    image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-photo-portfolio-prod-backend:local}
+    image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:?Set PHOTO_PORTFOLIO_BACKEND_IMAGE in .env or the environment}
     restart: unless-stopped
     build:
       context: ./backend
@@ -53,7 +53,7 @@ services:
       start_period: 10s
 
   generator:
-    image: ${PHOTO_PORTFOLIO_GENERATOR_IMAGE:-photo-portfolio-prod-generator:local}
+    image: ${PHOTO_PORTFOLIO_GENERATOR_IMAGE:?Set PHOTO_PORTFOLIO_GENERATOR_IMAGE in .env or the environment}
     restart: unless-stopped
     build:
       context: ./generator
