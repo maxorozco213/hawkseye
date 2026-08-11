@@ -109,7 +109,38 @@ func TestPortfolioRoutesRenderCatalogData(t *testing.T) {
 			if !strings.Contains(response.Body.String(), test.needle) {
 				t.Fatalf("response does not contain %q", test.needle)
 			}
+			if !strings.Contains(response.Body.String(), "site-header") {
+				t.Fatal("response does not contain the shared layout")
+			}
 		})
+	}
+}
+
+func TestPortfolioAlbumRendersChildrenBeforePhotoGrid(t *testing.T) {
+	catalog := portfolioCatalogFixture{
+		photos: []models.CatalogPhoto{{
+			Key: "library/parent/photo.jpg", OriginalKey: "library/parent/photo.jpg",
+			ThumbnailKey: "thumbnails/photo.webp", Title: "Photo", Alt: "Photo", Width: 800, Height: 600,
+			Albums: []string{"parent"},
+		}},
+		albums: []models.CatalogAlbum{
+			{Path: "parent", Title: "Parent", Date: "2026-08-10"},
+			{Path: "parent/child", Parent: "parent", Title: "Child", Date: "2026-08-11", CoverKey: "thumbnails/photo.webp"},
+		},
+	}
+	mux := http.NewServeMux()
+	registerPortfolioRoutes(mux, catalog, testLogger{})
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/albums/parent/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, "album-children") || !strings.Contains(body, "data-gallery-root") {
+		t.Fatal("album page is missing child album or gallery structure")
+	}
+	if strings.Index(body, "album-children") > strings.Index(body, "data-gallery-root") {
+		t.Fatal("child albums should render before the photo gallery")
 	}
 }
 

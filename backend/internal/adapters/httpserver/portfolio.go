@@ -51,6 +51,10 @@ func (emptyPortfolioCatalog) LookupMedia(context.Context, string, string) (model
 const defaultSiteName = "Maximilian H. Orozco"
 
 func registerPortfolioRoutes(mux *http.ServeMux, catalog interfaces.PortfolioCatalog, logger Logger) {
+	mux.HandleFunc("GET /albums", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/albums/", http.StatusMovedPermanently)
+	})
+
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		settings, err := siteSettings(r, catalog)
 		if err != nil {
