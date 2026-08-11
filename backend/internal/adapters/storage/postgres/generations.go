@@ -26,6 +26,9 @@ func (r *Repository) BeginGeneration(ctx context.Context, generation models.Gene
 		if _, err := r.db.ExecContext(ctx, "DELETE FROM generation_albums WHERE generation_id = $1", generation.ID); err != nil {
 			return fmt.Errorf("clear generation albums %s: %w", generation.ID, err)
 		}
+		if _, err := r.db.ExecContext(ctx, "UPDATE photo_generations SET completed_photos = 0 WHERE id = $1", generation.ID); err != nil {
+			return fmt.Errorf("reset generation progress %s: %w", generation.ID, err)
+		}
 	}
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO photo_generations (id, fingerprint, status, expected_photos, completed_photos, error)
@@ -285,6 +288,16 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 
 	for _, entry := range staged {
 		photo := entry.photo
+		// A changed photo keeps its source path but receives a generation-scoped
+		// object key. Remove the old active row inside the publication
+		// transaction so the legacy source_path uniqueness constraint cannot
+		// reject the replacement. A rollback leaves the previous catalog intact.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM photos
+			WHERE source_path = $1 AND original_key <> $2
+		`, photo.SourcePath, photo.OriginalKey); err != nil {
+			return fmt.Errorf("replace active photo %s: %w", photo.ID, err)
+		}
 		var photoRowID int64
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO photos (

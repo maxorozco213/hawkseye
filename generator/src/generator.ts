@@ -103,6 +103,10 @@ export class PhotoGenerator {
     const catalog = await this.client.catalog()
     const catalogBySource = new Map(catalog.filter((photo) => photo.sourcePath).map((photo) => [photo.sourcePath!, photo]))
     const catalogByFingerprint = new Map(catalog.filter((photo) => photo.fingerprint).map((photo) => [photo.fingerprint!, photo]))
+    // A published library gets a fresh namespace for changed objects. A
+    // failed/unpublished generation keeps its namespace so the staged work
+    // can be resumed without creating duplicate objects.
+    const scanGenerationID = state.published ? randomUUID() : (state.generationId || randomUUID())
 
     const libraryPhotos = await Promise.all(imagePaths.map(async (sourcePath) => {
       const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
@@ -117,7 +121,7 @@ export class PhotoGenerator {
         sourcePath,
         prior,
         asset,
-        state.generationId || '',
+        scanGenerationID,
         this.config.thumbnailVersion,
       )
       const reusable = sameFingerprint(sidecarState, photo.sourceFingerprint) || Boolean(asset)
@@ -135,9 +139,7 @@ export class PhotoGenerator {
       return { changed: false, photos: libraryPhotos.length }
     }
 
-    const generationID = state.generationId && state.generationFingerprint === fingerprint
-      ? state.generationId
-      : randomUUID()
+    const generationID = scanGenerationID
     state.generationId = generationID
     state.generationFingerprint = fingerprint
     state.published = false
