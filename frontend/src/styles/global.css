@@ -248,6 +248,20 @@ p {
   padding: 0;
 }
 
+/* Keep the staggered gallery visible on phones instead of letting the
+   desktop minimum column width collapse it to one oversized image. */
+@media (max-width: 639px) {
+  .gallery-wrapper {
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .gallery {
+    column-count: 2;
+    column-width: auto;
+    column-gap: var(--space-sm);
+  }
+}
+
 .gallery-item {
   break-inside: avoid;
   margin-bottom: clamp(12px, 1.25vw, 24px);
@@ -266,6 +280,12 @@ p {
   color: inherit;
   outline: none;
   display: block;
+}
+
+@media (max-width: 639px) {
+  .gallery-item {
+    margin-bottom: var(--space-sm);
+  }
 }
 
 .gallery-item:focus-visible {
