@@ -3,6 +3,8 @@ node_modules
 dist
 .astro
 coverage
+src/content
+.photo-sync
 .env
 .env.*
 npm-debug.log*

@@ -6,6 +6,7 @@ import {
    rename,
    rm,
    stat,
+   utimes,
    writeFile,
 } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -172,6 +173,80 @@ describe('scan-images', () => {
       }
    })
 
+   it('removes generated photos and albums deleted from the source library', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const removedSource = join(
+            workspace.imageDirectory,
+            'Trips',
+            'Removed',
+            'photo.jpg'
+         )
+         const retainedSource = join(
+            workspace.imageDirectory,
+            'Trips',
+            'Retained',
+            'photo.jpg'
+         )
+         await createImage(removedSource, '#336699')
+         await createImage(retainedSource, '#993366')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const contentDirectory = join(workspace.frontendRoot, 'src', 'content')
+         const removedPhotoDirectory = join(
+            contentDirectory,
+            'photos',
+            photoID('Trips/Removed/photo.jpg')
+         )
+         const removedAlbumDirectory = join(
+            contentDirectory,
+            'albums',
+            'trips',
+            'removed'
+         )
+         await rm(removedSource)
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         expect(existsSync(removedPhotoDirectory)).toBe(false)
+         expect(existsSync(removedAlbumDirectory)).toBe(false)
+         expect((await readManifest(workspace.frontendRoot)).photoCount).toBe(1)
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
+   it('publishes an empty generated library after the final source is removed', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const sourcePath = join(workspace.imageDirectory, 'Trips', 'photo.jpg')
+         await createImage(sourcePath, '#336699')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+         await rm(sourcePath)
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const contentDirectory = join(workspace.frontendRoot, 'src', 'content')
+         expect(
+            await readFile(
+               join(contentDirectory, 'featured', 'index.md'),
+               'utf8'
+            )
+         ).toContain('title: "Featured"')
+         expect(
+            await readFile(
+               join(contentDirectory, '.photo-library-scan.json'),
+               'utf8'
+            )
+         ).toContain('"photoCount": 0')
+         expect(
+            existsSync(join(contentDirectory, 'albums', 'trips', 'index.md'))
+         ).toBe(false)
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
    it('skips unchanged thumbnail work on a cache hit', async () => {
       const workspace = await temporaryWorkspace()
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -198,6 +273,40 @@ describe('scan-images', () => {
 
          expect((await stat(thumbnailPath)).mtimeMs).toBe(firstWrite.mtimeMs)
          expect(log.mock.calls.flat().join('\n')).toContain('Cache hit')
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
+   it('refreshes a thumbnail when a source is replaced with matching size and mtime', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const sourcePath = join(workspace.imageDirectory, 'Trips', 'lake.jpg')
+         await createImage(sourcePath, '#336699')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const thumbnailPath = join(
+            workspace.frontendRoot,
+            'src',
+            'content',
+            'photos',
+            photoID('Trips/lake.jpg'),
+            'image.webp'
+         )
+         const sourceDetails = await stat(sourcePath)
+         const firstThumbnailWrite = await stat(thumbnailPath)
+
+         await new Promise((resolve) => setTimeout(resolve, 25))
+         await createImage(sourcePath, '#336699')
+         await utimes(sourcePath, sourceDetails.atime, sourceDetails.mtime)
+         expect((await stat(sourcePath)).size).toBe(sourceDetails.size)
+
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         expect((await stat(thumbnailPath)).mtimeMs).toBeGreaterThan(
+            firstThumbnailWrite.mtimeMs
+         )
       } finally {
          await rm(workspace.root, { recursive: true, force: true })
       }

@@ -122,12 +122,13 @@ func New(port string, sitePassword string, authService interfaces.AuthService, p
 			http.Error(w, "invalid photo index", http.StatusBadRequest)
 			return
 		}
-		if err := photoService.Index(r.Context(), index); err != nil {
+		removedKeys, err := photoService.Index(r.Context(), index)
+		if err != nil {
 			logger.Warn("photo catalog index failed", "error", err)
 			http.Error(w, "could not index photo catalog", http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, http.StatusOK, map[string]any{"removedKeys": removedKeys})
 	})
 
 	mux.HandleFunc("POST /api/v1/photos", func(w http.ResponseWriter, r *http.Request) {

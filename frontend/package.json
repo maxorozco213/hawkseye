@@ -14,13 +14,14 @@
       "preview": "astro preview",
       "astro": "astro",
       "scan": "tsx src/scripts/scan-images.ts",
-      "scan:watch": "tsx watch src/scripts/scan-images.ts"
+      "sync": "tsx src/scripts/watch-images.ts"
    },
    "dependencies": {
       "@astrojs/react": "^4.4.2",
       "@types/react": "^19.2.7",
       "@types/react-dom": "^19.2.3",
       "astro": "^5.16.4",
+      "chokidar": "4.0.3",
       "react": "^19.2.1",
       "react-dom": "^19.2.1",
       "sharp": "^0.34.5"

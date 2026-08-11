@@ -52,6 +52,7 @@ compose() {
 }
 
 frontend_image=photo-portfolio-prod-frontend:local
+photo_sync_image=photo-portfolio-prod-photo-sync:local
 if [[ "$pull_backend" -eq 1 ]]; then
   if [[ -z "${PHOTO_PORTFOLIO_BACKEND_IMAGE:-}" ]]; then
     echo "PHOTO_PORTFOLIO_BACKEND_IMAGE is required with --pull-backend" >&2
@@ -63,10 +64,6 @@ else
   export PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image
 fi
 
-# Keep generated content owned by the account performing a local deployment.
-# The remote deploy runs this script as root and therefore uses root ownership.
-export HOST_UID="${HOST_UID:-$(id -u)}"
-export HOST_GID="${HOST_GID:-$(id -g)}"
 mkdir -p frontend/src/content
 
 compose config --quiet
@@ -80,36 +77,35 @@ else
   compose up -d --build --wait --wait-timeout 180 db garage backend
 fi
 
-echo "Building and running the photo importer..."
-compose --profile tools build photo-import
-compose --profile tools run --rm -T photo-import
-
-echo "Building the frontend from generated content..."
-compose build frontend
+echo "Building the frontend and photo sync service..."
+compose build frontend photo-sync
 
 docker run --rm --add-host backend:127.0.0.1 --entrypoint nginx \
   "$frontend_image" -t
 
-asset_counts=$(docker run --rm --entrypoint sh "$frontend_image" -c '
-  webp=$(find /usr/share/nginx/html -type f -name "*.webp" | wc -l)
-  html=$(find /usr/share/nginx/html -type f -name "*.html" | wc -l)
+echo "Starting photo sync and waiting for the first atomic static release..."
+compose up -d --no-build --wait --wait-timeout 1800 photo-sync
+
+asset_counts=$(compose exec -T photo-sync sh -c '
+  webp=$(find /site/current/ -type f -name "*.webp" | wc -l)
+  html=$(find /site/current/ -type f -name "*.html" | wc -l)
   printf "%s %s\n" "$webp" "$html"
 ')
 read -r frontend_webp frontend_html <<<"$asset_counts"
-if [[ ! "$frontend_webp" =~ ^[0-9]+$ || "$frontend_webp" -eq 0 ]]; then
-  echo "Deployment failed: the frontend image contains no generated WebP assets" >&2
+if [[ ! "$frontend_webp" =~ ^[0-9]+$ ]]; then
+  echo "Deployment failed: could not count generated WebP assets" >&2
   exit 1
 fi
 if [[ ! "$frontend_html" =~ ^[0-9]+$ || "$frontend_html" -eq 0 ]]; then
-  echo "Deployment failed: the frontend image contains no generated HTML pages" >&2
+  echo "Deployment failed: the static release contains no generated HTML pages" >&2
   exit 1
 fi
 
 echo "Starting the production services..."
 compose up -d --no-build --remove-orphans --wait --wait-timeout 180 \
-  db garage backend frontend cloudflared
+  db garage backend photo-sync frontend cloudflared
 
-for service in frontend backend cloudflared; do
+for service in frontend backend photo-sync cloudflared; do
   container=$(compose ps -q "$service")
   if [[ -z "$container" || "$(docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
@@ -119,10 +115,13 @@ done
 
 frontend_container=$(compose ps -q frontend)
 backend_container=$(compose ps -q backend)
+photo_sync_container=$(compose ps -q photo-sync)
 expected_frontend=$(docker image inspect --format '{{.Id}}' "$frontend_image")
 expected_backend=$(docker image inspect --format '{{.Id}}' "$backend_image")
+expected_photo_sync=$(docker image inspect --format '{{.Id}}' "$photo_sync_image")
 actual_frontend=$(docker inspect --format '{{.Image}}' "$frontend_container")
 actual_backend=$(docker inspect --format '{{.Image}}' "$backend_container")
+actual_photo_sync=$(docker inspect --format '{{.Image}}' "$photo_sync_container")
 
 if [[ "$expected_frontend" != "$actual_frontend" ]]; then
   echo "Deployment failed: frontend is not running the newly built image" >&2
@@ -132,6 +131,10 @@ if [[ "$expected_backend" != "$actual_backend" ]]; then
   echo "Deployment failed: backend is not running the expected image" >&2
   exit 1
 fi
+if [[ "$expected_photo_sync" != "$actual_photo_sync" ]]; then
+  echo "Deployment failed: photo-sync is not running the newly built image" >&2
+  exit 1
+fi
 
-compose ps frontend backend cloudflared
+compose ps frontend backend photo-sync cloudflared
 echo "Deployment verified: $frontend_webp WebP assets and $frontend_html HTML pages."

@@ -10,10 +10,12 @@ services:
       target: frontend
     expose:
       - "8080"
-    environment:
-      NODE_ENV: ${NODE_ENV:-production}
+    volumes:
+      - static_site:/srv/site:ro
     depends_on:
       backend:
+        condition: service_healthy
+      photo-sync:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
@@ -22,25 +24,34 @@ services:
       retries: 20
       start_period: 10s
 
-  photo-import:
-    profiles: ["tools"]
+  photo-sync:
+    image: photo-portfolio-prod-photo-sync:local
+    restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      target: importer
-    command: ["pnpm", "run", "scan"]
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+      target: sync
     volumes:
-      - ./frontend/src/content:/app/src/content
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
+      - ./frontend/src/content:/app/src/content
+      - photo_sync_state:/state
+      - static_site:/site
     environment:
       IMAGE_DIRECTORY: /imports
       PHOTO_STORAGE_API_URL: http://backend:4000/api
+      PHOTO_SYNC_OUTPUT_DIRECTORY: /site
+      PHOTO_SYNC_STATE_DIRECTORY: /state
       SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in the deployment environment}
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /state/ready && test -f /site/current/index.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 360
+      start_period: 10s
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -131,3 +142,5 @@ services:
 volumes:
   auth_db_data:
   garage_data:
+  photo_sync_state:
+  static_site:

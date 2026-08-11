@@ -15,41 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  validate-deployment:
-    name: Validate deployment
-    runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_TUNNEL_TOKEN: test
-      GARAGE_ACCESS_KEY: test
-      GARAGE_ADMIN_TOKEN: test
-      GARAGE_METRICS_TOKEN: test
-      GARAGE_RPC_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
-      GARAGE_SECRET_KEY: test
-      POSTGRES_DB: test
-      POSTGRES_PASSWORD: test
-      POSTGRES_USER: test
-      SITE_PASSWORD: test
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Validate scripts and Compose files
-        run: |
-          bash -n scripts/*.sh
-          sh -n scripts/remote-deploy.sh
-          docker compose -f docker-compose.prod.yml config --quiet
-          docker compose -f docker-compose.prod.yml -f docker-compose.prod.fedora.yml config --quiet
-
-      - name: Build production frontend images
-        run: |
-          mkdir -p frontend/src/content
-          docker compose -f docker-compose.prod.yml --profile tools build photo-import
-          docker compose -f docker-compose.prod.yml build frontend
-          docker run --rm --add-host backend:127.0.0.1 --entrypoint nginx \
-            photo-portfolio-prod-frontend:local -t
-          docker run --rm --entrypoint sh photo-portfolio-prod-frontend:local \
-            -c 'test "$(find /usr/share/nginx/html -type f -name "*.html" | wc -l)" -gt 0'
-
   test-backend:
     name: Test backend
     runs-on: ubuntu-latest

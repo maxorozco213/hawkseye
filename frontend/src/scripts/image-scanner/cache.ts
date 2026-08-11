@@ -50,10 +50,20 @@ export async function scanImages(
 /** Hash scanner sources and generation settings to invalidate stale caches. */
 async function scannerVersion(generatedPhotoConfiguration: string) {
    const scannerDirectory = dirname(fileURLToPath(import.meta.url))
+   const scannerSources = (await readdir(scannerDirectory, {
+      withFileTypes: true,
+   }))
+      .filter(
+         (entry) =>
+            entry.isFile() &&
+            entry.name.endsWith('.ts') &&
+            !entry.name.includes('.test.')
+      )
+      .map((entry) => join(scannerDirectory, entry.name))
+      .sort()
    const sourceFiles = [
-      fileURLToPath(import.meta.url),
-      join(scannerDirectory, 'photo-metadata.ts'),
-      join(scannerDirectory, 'generated-content.ts'),
+      ...scannerSources,
+      join(scannerDirectory, '../scan-images.ts'),
       join(scannerDirectory, '../../lib/imageValidation.ts'),
    ]
    const hash = createHash('sha256')

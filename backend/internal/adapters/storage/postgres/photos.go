@@ -22,6 +22,37 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TEMP TABLE desired_photo_keys (
+			storage_key TEXT PRIMARY KEY
+		) ON COMMIT DROP
+	`); err != nil {
+		return fmt.Errorf("prepare authoritative photo index: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TEMP TABLE desired_album_paths (
+			path TEXT PRIMARY KEY
+		) ON COMMIT DROP
+	`); err != nil {
+		return fmt.Errorf("prepare authoritative album index: %w", err)
+	}
+	for _, photo := range index.Photos {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO desired_photo_keys (storage_key) VALUES ($1) ON CONFLICT DO NOTHING",
+			photo.Key,
+		); err != nil {
+			return fmt.Errorf("record desired photo %s: %w", photo.Key, err)
+		}
+	}
+	for _, album := range index.Albums {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO desired_album_paths (path) VALUES ($1) ON CONFLICT DO NOTHING",
+			album.Path,
+		); err != nil {
+			return fmt.Errorf("record desired album %s: %w", album.Path, err)
+		}
+	}
+
 	albums := append([]models.CatalogAlbum(nil), index.Albums...)
 	sort.Slice(albums, func(i, j int) bool {
 		return strings.Count(albums[i].Path, "/") < strings.Count(albums[j].Path, "/")
@@ -111,6 +142,33 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				return fmt.Errorf("link album %s: %w", albumPath, err)
 			}
 		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM photos
+		WHERE NOT EXISTS (
+			SELECT 1 FROM desired_photo_keys desired
+			WHERE desired.storage_key = photos.storage_key
+		)
+	`); err != nil {
+		return fmt.Errorf("remove stale photos: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM albums
+		WHERE NOT EXISTS (
+			SELECT 1 FROM desired_album_paths desired
+			WHERE desired.path = albums.path
+		)
+	`); err != nil {
+		return fmt.Errorf("remove stale albums: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM tags
+		WHERE NOT EXISTS (
+			SELECT 1 FROM photo_tags WHERE photo_tags.tag_id = tags.id
+		)
+	`); err != nil {
+		return fmt.Errorf("remove orphaned tags: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
