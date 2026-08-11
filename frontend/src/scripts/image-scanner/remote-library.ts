@@ -34,8 +34,7 @@ export async function syncOriginals(
          const version = `${details.size}:${details.mtimeMs}`
          fileVersions[relativePath] = version
 
-         const cachedVersionMatches =
-            previousVersions[relativePath] === version
+         const cachedVersionMatches = previousVersions[relativePath] === version
          if (cachedVersionMatches && !verifyStoredObjects) {
             unchanged += 1
             completed += 1
@@ -166,5 +165,53 @@ export async function indexPhotoCatalog(
          `Photo catalog indexing failed: ${response.status} ${await response.text()}`
       )
    }
-   logScan(`✓ Indexed ${photos.length} photo(s) in Postgres`)
+   const result = (await response.json()) as { removedKeys?: unknown }
+   const removedKeys = Array.isArray(result.removedKeys)
+      ? result.removedKeys.filter(
+           (key): key is string => typeof key === 'string' && key.length > 0
+        )
+      : []
+   logScan(
+      `✓ Reconciled ${photos.length} photo(s) in Postgres (${removedKeys.length} removed)`
+   )
+   return removedKeys
+}
+
+/** Delete originals that are no longer present in the authoritative library. */
+export async function deleteOriginals(
+   storageKeys: string[],
+   storageAPIURL: string
+) {
+   const uniqueKeys = [...new Set(storageKeys)].sort()
+   let completed = 0
+   let nextIndex = 0
+
+   const deleteNext = async () => {
+      while (nextIndex < uniqueKeys.length) {
+         const key = uniqueKeys[nextIndex++]
+         const response = await fetch(objectURL(storageAPIURL, key), {
+            method: 'DELETE',
+            headers: storageHeaders(),
+         })
+         if (!response.ok && response.status !== 404) {
+            throw new Error(
+               `Garage deletion failed for ${key}: ${response.status} ${await response.text()}`
+            )
+         }
+         completed += 1
+         logProgress(
+            'Deleting stale originals',
+            completed,
+            uniqueKeys.length,
+            key
+         )
+      }
+   }
+
+   await Promise.all(
+      Array.from({ length: Math.min(4, uniqueKeys.length) }, deleteNext)
+   )
+   if (uniqueKeys.length > 0) {
+      logScan(`✓ Deleted ${uniqueKeys.length} stale Garage original(s)`)
+   }
 }

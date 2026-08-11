@@ -51,7 +51,7 @@ export async function validateImageFile(filePath: string): Promise<void> {
 
    // metadata() validates the container header. stats() additionally forces
    // libvips to decode pixels, catching truncated or otherwise corrupt images
-   // before the importer performs any Garage or Postgres writes.
+   // before the scanner performs any Garage or Postgres writes.
    try {
       await sharp(filePath, { animated: true, failOn: 'warning' }).stats()
    } catch (error) {

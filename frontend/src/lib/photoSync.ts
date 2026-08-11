@@ -2,13 +2,20 @@ import { createHash } from 'crypto'
 import { readFile, readdir, stat } from 'fs/promises'
 import { extname, join, relative, sep } from 'path'
 
-const IMAGE_EXTENSIONS = new Set([
+export const IMAGE_EXTENSIONS = new Set([
    '.jpg',
    '.jpeg',
    '.png',
    '.webp',
    '.avif',
    '.gif',
+])
+
+const ignoredApplicationDirectories = new Set([
+   'content',
+   'dist',
+   'node_modules',
+   'coverage',
 ])
 
 interface FingerprintEntry {
@@ -20,6 +27,22 @@ interface FingerprintEntry {
 
 function portablePath(root: string, path: string) {
    return relative(root, path).split(sep).join('/')
+}
+
+export function photoSyncApplicationPathIgnored(
+   root: string,
+   path: string,
+   isFile = false
+) {
+   const segments = relative(root, path).split(sep)
+   return (
+      segments.some(
+         (segment) =>
+            segment.startsWith('.') ||
+            ignoredApplicationDirectories.has(segment)
+      ) ||
+      (isFile && path.includes('.test.'))
+   )
 }
 
 async function importEntries(
@@ -68,17 +91,8 @@ async function applicationEntries(
    const fingerprints: Array<{ path: string; contents: string }> = []
 
    for (const entry of entries) {
-      if (
-         entry.name.startsWith('.') ||
-         entry.name === 'content' ||
-         entry.name === 'dist' ||
-         entry.name === 'node_modules' ||
-         entry.name === 'coverage'
-      ) {
-         continue
-      }
-
       const path = join(directory, entry.name)
+      if (photoSyncApplicationPathIgnored(root, path, entry.isFile())) continue
       if (entry.isDirectory()) {
          fingerprints.push(...(await applicationEntries(root, path)))
       } else if (entry.isFile() && !entry.name.includes('.test.')) {
@@ -118,29 +132,4 @@ export async function photoSyncFingerprint(
          })
       )
       .digest('hex')
-}
-
-export interface FingerprintObservation {
-   applied: string
-   pending: string
-}
-
-export function observeFingerprint(
-   observation: FingerprintObservation,
-   current: string,
-   publicationExists: boolean
-) {
-   if (current === observation.applied && publicationExists) {
-      return {
-         observation: { ...observation, pending: '' },
-         shouldPublish: false,
-      }
-   }
-   if (current !== observation.pending) {
-      return {
-         observation: { ...observation, pending: current },
-         shouldPublish: false,
-      }
-   }
-   return { observation, shouldPublish: true }
 }

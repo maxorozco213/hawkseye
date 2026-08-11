@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 
 	"photo-portfolio/auth/internal/core/interfaces"
@@ -99,11 +100,32 @@ func (s *Service) Delete(ctx context.Context, key string) error {
 	return s.blobs.DeleteObject(ctx, s.bucket, key)
 }
 
-func (s *Service) Index(ctx context.Context, index models.PhotoIndex) error {
-	if err := s.catalog.IndexPhotos(ctx, index); err != nil {
-		return fmt.Errorf("index photo catalog: %w", err)
+func (s *Service) Index(ctx context.Context, index models.PhotoIndex) ([]string, error) {
+	existingPhotos, err := s.catalog.ListPhotos(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list existing photo catalog: %w", err)
 	}
-	return nil
+	desiredKeys := make(map[string]struct{}, len(index.Photos))
+	for _, photo := range index.Photos {
+		desiredKeys[photo.Key] = struct{}{}
+	}
+	removedKeys := make([]string, 0)
+	for _, photo := range existingPhotos {
+		if _, retained := desiredKeys[photo.Key]; retained {
+			continue
+		}
+		if err := s.blobs.DeleteObject(ctx, s.bucket, photo.Key); err != nil {
+			return nil, fmt.Errorf("delete removed photo %s: %w", photo.Key, err)
+		}
+		s.logger.Info("deleted removed photo", "bucket", s.bucket, "key", photo.Key)
+		removedKeys = append(removedKeys, photo.Key)
+	}
+	sort.Strings(removedKeys)
+
+	if err := s.catalog.IndexPhotos(ctx, index); err != nil {
+		return nil, fmt.Errorf("index photo catalog: %w", err)
+	}
+	return removedKeys, nil
 }
 
 func (s *Service) List(ctx context.Context) ([]models.CatalogPhoto, error) {

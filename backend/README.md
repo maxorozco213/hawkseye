@@ -3,8 +3,7 @@
 The Go backend is the private runtime API for the portfolio. It owns the shared
 password gate, stores catalog data in Postgres, and streams full-resolution
 objects from Garage. Static pages and thumbnails are built by the frontend
-importer and long-running `photo-sync` service; the backend does not render the
-site.
+`photo-sync` service; the backend does not render the site.
 
 ## Supported routes
 
@@ -26,7 +25,9 @@ Photo reads:
 
 Private import and maintenance routes:
 
-- `PUT /api/v1/photos/index` upserts the imported catalog and albums.
+- `PUT /api/v1/photos/index` reconciles the authoritative catalog and albums,
+  deleting removed originals from Garage before removing their Postgres rows
+  and returning the deleted storage keys.
 - `PUT /api/v1/photos/{object-key...}` stores an original at a deterministic
   key.
 - `POST /api/v1/photos` accepts multipart uploads.
@@ -34,11 +35,11 @@ Private import and maintenance routes:
 
 All routes except `/healthz` and `/access/*` require either the signed access
 cookie or the site password in `X-Portfolio-Password`. Production Nginx exposes
-only read methods under `/api/`; the importer and `photo-sync` use the mutation
-routes over the private Compose network.
+only read methods under `/api/`; `photo-sync` uses the mutation routes over the
+private Compose network.
 
 Multipart uploads accept at most 50 raster files, 50 MiB per file, and 256 MiB
-per request. The production import workflow is preferred because it also
+per request. The production sync workflow is preferred because it also
 validates and decodes images, indexes metadata, and generates frontend content.
 
 ## Configuration

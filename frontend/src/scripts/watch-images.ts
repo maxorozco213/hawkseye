@@ -1,5 +1,6 @@
 import { config } from 'dotenv'
 import { spawn } from 'child_process'
+import { watch, type FSWatcher } from 'chokidar'
 import { existsSync } from 'fs'
 import {
    lstat,
@@ -8,29 +9,23 @@ import {
    readdir,
    rename,
    rm,
-   stat,
    symlink,
    writeFile,
 } from 'fs/promises'
-import { dirname, join, relative } from 'path'
+import { dirname, extname, join, relative, sep } from 'path'
 import { fileURLToPath } from 'url'
 import {
-   observeFingerprint,
+   IMAGE_EXTENSIONS,
+   photoSyncApplicationPathIgnored,
    photoSyncFingerprint,
-   type FingerprintObservation,
 } from '../lib/photoSync'
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
 const frontendRoot = join(scriptDirectory, '../..')
 config({ path: join(frontendRoot, '.env') })
 
-function positiveInteger(value: string | undefined, fallback: number) {
-   const parsed = Number(value ?? fallback)
-   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-      throw new Error(`Expected a positive integer, received ${value}`)
-   }
-   return parsed
-}
+const syncDebounceMilliseconds = 2_000
+const retryDelayMilliseconds = 30_000
 
 function log(message: string) {
    console.log(`${new Date().toISOString()} ${message}`)
@@ -89,27 +84,17 @@ async function cleanOldReleases(
 ) {
    const releasesDirectory = join(outputDirectory, 'releases')
    const releases = await readdir(releasesDirectory, { withFileTypes: true })
-   const oldReleases = (
-      await Promise.all(
-         releases
-            .filter(
-               (entry) => entry.isDirectory() && entry.name !== currentRelease
-            )
-            .map(async (entry) => ({
-               name: entry.name,
-               modifiedAt: (await stat(join(releasesDirectory, entry.name)))
-                  .mtimeMs,
-            }))
-      )
-   ).sort((left, right) => right.modifiedAt - left.modifiedAt)
-
    await Promise.all(
-      oldReleases.slice(2).map((release) =>
-         rm(join(releasesDirectory, release.name), {
-            recursive: true,
-            force: true,
-         })
-      )
+      releases
+         .filter(
+            (entry) => entry.isDirectory() && entry.name !== currentRelease
+         )
+         .map((release) =>
+            rm(join(releasesDirectory, release.name), {
+               recursive: true,
+               force: true,
+            })
+         )
    )
 }
 
@@ -143,144 +128,256 @@ async function saveAppliedFingerprint(stateFile: string, fingerprint: string) {
    await rename(temporaryPath, stateFile)
 }
 
+function pathSegments(root: string, path: string) {
+   const pathFromRoot = relative(root, path)
+   return pathFromRoot ? pathFromRoot.split(sep) : []
+}
+
+function importPathIgnored(
+   imageDirectory: string,
+   path: string,
+   details?: { isDirectory(): boolean }
+) {
+   const segments = pathSegments(imageDirectory, path)
+   if (segments.some((segment) => segment.startsWith('.'))) return true
+   if (!details || details.isDirectory()) return false
+
+   const extension = extname(path).toLowerCase()
+   return !IMAGE_EXTENSIONS.has(extension) && extension !== '.json'
+}
+
+function publicationExists(
+   outputDirectory: string | undefined,
+   generatedContentDirectory: string | undefined
+) {
+   if (outputDirectory) {
+      return existsSync(join(outputDirectory, 'current', 'index.html'))
+   }
+   if (generatedContentDirectory) {
+      return (
+         existsSync(join(generatedContentDirectory, 'photos')) &&
+         existsSync(join(generatedContentDirectory, 'featured', 'index.md'))
+      )
+   }
+   return true
+}
+
+function watcherReady(watcher: FSWatcher) {
+   return new Promise<void>((resolve, reject) => {
+      const ready = () => {
+         watcher.off('error', failed)
+         resolve()
+      }
+      const failed = (error: unknown) => {
+         watcher.off('ready', ready)
+         reject(error)
+      }
+      watcher.once('ready', ready)
+      watcher.once('error', failed)
+   })
+}
+
 async function main() {
    const imageDirectory = process.env.IMAGE_DIRECTORY?.trim()
    if (!imageDirectory) throw new Error('IMAGE_DIRECTORY is required')
 
    const outputDirectory = process.env.PHOTO_SYNC_OUTPUT_DIRECTORY?.trim()
-   const generatedContentDirectory =
-      process.env.PHOTO_SYNC_CONTENT_DIRECTORY?.trim() ||
-      (!outputDirectory ? join(frontendRoot, 'src/content') : undefined)
+   const generatedContentDirectory = !outputDirectory
+      ? join(frontendRoot, 'src/content')
+      : undefined
    const stateDirectory =
       process.env.PHOTO_SYNC_STATE_DIRECTORY?.trim() ||
       join(frontendRoot, '.photo-sync')
    const stateFile = join(stateDirectory, 'fingerprint')
-   const intervalSeconds = positiveInteger(
-      process.env.PHOTO_SYNC_INTERVAL_SECONDS,
-      10
-   )
+   const readyFile = join(stateDirectory, 'ready')
    const publicAPIBaseURL = process.env.PUBLIC_API_BASE_URL?.trim() || '/api'
    const storageAPIURL = process.env.PHOTO_STORAGE_API_URL?.trim() || ''
 
    await mkdir(stateDirectory, { recursive: true })
+   await rm(readyFile, { force: true })
    if (outputDirectory) await mkdir(outputDirectory, { recursive: true })
 
-   let observation: FingerprintObservation = {
-      applied: await readAppliedFingerprint(stateFile),
-      pending: '',
-   }
+   let appliedFingerprint = await readAppliedFingerprint(stateFile)
    let stopping = false
+   let syncing = false
+   let syncQueued = false
+   let queuedDelay: number | undefined
+   let syncTimer: NodeJS.Timeout | undefined
    let storageVerified = !storageAPIURL
-   process.once('SIGINT', () => {
-      stopping = true
+
+   const importWatcher = watch(imageDirectory, {
+      ignoreInitial: true,
+      atomic: true,
+      awaitWriteFinish: {
+         stabilityThreshold: syncDebounceMilliseconds,
+         pollInterval: 100,
+      },
+      ignored: (path, details) =>
+         importPathIgnored(imageDirectory, path, details),
    })
-   process.once('SIGTERM', () => {
-      stopping = true
+   const applicationWatcher = watch(frontendRoot, {
+      ignoreInitial: true,
+      atomic: true,
+      awaitWriteFinish: {
+         stabilityThreshold: syncDebounceMilliseconds,
+         pollInterval: 100,
+      },
+      ignored: (path, details) =>
+         photoSyncApplicationPathIgnored(
+            frontendRoot,
+            path,
+            Boolean(details?.isFile())
+         ),
    })
+   const watchers = [importWatcher, applicationWatcher]
 
-   log(
-      `Watching ${imageDirectory} every ${intervalSeconds}s${
-         outputDirectory
-            ? `; publishing static releases to ${outputDirectory}`
-            : ''
-      }`
-   )
+   const synchronize = async () => {
+      const fingerprint = await photoSyncFingerprint(
+         imageDirectory,
+         frontendRoot,
+         publicAPIBaseURL,
+         storageAPIURL
+      )
+      const publicationRequired =
+         fingerprint !== appliedFingerprint ||
+         !publicationExists(outputDirectory, generatedContentDirectory)
+      if (storageVerified && !publicationRequired) {
+         return
+      }
 
-   while (!stopping) {
-      try {
-         if (!storageVerified) {
-            log('Verifying cached originals and refreshing the photo catalog')
-            await run('pnpm', ['run', 'scan'], { VERIFY_STORAGE: 'true' })
-            storageVerified = true
-            log('Garage storage verification completed')
-         }
+      const verifyingStorage = !storageVerified
+      log(
+         verifyingStorage
+            ? 'Verifying cached originals and refreshing the photo catalog'
+            : 'Photo library difference detected; starting sync'
+      )
+      await run(
+         'pnpm',
+         ['run', 'scan'],
+         verifyingStorage ? { VERIFY_STORAGE: 'true' } : undefined
+      )
+      if (verifyingStorage) {
+         storageVerified = true
+         log('Garage storage verification completed')
+      }
 
-         const fingerprint = await photoSyncFingerprint(
+      const afterScan = await photoSyncFingerprint(
+         imageDirectory,
+         frontendRoot,
+         publicAPIBaseURL,
+         storageAPIURL
+      )
+      if (afterScan !== fingerprint) {
+         syncQueued = true
+         log('Photo library changed during sync; another sync will follow')
+         return
+      }
+
+      if (!publicationRequired) return
+
+      if (outputDirectory) {
+         const release = await buildStaticRelease(outputDirectory, fingerprint)
+         const afterBuild = await photoSyncFingerprint(
             imageDirectory,
             frontendRoot,
             publicAPIBaseURL,
             storageAPIURL
          )
-         const publicationExists = outputDirectory
-            ? existsSync(join(outputDirectory, 'current', 'index.html'))
-            : generatedContentDirectory
-              ? existsSync(join(generatedContentDirectory, 'photos')) &&
-                existsSync(
-                   join(generatedContentDirectory, 'featured', 'index.md')
-                )
-              : true
-         const decision = observeFingerprint(
-            observation,
-            fingerprint,
-            publicationExists
-         )
-         observation = decision.observation
-
-         if (decision.shouldPublish) {
-            log('Stable photo library difference detected; starting sync')
-            await run('pnpm', ['run', 'scan'])
-
-            const afterScan = await photoSyncFingerprint(
-               imageDirectory,
-               frontendRoot,
-               publicAPIBaseURL,
-               storageAPIURL
+         if (afterBuild !== fingerprint) {
+            await rm(release.releaseDirectory, {
+               recursive: true,
+               force: true,
+            })
+            syncQueued = true
+            log(
+               'Photo library changed during the static build; another build will follow'
             )
-            if (afterScan !== fingerprint) {
-               observation.pending = afterScan
-               log('Photo library changed during sync; waiting for stability')
-            } else {
-               if (outputDirectory) {
-                  const release = await buildStaticRelease(
-                     outputDirectory,
-                     fingerprint
-                  )
-                  const afterBuild = await photoSyncFingerprint(
-                     imageDirectory,
-                     frontendRoot,
-                     publicAPIBaseURL,
-                     storageAPIURL
-                  )
-                  if (afterBuild !== fingerprint) {
-                     await rm(release.releaseDirectory, {
-                        recursive: true,
-                        force: true,
-                     })
-                     observation.pending = afterBuild
-                     log(
-                        'Photo library changed during the static build; another build will follow'
-                     )
-                  } else {
-                     await replaceCurrentRelease(
-                        outputDirectory,
-                        release.releaseDirectory
-                     )
-                     await cleanOldReleases(
-                        outputDirectory,
-                        release.releaseName
-                     )
-                  }
-               }
+            return
+         }
 
-               if (observation.pending === fingerprint) {
-                  await saveAppliedFingerprint(stateFile, fingerprint)
-                  observation = { applied: fingerprint, pending: '' }
-                  log('Photo library sync completed')
-               }
-            }
-         } else if (observation.pending === fingerprint) {
-            log('Photo library difference detected; waiting for stability')
+         await replaceCurrentRelease(outputDirectory, release.releaseDirectory)
+         await cleanOldReleases(outputDirectory, release.releaseName)
+      }
+
+      await saveAppliedFingerprint(stateFile, fingerprint)
+      appliedFingerprint = fingerprint
+      log('Photo library sync completed')
+   }
+
+   const armSyncTimer = () => {
+      if (stopping || syncing || syncTimer || !syncQueued) return
+      const delay = queuedDelay ?? syncDebounceMilliseconds
+      queuedDelay = undefined
+      syncTimer = setTimeout(() => {
+         syncTimer = undefined
+         void runScheduledSync()
+      }, delay)
+   }
+
+   const scheduleSync = (delay = syncDebounceMilliseconds) => {
+      syncQueued = true
+      queuedDelay =
+         queuedDelay === undefined ? delay : Math.min(queuedDelay, delay)
+      if (syncTimer) {
+         clearTimeout(syncTimer)
+         syncTimer = undefined
+      }
+      armSyncTimer()
+   }
+
+   const runScheduledSync = async () => {
+      if (stopping || syncing || !syncQueued) return
+      syncing = true
+      syncQueued = false
+      try {
+         log('Reconciling photo library')
+         await synchronize()
+         if (!syncQueued) {
+            await writeFile(readyFile, `${new Date().toISOString()}\n`, 'utf8')
          }
       } catch (error) {
          console.error(`${new Date().toISOString()} Photo sync failed:`, error)
-      }
-
-      if (!stopping) {
-         await new Promise((resolve) =>
-            setTimeout(resolve, intervalSeconds * 1000)
-         )
+         if (!stopping) scheduleSync(retryDelayMilliseconds)
+      } finally {
+         syncing = false
+         armSyncTimer()
       }
    }
+
+   for (const watcher of watchers) {
+      watcher.on('all', () => scheduleSync())
+      watcher.on('error', (error) => {
+         console.error(
+            `${new Date().toISOString()} Photo watcher failed:`,
+            error
+         )
+         process.exitCode = 1
+         process.kill(process.pid, 'SIGTERM')
+      })
+   }
+
+   await Promise.all(watchers.map(watcherReady))
+   log(
+      `Watching ${imageDirectory} for filesystem changes${
+         outputDirectory
+            ? `; publishing static releases to ${outputDirectory}`
+            : ''
+      }`
+   )
+   scheduleSync()
+
+   await new Promise<void>((resolve) => {
+      const stop = () => {
+         if (stopping) return
+         stopping = true
+         if (syncTimer) clearTimeout(syncTimer)
+         void Promise.all(watchers.map((watcher) => watcher.close())).finally(
+            resolve
+         )
+      }
+      process.once('SIGINT', stop)
+      process.once('SIGTERM', stop)
+   })
 }
 
 main().catch((error) => {

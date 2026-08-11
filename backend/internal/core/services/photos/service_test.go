@@ -3,6 +3,7 @@ package photos
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -13,8 +14,9 @@ import (
 )
 
 type memoryBlobStore struct {
-	objects map[string][]byte
-	types   map[string]string
+	objects   map[string][]byte
+	types     map[string]string
+	deleteErr error
 }
 
 type memoryCatalog struct {
@@ -64,7 +66,11 @@ func (m *memoryBlobStore) GetObject(_ context.Context, bucket, key string) (inte
 }
 
 func (m *memoryBlobStore) DeleteObject(_ context.Context, bucket, key string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
 	delete(m.objects, bucket+"/"+key)
+	delete(m.types, bucket+"/"+key)
 	return nil
 }
 
@@ -116,8 +122,12 @@ func TestCatalogIndexAndList(t *testing.T) {
 	service := NewService(newMemoryBlobStore(), catalog, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	want := models.CatalogPhoto{Key: "library/photo.jpg", Title: "Photo"}
 
-	if err := service.Index(context.Background(), models.PhotoIndex{Photos: []models.CatalogPhoto{want}}); err != nil {
+	removedKeys, err := service.Index(context.Background(), models.PhotoIndex{Photos: []models.CatalogPhoto{want}})
+	if err != nil {
 		t.Fatalf("Index() error = %v", err)
+	}
+	if len(removedKeys) != 0 {
+		t.Fatalf("Index() removed keys = %#v", removedKeys)
 	}
 	got, err := service.List(context.Background())
 	if err != nil {
@@ -125,5 +135,41 @@ func TestCatalogIndexAndList(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Key != want.Key {
 		t.Fatalf("List() = %#v, want key %q", got, want.Key)
+	}
+}
+
+func TestCatalogIndexDeletesRemovedOriginal(t *testing.T) {
+	store := newMemoryBlobStore()
+	store.objects["photos/library/removed.jpg"] = []byte("image")
+	catalog := &memoryCatalog{index: models.PhotoIndex{Photos: []models.CatalogPhoto{{Key: "library/removed.jpg"}}}}
+	service := NewService(store, catalog, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	removedKeys, err := service.Index(context.Background(), models.PhotoIndex{})
+	if err != nil {
+		t.Fatalf("Index() error = %v", err)
+	}
+	if len(removedKeys) != 1 || removedKeys[0] != "library/removed.jpg" {
+		t.Fatalf("Index() removed keys = %#v", removedKeys)
+	}
+	if _, exists := store.objects["photos/library/removed.jpg"]; exists {
+		t.Fatal("Index() left removed original in blob storage")
+	}
+	if len(catalog.index.Photos) != 0 {
+		t.Fatalf("Index() catalog = %#v, want empty catalog", catalog.index.Photos)
+	}
+}
+
+func TestCatalogIndexKeepsCatalogWhenOriginalDeletionFails(t *testing.T) {
+	store := newMemoryBlobStore()
+	store.deleteErr = errors.New("storage unavailable")
+	existing := models.CatalogPhoto{Key: "library/removed.jpg"}
+	catalog := &memoryCatalog{index: models.PhotoIndex{Photos: []models.CatalogPhoto{existing}}}
+	service := NewService(store, catalog, "photos", slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	if _, err := service.Index(context.Background(), models.PhotoIndex{}); err == nil {
+		t.Fatal("Index() error = nil, want storage deletion error")
+	}
+	if len(catalog.index.Photos) != 1 || catalog.index.Photos[0].Key != existing.Key {
+		t.Fatalf("Index() catalog = %#v, want existing photo retained for retry", catalog.index.Photos)
 	}
 }

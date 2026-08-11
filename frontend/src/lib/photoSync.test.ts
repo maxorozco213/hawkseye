@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { observeFingerprint, photoSyncFingerprint } from './photoSync'
+import {
+   photoSyncApplicationPathIgnored,
+   photoSyncFingerprint,
+} from './photoSync'
 
 async function fixture() {
    const root = await mkdtemp(join(tmpdir(), 'photo-sync-'))
@@ -20,6 +23,23 @@ async function fixture() {
 }
 
 describe('photo sync fingerprints', () => {
+   it('uses the same exclusions for source watching and fingerprinting', () => {
+      const root = '/app'
+
+      expect(
+         photoSyncApplicationPathIgnored(root, '/app/src/page.ts', true)
+      ).toBe(false)
+      expect(
+         photoSyncApplicationPathIgnored(root, '/app/src/page.test.ts', true)
+      ).toBe(true)
+      expect(
+         photoSyncApplicationPathIgnored(root, '/app/src/content/photos')
+      ).toBe(true)
+      expect(
+         photoSyncApplicationPathIgnored(root, '/app/node_modules/package')
+      ).toBe(true)
+   })
+
    it('changes for image, sidecar, application, and API configuration changes', async () => {
       const paths = await fixture()
 
@@ -60,13 +80,7 @@ describe('photo sync fingerprints', () => {
          )
 
          expect([
-            ...new Set([
-               initial,
-               sidecar,
-               application,
-               publicURL,
-               storageURL,
-            ]),
+            ...new Set([initial, sidecar, application, publicURL, storageURL]),
          ]).toHaveLength(5)
       } finally {
          await rm(paths.root, { recursive: true, force: true })
@@ -93,31 +107,5 @@ describe('photo sync fingerprints', () => {
       } finally {
          await rm(paths.root, { recursive: true, force: true })
       }
-   })
-})
-
-describe('photo sync stability', () => {
-   it('publishes only after the same unapplied fingerprint is observed twice', () => {
-      const first = observeFingerprint(
-         { applied: 'old', pending: '' },
-         'new',
-         true
-      )
-      const second = observeFingerprint(first.observation, 'new', true)
-
-      expect(first.shouldPublish).toBe(false)
-      expect(second.shouldPublish).toBe(true)
-   })
-
-   it('forces publication when static output is missing', () => {
-      const first = observeFingerprint(
-         { applied: 'current', pending: '' },
-         'current',
-         false
-      )
-      const second = observeFingerprint(first.observation, 'current', false)
-
-      expect(first.shouldPublish).toBe(false)
-      expect(second.shouldPublish).toBe(true)
    })
 })

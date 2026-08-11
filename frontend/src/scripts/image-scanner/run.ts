@@ -20,7 +20,11 @@ import {
 } from './generated-content'
 import { logProgress, logScan } from './logging'
 import { buildPhoto, photoID, portableRelativePath } from './photo-metadata'
-import { indexPhotoCatalog, syncOriginals } from './remote-library'
+import {
+   deleteOriginals,
+   indexPhotoCatalog,
+   syncOriginals,
+} from './remote-library'
 import type { ScanManifest } from './types'
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url))
@@ -35,6 +39,17 @@ export interface ImageScanOptions {
 /** Persist the completed scan state used by future cache checks. */
 async function writeManifest(path: string, manifest: ScanManifest) {
    await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+}
+
+/** Recover prior storage keys so failed Garage deletions remain retryable. */
+function previousStorageKeys(scan: ScanManifest | null) {
+   const keys = new Set(
+      Object.values(scan?.assets ?? {}).map((asset) => asset.storageKey)
+   )
+   for (const relativePath of Object.keys(scan?.fileVersions ?? {})) {
+      keys.add(`library/${relativePath}`)
+   }
+   return keys
 }
 
 /** Execute discovery, caching, generation, remote sync, and indexing. */
@@ -92,12 +107,6 @@ export async function runImageScan(options: ImageScanOptions = {}) {
       }
    )
    logScan(`✓ Discovered ${sourceImages.length} supported image file(s)`)
-   if (sourceImages.length === 0) {
-      console.warn(
-         `No photos found in ${imageDirectory}. Existing Garage catalog and Astro thumbnails were left unchanged.`
-      )
-      return
-   }
 
    logScan('Calculating library fingerprint...')
    const fingerprintResult = await photoLibraryFingerprint(
@@ -333,7 +342,19 @@ export async function runImageScan(options: ImageScanOptions = {}) {
 
    if (storageAPIURL) {
       logScan('Updating the searchable photo catalog...')
-      await indexPhotoCatalog(discoveredPhotos, storageAPIURL)
+      const removedCatalogKeys = await indexPhotoCatalog(
+         discoveredPhotos,
+         storageAPIURL
+      )
+      const currentStorageKeys = new Set(
+         discoveredPhotos.map((photo) => photo.storageKey)
+      )
+      const removedCatalogKeySet = new Set(removedCatalogKeys)
+      const removedCachedKeys = [...previousStorageKeys(cachedScan)].filter(
+         (key) =>
+            !currentStorageKeys.has(key) && !removedCatalogKeySet.has(key)
+      )
+      await deleteOriginals(removedCachedKeys, storageAPIURL)
    }
 
    if (

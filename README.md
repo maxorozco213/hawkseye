@@ -18,8 +18,8 @@ storage and delivery:
 | Garage | Stores full-resolution originals under deterministic object keys. |
 | Cloudflare Tunnel | Provides production ingress without publishing host ports. |
 
-`photo-sync` is a long-running Node/Sharp service. The deployment wrapper also
-runs the same scanner once before building its bootstrap frontend image:
+`photo-sync` is a long-running Node/Sharp service that performs the initial
+reconciliation and watches for later filesystem changes:
 
 ```text
 ./imports
@@ -71,8 +71,6 @@ GARAGE_METRICS_TOKEN=replace-me
 # Required by docker-compose.prod.yml only.
 CLOUDFLARE_TUNNEL_TOKEN=replace-me
 
-# Optional; this is the default.
-PHOTO_SYNC_INTERVAL_SECONDS=10
 ```
 
 Never commit `.env`. Use URL-safe values for the Postgres credentials because
@@ -93,20 +91,18 @@ Fedora CoreOS. The development site is available at
 `http://localhost:4000/healthz`.
 
 The regular development stack starts `photo-sync`, Astro, Go, Postgres, and
-Garage. The one-shot `photo-import` and `pgadmin` services are opt-in Compose
-profiles.
+Garage. The `pgadmin` service is an opt-in Compose profile.
 
 ### Automatic development sync
 
-Place the complete library under `./imports`. `photo-sync` fingerprints the
-library every 10 seconds by default. A change must have the same fingerprint on
-two consecutive polls before it is imported, which avoids scanning files while
-they are still being copied. Astro sees the generated
+Place the complete library under `./imports`. `photo-sync` reconciles it once at
+startup, then Chokidar listens for image, sidecar, directory, and relevant
+frontend-source changes. File writes must remain stable for two seconds and
+library-wide events are debounced before a scan, so a bulk copy results in one
+publication instead of one per file. Astro sees the generated
 `frontend/src/content/` changes directly; no frontend restart is needed.
 
-Set `PHOTO_IMPORT_DIRECTORY` to use another directory and
-`PHOTO_SYNC_INTERVAL_SECONDS` to change the poll interval. Follow the worker
-with:
+Set `PHOTO_IMPORT_DIRECTORY` to use another directory. Follow the worker with:
 
 ```bash
 docker compose logs -f photo-sync
@@ -136,30 +132,6 @@ omitted, the existing `featured: true` sidecar field and top-level
 `imports/featured/` folder behavior is used. Changes to imported images and
 sidecar JSON are detected by `photo-sync`.
 
-### Manual one-shot import
-
-The automatic worker is the normal development path. To force a standalone scan
-for troubleshooting, place the complete library under `./imports`, then run:
-
-```bash
-docker compose stop frontend photo-sync
-docker compose --profile tools run --rm photo-import
-./scripts/docker-up.sh -d photo-sync frontend
-```
-
-On Fedora or Fedora CoreOS, include the SELinux override when invoking the tool
-directly:
-
-```bash
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.fedora.yml \
-  --profile tools run --rm photo-import
-```
-
-Set `PHOTO_IMPORT_DIRECTORY` in `.env` or the command environment to bind a
-directory other than `./imports`.
-
 ## Import library format
 
 Folders become albums and preserve their hierarchy. A photo belongs to every
@@ -179,7 +151,7 @@ imports/
 ```
 
 Supported extensions are JPG/JPEG, PNG, WebP, AVIF, and GIF. Before Garage or
-Postgres is changed, the importer:
+Postgres is changed, the scanner:
 
 1. checks the extension allowlist;
 2. detects the actual image format and requires it to match the extension; and
@@ -239,9 +211,11 @@ The scanner entry point is `frontend/src/scripts/scan-images.ts`. Its discovery
 and cache, metadata, remote-library, generated-content, logging, and shared-type
 code is organized under `frontend/src/scripts/image-scanner/`.
 
-An import upserts discovered records; it does not garbage-collect Garage objects
-or Postgres rows for files missing from a later staging directory. Deleting an
-image is therefore a separate storage/catalog maintenance operation.
+The import library is authoritative. When a source image is removed,
+`photo-sync` removes its Postgres record and relationships, deletes its original
+from Garage, removes its generated thumbnail and album references, and publishes
+a static release without it. Removing every source image publishes an empty
+gallery and clears the managed catalog and originals.
 
 Generated build input lives in ignored `frontend/src/content/`. It contains
 metadata and bounded 1600px WebP derivatives, never the full-resolution
@@ -261,50 +235,52 @@ The wrapper always performs the complete staged deployment:
 
 1. build and start Postgres, Garage, and the backend;
 2. wait for the backend health check;
-3. validate and import `${PHOTO_IMPORT_DIRECTORY:-./imports}`;
-4. generate the bootstrap static catalog and thumbnails;
-5. build the frontend and `photo-sync` images from the checked-out source;
-6. start `photo-sync` and wait for its first atomic static release; and
-7. start the frontend and Cloudflare Tunnel.
+3. build the frontend and `photo-sync` images from the checked-out source;
+4. start `photo-sync`, reconcile `${PHOTO_IMPORT_DIRECTORY:-./imports}`, and
+   wait for its first atomic static release; and
+5. start the frontend and Cloudflare Tunnel.
 
-The staging is intentional: the backend must be healthy before the one-shot
-importer can update Garage and Postgres, and the importer must finish before the
-static frontend is built. The wrapper runs detached, verifies the generated
+The staging is intentional: the backend must be healthy before `photo-sync` can
+update Garage and Postgres, and Nginx does not start until a complete static
+release exists. The wrapper runs detached, verifies the generated release and
 images before replacing the services, and fails unless the frontend, backend,
 `photo-sync`, and tunnel are running the expected images.
 
 The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
 Fedora CoreOS. Run it as the user who owns the checkout and generated content.
 
-The production Dockerfile has separate `importer`, `sync`, and `frontend`
-targets. The GitHub deployment workflow retains master's deployment model: it
-publishes only the backend image, fast-forwards the production checkout to the
-exact master revision, and builds the importer, frontend, and sync targets on
-the deployment host from that revision. Sharp is compiled against Alpine's
-system libvips so the images also run on x86-64 CoreOS VMs that expose only the
-baseline SSE2 CPU feature set.
+The production Dockerfile has separate `sync` and `frontend` targets. The
+frontend image contains Nginx configuration only; generated pages and assets
+live in the shared `static_site` volume. The GitHub deployment workflow retains
+master's deployment model: it publishes only the backend image, fast-forwards
+the production checkout to the exact master revision, and builds the frontend
+and sync targets on the deployment host from that revision. Sharp is compiled
+against Alpine's system libvips so the sync image also runs on x86-64 CoreOS VMs
+that expose only the baseline SSE2 CPU feature set.
 
 Production exposes the site through `cloudflared`; it does not publish Nginx,
 the Go API, Postgres, or Garage on host ports.
 
 ### Automatic production publication
 
-After deployment, `photo-sync` continues polling the complete import library.
-For each stable change it validates and imports the library, then builds Astro
-into `static_site/releases/<fingerprint>`. It fingerprints the inputs again
-after scanning and after building; a mid-run change is retried instead of being
-marked complete. Only a verified build is activated by atomically switching the
-`static_site/current` symlink that Nginx serves.
+After deployment, Chokidar watches the complete import library without scanning
+it on an interval. For each debounced, stable change `photo-sync` validates and
+imports the library, then builds Astro into
+`static_site/releases/<fingerprint>`. It fingerprints the inputs again after
+scanning and after building; a mid-run change schedules another pass instead of
+being marked complete. Only a verified build is activated by atomically
+switching the `static_site/current` symlink that Nginx serves.
 
 A failed validation, import, or build leaves the previous release active. The
 worker stores its last successful fingerprint in `photo_sync_state`, generated
-Astro input in `generated_content`, and retains the current production release
-plus two previous releases in `static_site`.
+Astro input in `generated_content`, and the current production release in
+`static_site`. A readiness marker ensures deployment waits for the current
+worker's initial reconciliation. Superseded releases are removed after the
+atomic switch.
 
-The import directory is the desired static gallery, not an upload queue. A
-missing source file disappears from the next static build, but its existing
-Garage object and Postgres row are not garbage-collected automatically. A
-completely empty import directory preserves the current gallery as a deletion
+The import directory is the desired static gallery, not an upload queue. Files
+removed from it are intentionally deleted from Postgres, Garage, generated
+content, and the next static publication. There is no empty-directory deletion
 safeguard.
 
 ## Access and network boundaries
@@ -314,8 +290,8 @@ safeguard.
 - Nginx checks the cookie before serving pages, assets, or API data.
 - Production Nginx permits browser reads through `/api/` and blocks mutation
   methods.
-- The importer and `photo-sync` reach mutation endpoints over the private
-  Compose network and authenticate with `X-Portfolio-Password`.
+- `photo-sync` reaches mutation endpoints over the private Compose network and
+  authenticates with `X-Portfolio-Password`.
 - Development binds the backend, Postgres, Garage, and optional pgAdmin ports to
   `127.0.0.1` only.
 

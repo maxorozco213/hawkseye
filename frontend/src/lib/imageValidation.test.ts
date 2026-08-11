@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest'
 import { validateImageFile, validateImageFiles } from './imageValidation'
 
 async function temporaryDirectory() {
-   return mkdtemp(join(tmpdir(), 'photo-import-validation-'))
+   return mkdtemp(join(tmpdir(), 'photo-scan-validation-'))
 }
 
-describe('photo import image validation', () => {
+describe('photo scanner image validation', () => {
    it('accepts an image whose decoded format matches its extension', async () => {
       const directory = await temporaryDirectory()
       const imagePath = join(directory, 'photo.jpg')

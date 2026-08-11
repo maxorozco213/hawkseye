@@ -36,24 +36,14 @@ COPY . .
 # Fail if Sharp falls back to its SSE4.2 prebuild or AVIF support is missing.
 RUN node -e "const sharp=require('sharp'); const libraries=process.report.getReport().sharedObjects; if (!libraries.some((path)=>path.includes('/sharp/src/build/Release/'))) throw new Error('Sharp did not load the source-built addon'); if (!sharp.format.heif.input.file) throw new Error('Sharp AVIF input support is unavailable')"
 
-FROM application AS importer
-
-CMD ["pnpm", "run", "scan"]
-
 FROM application AS sync
 
 CMD ["pnpm", "run", "sync"]
 
-FROM application AS build
-
-RUN SKIP_SCAN=true pnpm run build
-
 FROM nginx:alpine AS frontend
 WORKDIR /srv/site
 
-COPY --from=build /app/dist ./releases/bootstrap/
-RUN ln -s releases/bootstrap current
-COPY --from=build /app/nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 8080
 

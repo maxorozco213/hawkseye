@@ -74,7 +74,7 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 	}
 }
 
-func TestAccessControlAllowsHealthAndImporterPassword(t *testing.T) {
+func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 	access := newAccessControl("secret")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -96,7 +96,7 @@ func TestAccessControlAllowsHealthAndImporterPassword(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
-		t.Fatalf("importer status = %d, want %d", response.Code, http.StatusOK)
+		t.Fatalf("sync status = %d, want %d", response.Code, http.StatusOK)
 	}
 }
 

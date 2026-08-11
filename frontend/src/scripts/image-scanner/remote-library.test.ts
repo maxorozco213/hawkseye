@@ -2,7 +2,11 @@ import { mkdtemp, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { syncOriginals } from './remote-library'
+import {
+   deleteOriginals,
+   indexPhotoCatalog,
+   syncOriginals,
+} from './remote-library'
 import type { GeneratedPhoto } from './types'
 
 const temporaryDirectories: string[] = []
@@ -39,9 +43,9 @@ async function photoFixture() {
 afterEach(async () => {
    vi.unstubAllGlobals()
    await Promise.all(
-      temporaryDirectories.splice(0).map((directory) =>
-         rm(directory, { recursive: true, force: true })
-      )
+      temporaryDirectories
+         .splice(0)
+         .map((directory) => rm(directory, { recursive: true, force: true }))
    )
 })
 
@@ -117,5 +121,41 @@ describe('Garage original synchronization', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'HEAD' })
       expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT' })
+   })
+
+   it('returns storage keys deleted during catalog reconciliation', async () => {
+      const fixture = await photoFixture()
+      const fetchMock = vi.fn().mockResolvedValue({
+         ok: true,
+         status: 200,
+         json: async () => ({
+            removedKeys: ['library/album/removed.jpg'],
+         }),
+         text: async () => '',
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const removedKeys = await indexPhotoCatalog(
+         [fixture.photo],
+         'http://backend/api'
+      )
+      expect(removedKeys).toEqual(['library/album/removed.jpg'])
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PUT' })
+   })
+
+   it('treats an already missing Garage object as successfully deleted', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+         ok: false,
+         status: 404,
+         text: async () => 'not found',
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(
+         deleteOriginals(
+            ['library/album/already-gone.jpg'],
+            'http://backend/api'
+         )
+      ).resolves.toBeUndefined()
    })
 })

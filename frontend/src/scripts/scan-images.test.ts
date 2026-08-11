@@ -172,6 +172,80 @@ describe('scan-images', () => {
       }
    })
 
+   it('removes generated photos and albums deleted from the source library', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const removedSource = join(
+            workspace.imageDirectory,
+            'Trips',
+            'Removed',
+            'photo.jpg'
+         )
+         const retainedSource = join(
+            workspace.imageDirectory,
+            'Trips',
+            'Retained',
+            'photo.jpg'
+         )
+         await createImage(removedSource, '#336699')
+         await createImage(retainedSource, '#993366')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const contentDirectory = join(workspace.frontendRoot, 'src', 'content')
+         const removedPhotoDirectory = join(
+            contentDirectory,
+            'photos',
+            photoID('Trips/Removed/photo.jpg')
+         )
+         const removedAlbumDirectory = join(
+            contentDirectory,
+            'albums',
+            'trips',
+            'removed'
+         )
+         await rm(removedSource)
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         expect(existsSync(removedPhotoDirectory)).toBe(false)
+         expect(existsSync(removedAlbumDirectory)).toBe(false)
+         expect((await readManifest(workspace.frontendRoot)).photoCount).toBe(1)
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
+   it('publishes an empty generated library after the final source is removed', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const sourcePath = join(workspace.imageDirectory, 'Trips', 'photo.jpg')
+         await createImage(sourcePath, '#336699')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+         await rm(sourcePath)
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const contentDirectory = join(workspace.frontendRoot, 'src', 'content')
+         expect(
+            await readFile(
+               join(contentDirectory, 'featured', 'index.md'),
+               'utf8'
+            )
+         ).toContain('title: "Featured"')
+         expect(
+            await readFile(
+               join(contentDirectory, '.photo-library-scan.json'),
+               'utf8'
+            )
+         ).toContain('"photoCount": 0')
+         expect(
+            existsSync(join(contentDirectory, 'albums', 'trips', 'index.md'))
+         ).toBe(false)
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
    it('skips unchanged thumbnail work on a cache hit', async () => {
       const workspace = await temporaryWorkspace()
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
