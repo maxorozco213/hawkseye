@@ -1,5 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Gallery, type GalleryImage } from './Gallery'
+import { fetchNextGalleryPage } from 'lib/photoImages'
 import './SearchableGallery.css'
 
 interface SearchableGalleryProps {
@@ -8,6 +9,7 @@ interface SearchableGalleryProps {
    showResultsInitially?: boolean
    resultsHeading?: string
    children?: ReactNode
+   nextPageURL?: string
 }
 
 function searchableValues(image: GalleryImage): string[] {
@@ -40,15 +42,23 @@ export function SearchableGallery({
    showResultsInitially = true,
    resultsHeading,
    children,
+   nextPageURL: initialNextPageURL,
 }: SearchableGalleryProps) {
    const [query, setQuery] = useState('')
+   const [loadedImages, setLoadedImages] = useState(images)
+   const [nextPageURL, setNextPageURL] = useState(initialNextPageURL)
+   const [loadingNextPage, setLoadingNextPage] = useState(false)
+   useEffect(() => {
+      setLoadedImages(images)
+      setNextPageURL(initialNextPageURL)
+   }, [images, initialNextPageURL])
    const visibleImages = useMemo(() => {
       const terms = query
          .toLowerCase()
          .split(/\s+/)
          .map((term) => term.trim())
          .filter(Boolean)
-      return images.filter((image) => {
+      return loadedImages.filter((image) => {
          const values = searchableValues(image).map((value) =>
             value.toLowerCase()
          )
@@ -56,8 +66,20 @@ export function SearchableGallery({
          const matchesQuery = terms.every((term) => haystack.includes(term))
          return matchesQuery
       })
-   }, [images, query])
+   }, [loadedImages, query])
    const showResults = showResultsInitially || query.trim().length > 0
+
+   async function loadNextPage() {
+      if (!nextPageURL || loadingNextPage) return
+      setLoadingNextPage(true)
+      try {
+         const page = await fetchNextGalleryPage(nextPageURL)
+         setLoadedImages((current) => [...current, ...page.images])
+         setNextPageURL(page.nextPageURL)
+      } finally {
+         setLoadingNextPage(false)
+      }
+   }
 
    return (
       <section className="photo-browser" aria-label="Search photos">
@@ -87,7 +109,16 @@ export function SearchableGallery({
                )}
 
                {visibleImages.length > 0 ? (
-                  <Gallery images={visibleImages} />
+                  <>
+                     <Gallery images={visibleImages} />
+                     {nextPageURL && (
+                        <div className="gallery-pagination">
+                           <button type="button" className="gallery-pagination__button" onClick={loadNextPage} disabled={loadingNextPage}>
+                              {loadingNextPage ? 'Loading…' : 'Load more photos'}
+                           </button>
+                        </div>
+                     )}
+                  </>
                ) : (
                   <div className="empty-state">
                      <p>{emptyMessage}</p>

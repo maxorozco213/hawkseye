@@ -13,8 +13,6 @@ export default getViteConfig({
             'src/**/*.test.{ts,tsx}',
             'src/test/**',
             'src/env.d.ts',
-            'src/content.config.ts',
-            'src/scripts/**',
          ],
          reporter: ['text', 'html', 'json-summary'],
          reportsDirectory: './coverage',

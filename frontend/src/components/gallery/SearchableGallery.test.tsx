@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GalleryImage } from './Gallery'
 import { SearchableGallery } from './SearchableGallery'
 
+const { fetchNextGalleryPage } = vi.hoisted(() => ({
+   fetchNextGalleryPage: vi.fn(),
+}))
+
+vi.mock('lib/photoImages', () => ({ fetchNextGalleryPage }))
 vi.mock('./Gallery', () => ({
    Gallery: ({ images }: { images: GalleryImage[] }) => (
       <ul aria-label="Gallery results">
@@ -42,6 +47,28 @@ const images: GalleryImage[] = [
 ]
 
 describe('SearchableGallery', () => {
+   it('loads more photos from the backend after the initial page', async () => {
+      fetchNextGalleryPage.mockResolvedValue({
+         images: [
+            {
+               src: '/forest.jpg',
+               thumbSrc: '/forest-thumb.jpg',
+               alt: 'Forest trail',
+               width: 800,
+               height: 600,
+            },
+         ],
+         nextPageURL: undefined,
+      })
+      const user = userEvent.setup()
+      render(<SearchableGallery images={images} nextPageURL="/api/photos?page=2" />)
+
+      await user.click(screen.getByRole('button', { name: 'Load more photos' }))
+
+      expect(await screen.findByText('Forest trail')).toBeInTheDocument()
+      expect(fetchNextGalleryPage).toHaveBeenCalledWith('/api/photos?page=2')
+   })
+
    it('filters photos using multiple searchable fields', async () => {
       const user = userEvent.setup()
       render(<SearchableGallery images={images} />)

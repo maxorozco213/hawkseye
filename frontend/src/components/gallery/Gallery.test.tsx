@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Gallery, type GalleryImage } from './Gallery'
 
-const { loadPhotoCatalog } = vi.hoisted(() => ({
-   loadPhotoCatalog: vi.fn(),
+const { fetchNextGalleryPage } = vi.hoisted(() => ({
+   fetchNextGalleryPage: vi.fn(),
 }))
 
-vi.mock('lib/photoCatalog', () => ({ loadPhotoCatalog }))
+vi.mock('lib/photoImages', () => ({ fetchNextGalleryPage }))
 vi.mock('lib/imagePreload', () => ({ preloadImage: vi.fn() }))
 vi.mock('./Lightbox', () => ({
    Lightbox: ({
@@ -55,7 +55,7 @@ const images: GalleryImage[] = [
 ]
 
 describe('Gallery', () => {
-   beforeEach(() => loadPhotoCatalog.mockReset().mockResolvedValue(new Map()))
+   beforeEach(() => fetchNextGalleryPage.mockReset())
 
    it('opens from the keyboard, navigates, and closes', async () => {
       const user = userEvent.setup()
@@ -75,19 +75,27 @@ describe('Gallery', () => {
       expect(document.body).not.toHaveClass('lightbox-open')
    })
 
-   it('uses full-size URLs returned by the live catalog', async () => {
-      loadPhotoCatalog.mockResolvedValue(
-         new Map([['library/one.jpg', '/api/v1/photos/library/one.jpg']])
-      )
+   it('loads the next page from the backend and appends it', async () => {
+      fetchNextGalleryPage.mockResolvedValue({
+         images: [
+            {
+               key: 'library/three.jpg',
+               src: '/three.jpg',
+               thumbSrc: '/three-thumb.jpg',
+               alt: 'Third photo',
+               width: 800,
+               height: 600,
+            },
+         ],
+         nextPageURL: undefined,
+      })
       const user = userEvent.setup()
-      render(<Gallery images={images} />)
+      render(<Gallery images={images} nextPageURL="/api/photos?page=2" />)
 
-      await waitFor(() => expect(loadPhotoCatalog).toHaveBeenCalledOnce())
-      await user.click(screen.getByRole('button', { name: 'View First photo' }))
+      await user.click(screen.getByRole('button', { name: 'Load more photos' }))
 
-      expect(screen.getByRole('dialog')).toHaveTextContent(
-         '/api/v1/photos/library/one.jpg'
-      )
+      await waitFor(() => expect(screen.getByAltText('Third photo')).toBeInTheDocument())
+      expect(fetchNextGalleryPage).toHaveBeenCalledWith('/api/photos?page=2')
    })
 
    it('removes thumbnails that fail to load', () => {

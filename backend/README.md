@@ -1,99 +1,47 @@
 # Photo Portfolio Backend
 
-The Go backend is the private runtime API for the portfolio. It owns the shared
-password gate, stores catalog data in Postgres, and streams full-resolution
-objects from Garage. Static pages and thumbnails are built by the frontend
-`photo-sync` service; the backend does not render the site.
+The Go backend is the private catalog and media runtime behind the Astro SSR
+frontend. It owns access control, Postgres catalog queries, generation
+publication, paginated JSON, and Garage streaming. It renders only the access
+login form; portfolio page HTML is rendered by Astro.
 
-## Supported routes
+## Routes
 
-Access and health:
-
-- `GET /healthz` checks the backend's required dependencies, including Postgres
-  and Garage.
-- `GET /access/login` renders the shared-password form.
-- `POST /access/login` verifies `SITE_PASSWORD` and creates the access cookie.
-- `POST /access/logout` removes the cookie.
-- `GET /access/check` is used by Astro development middleware and production
-  Nginx.
-
-Photo reads:
-
-- `GET /api/v1/photos` returns the Postgres-backed catalog.
-- `HEAD /api/v1/photos/{object-key...}` returns object metadata.
-- `GET /api/v1/photos/{object-key...}` streams an original from Garage.
-
-Private import and maintenance routes:
-
-- `PUT /api/v1/photos/index` reconciles the authoritative catalog and albums,
-  deleting removed originals from Garage before removing their Postgres rows
-  and returning the deleted storage keys.
-- `PUT /api/v1/photos/{object-key...}` stores an original at a deterministic
-  key.
-- `POST /api/v1/photos` accepts multipart uploads.
-- `DELETE /api/v1/photos/{object-key...}` deletes an object from Garage.
-
-All routes except `/healthz` and `/access/*` require either the signed access
-cookie or the site password in `X-Portfolio-Password`. Production Nginx exposes
-only read methods under `/api/`; `photo-sync` uses the mutation routes over the
-private Compose network.
-
-Multipart uploads accept at most 50 raster files, 50 MiB per file, and 256 MiB
-per request. The production sync workflow is preferred because it also
-validates and decodes images, indexes metadata, and generates frontend content.
+- `GET /healthz` — dependency health check.
+- `GET /access/login`, `POST /access/login`, `POST /access/logout` — shared
+  password gate.
+- `GET /api/v1/portfolio/home`, `/api/v1/portfolio/albums`,
+  `/api/v1/portfolio/albums/{path...}`, and `/api/v1/portfolio/search` — Astro
+  page-data endpoints. The short `GET /api/photos` endpoint handles browser
+  pagination.
+- `GET|HEAD /media/original/{key...}` and `/media/thumbnail/{key...}` —
+  authenticated catalog-resolved Garage media with ETags.
+- `GET /api/v1/photos` and legacy `/api/v1/photos/{key...}` — compatibility
+  API and original reads.
+- `/private/v1/*` — generator-only catalog, object, and generation endpoints;
+  protected by the same private password header on the Compose network.
 
 ## Configuration
 
-Required:
+Required: `SITE_PASSWORD`, `GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`.
 
-- `GARAGE_ACCESS_KEY`
-- `GARAGE_SECRET_KEY`
-- `SITE_PASSWORD`
+Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
+`AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`,
+`GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`).
 
-Optional settings and defaults:
+Migrations are embedded in the binary and run when Postgres connects. The
+generation-aware schema preserves existing `storage_key` values while adding
+source paths, immutable media keys, fingerprints, dimensions, and staged
+generation state.
 
-| Variable | Default |
-| --- | --- |
-| `AUTH_HTTP_PORT` | `4000` |
-| `AUTH_DATABASE_URL` | `postgres://auth@db:5432/auth?sslmode=disable` |
-| `AUTH_LOG_LEVEL` | `info` |
-| `AUTH_SHUTDOWN_TIMEOUT_SECONDS` | `10` |
-| `GARAGE_S3_ENDPOINT` | `http://garage:3900` |
-| `GARAGE_S3_REGION` | `garage` |
-| `GARAGE_BUCKET` | `photos` |
-
-Database migrations are embedded in the binary and run when the Postgres
-adapter connects. `/healthz` is unhealthy if either Postgres or Garage is
-unavailable.
-
-## Run with Compose
-
-From the repository root:
+## Local checks
 
 ```bash
-./scripts/docker-up.sh --build -d
-curl --fail http://localhost:4000/healthz
-```
-
-The development Compose file binds port 4000 to `127.0.0.1`. The production
-Compose file exposes it only to the internal network.
-
-## Verify the backend
-
-```bash
-cd backend
 gofmt -w ./cmd ./internal
 go test ./...
 go build ./...
 ```
 
-## Code layout
-
-```text
-backend/
-├── cmd/main.go                 # composition and graceful shutdown
-├── internal/core/interfaces/  # storage and service ports
-├── internal/core/models/      # photo and catalog models
-├── internal/core/services/    # service behavior and dependency health
-└── internal/adapters/         # HTTP, Postgres, Garage, token, and logging
-```
+The backend image has no portfolio template or static-asset bundle. Astro
+builds its SSR server separately, and photo bytes are resolved only through
+the authenticated media routes.

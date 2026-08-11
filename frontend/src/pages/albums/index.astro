@@ -1,26 +1,16 @@
 ---
-import type { CollectionEntry } from 'astro:content'
-import { getCollection } from 'astro:content'
-import Layout from '../../layouts/Layout.astro'
 import AlbumCard from '../../components/albums/AlbumCard.astro'
 import { SearchableGallery } from '../../components/gallery/SearchableGallery'
-import { parentAlbumID } from '../../lib/albumHierarchy'
-import { buildGalleryImages } from '../../lib/photoLibrary'
+import Layout from '../../layouts/Layout.astro'
+import { fetchPortfolio } from '../../lib/portfolioServer'
+import { galleryImage } from '../../lib/photoImages'
+import type { AlbumsPage } from '../../lib/portfolioTypes'
 
-const albums = await getCollection('albums')
-const photos = (await getCollection('photos')).sort(
-   (left, right) =>
-      (right.data.date?.getTime() ?? 0) - (left.data.date?.getTime() ?? 0)
-)
-const galleryImages = await buildGalleryImages(photos)
-
-const rootAlbums = albums
-   .filter((album) => parentAlbumID(album.id) === undefined)
-   .sort((left: CollectionEntry<'albums'>, right: CollectionEntry<'albums'>) =>
-      left.data.title.localeCompare(right.data.title, undefined, {
-         sensitivity: 'base',
-      })
-   )
+const response = await fetchPortfolio(Astro, '/api/v1/portfolio/albums')
+if (response.status === 401) return Astro.redirect('/access/login')
+if (!response.ok) throw new Error(`portfolio albums: ${response.status}`)
+const page = await response.json() as AlbumsPage
+const galleryImages = (page.photos ?? []).map(galleryImage)
 ---
 
 <Layout
@@ -40,6 +30,7 @@ const rootAlbums = albums
          images={galleryImages}
          emptyMessage="No photos indexed yet."
          showResultsInitially={false}
+         nextPageURL={page.nextPage}
          client:load
       />
 
@@ -49,26 +40,25 @@ const rootAlbums = albums
             <p>Choose a folder to browse its albums and photographs.</p>
          </header>
 
-         {
-            rootAlbums.length > 0 ? (
-               <div class="album-grid">
-                  {rootAlbums.map((album, index) => (
-                     <AlbumCard
-                        slug={album.id}
-                        title={album.data.title}
-                        date={album.data.date}
-                        cover={album.data.cover}
-                        photoCount={album.data.photoCount}
-                        priority={index < 2}
-                     />
-                  ))}
-               </div>
-            ) : (
-               <div class="empty-state">
-                  <p>No albums yet.</p>
-               </div>
-            )
-         }
+         {page.albums.length > 0 ? (
+            <div class="album-grid">
+               {page.albums.map((album, index) => (
+                  <AlbumCard
+                     slug={album.path}
+                     title={album.title}
+                     description={album.description}
+                     date={album.date ? new Date(album.date) : undefined}
+                     cover={album.coverKey}
+                     photoCount={album.photoCount}
+                     priority={index < 2}
+                  />
+               ))}
+            </div>
+         ) : (
+            <div class="empty-state">
+               <p>No albums yet.</p>
+            </div>
+         )}
       </section>
    </main>
 </Layout>

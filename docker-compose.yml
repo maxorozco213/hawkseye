@@ -5,54 +5,20 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./frontend:/app
-      - frontend_node_modules:/app/node_modules
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
       API_PROXY_TARGET: http://backend:4000
       ASTRO_USE_POLLING: ${ASTRO_USE_POLLING:-true}
-      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-1}
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
+    ports:
+      - "127.0.0.1:8080:3000"
     depends_on:
       backend:
         condition: service_healthy
-      photo-sync:
-        condition: service_healthy
-
-  photo-sync:
-    restart: unless-stopped
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile.dev
-    command: ["pnpm", "run", "sync"]
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
-      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
-      - photo_sync_state:/state
-    environment:
-      IMAGE_DIRECTORY: /imports
-      PHOTO_STORAGE_API_URL: http://backend:4000/api
-      PHOTO_SYNC_STATE_DIRECTORY: /state
-      PHOTO_SYNC_RUN_ID: ${PHOTO_SYNC_RUN_ID:-standalone}
-      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
-      HOST_UID: ${HOST_UID:-1000}
-      HOST_GID: ${HOST_GID:-1000}
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "test ! -f /state/error && test -f /state/ready && test -d /app/src/content/photos && test -f /app/src/content/featured/index.md"]
-      interval: 5s
-      timeout: 3s
-      retries: 360
-      start_period: 10s
+      - frontend_astro:/app/.astro
 
   backend:
     build:
@@ -68,6 +34,8 @@ services:
       GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in .env}
       GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in .env}
       GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
+      HOST_UID: ${HOST_UID:-1000}
+      HOST_GID: ${HOST_GID:-1000}
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
@@ -86,6 +54,26 @@ services:
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 
+  generator:
+    build:
+      context: ./generator
+      dockerfile: Dockerfile
+    command: ["pnpm", "run", "start"]
+    volumes:
+      - ./generator/src:/app/src:ro
+      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
+      - generator_state:/state
+    environment:
+      IMAGE_DIRECTORY: /imports
+      GENERATOR_BACKEND_URL: http://backend:4000
+      GENERATOR_STATE_DIRECTORY: /state
+      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
+      THUMBNAIL_VERSION: ${THUMBNAIL_VERSION:-sharp-webp-v1}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
   db:
     image: postgres:16-alpine
     environment:
@@ -97,11 +85,7 @@ services:
     volumes:
       - auth_db_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "PGPASSWORD=$${POSTGRES_PASSWORD} psql -U $${POSTGRES_USER} -d $${POSTGRES_DB} -c 'SELECT 1' >/dev/null",
-        ]
+      test: ["CMD-SHELL", "PGPASSWORD=$${POSTGRES_PASSWORD} psql -U $${POSTGRES_USER} -d $${POSTGRES_DB} -c 'SELECT 1' >/dev/null"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -123,10 +107,10 @@ services:
     entrypoint: ["/garage"]
     command: ["server", "--single-node", "--default-bucket"]
     ports:
-      - "127.0.0.1:3900:3900" # S3-compatible API
-      - "127.0.0.1:3901:3901" # Garage RPC
-      - "127.0.0.1:3902:3902" # Static website API
-      - "127.0.0.1:3903:3903" # Admin API
+      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3901:3901"
+      - "127.0.0.1:3902:3902"
+      - "127.0.0.1:3903:3903"
     environment:
       GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in .env}
       GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in .env}
@@ -145,9 +129,10 @@ services:
       start_period: 10s
 
 volumes:
+  frontend_node_modules:
+  frontend_astro:
   auth_db_data:
   garage_data:
+  generator_state:
   go_mod_cache:
   go_build_cache:
-  frontend_node_modules:
-  photo_sync_state:

@@ -20,8 +20,8 @@ COPY . .
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-EXPOSE 8080
+EXPOSE 3000
 
 # Serve Astro thumbnails and proxy full-image API requests to Go.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["pnpm", "exec", "astro", "dev", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["pnpm", "exec", "astro", "dev", "--host", "0.0.0.0", "--port", "3000"]

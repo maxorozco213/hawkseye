@@ -6,37 +6,27 @@ project_directory=$(cd -- "$script_directory/.." && pwd)
 cd "$project_directory"
 
 usage() {
-  echo "Usage: $0 [--pull-backend]" >&2
+  echo "Usage: $0 [--pull-backend] [--pull-generator] [--pull-frontend]" >&2
 }
 
 pull_backend=0
-case "${1:-}" in
-  "")
-    ;;
-  --pull-backend)
-    pull_backend=1
-    shift
-    ;;
-  -h|--help)
-    usage
-    exit 0
-    ;;
-  *)
-    usage
-    exit 2
-    ;;
-esac
-
-if [[ "$#" -ne 0 ]]; then
-  usage
-  exit 2
-fi
+pull_generator=0
+pull_frontend=0
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --pull-backend) pull_backend=1 ;;
+    --pull-generator) pull_generator=1 ;;
+    --pull-frontend) pull_frontend=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 2 ;;
+  esac
+  shift
+done
 
 if ! docker compose version >/dev/null 2>&1; then
   echo "Docker with the Compose plugin is required" >&2
   exit 1
 fi
-
 if ! docker info >/dev/null 2>&1; then
   echo "The current user cannot access the Docker daemon" >&2
   exit 1
@@ -51,179 +41,105 @@ compose() {
   docker compose "${compose_files[@]}" "$@" </dev/null
 }
 
-photo_sync_timeout=${PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS:-1200}
-if [[ ! "$photo_sync_timeout" =~ ^[1-9][0-9]*$ ]]; then
-  echo "PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS must be a positive integer" >&2
+if [[ "$pull_backend" -eq 1 && -z "${PHOTO_PORTFOLIO_BACKEND_IMAGE:-}" ]]; then
+  echo "PHOTO_PORTFOLIO_BACKEND_IMAGE is required with --pull-backend" >&2
   exit 2
 fi
-photo_sync_run_id="deploy-$(date +%s)-$$"
-export PHOTO_SYNC_RUN_ID=$photo_sync_run_id
+if [[ "$pull_generator" -eq 1 && -z "${PHOTO_PORTFOLIO_GENERATOR_IMAGE:-}" ]]; then
+  echo "PHOTO_PORTFOLIO_GENERATOR_IMAGE is required with --pull-generator" >&2
+  exit 2
+fi
+if [[ "$pull_frontend" -eq 1 && -z "${PHOTO_PORTFOLIO_FRONTEND_IMAGE:-}" ]]; then
+  echo "PHOTO_PORTFOLIO_FRONTEND_IMAGE is required with --pull-frontend" >&2
+  exit 2
+fi
 
-show_photo_sync_diagnostics() {
-  echo "Photo sync status:" >&2
-  compose ps photo-sync >&2 || true
-  echo "Recent photo sync logs:" >&2
-  compose logs --no-color --tail 200 photo-sync >&2 || true
-}
-
-wait_for_photo_sync_release() {
-  local container=$1
-  local timeout=$2
-  local run_id=$3
-  local deadline=$((SECONDS + timeout))
-
-  while (( SECONDS < deadline )); do
-    local state
-    state=$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null || true)
-    if [[ "$state" != "running" ]]; then
-      echo "Deployment failed: photo-sync stopped before publishing a release" >&2
-      show_photo_sync_diagnostics
-      return 1
-    fi
-
-    local restart_count
-    restart_count=$(docker inspect --format '{{.RestartCount}}' "$container" 2>/dev/null || true)
-    if [[ "$restart_count" =~ ^[1-9][0-9]*$ ]]; then
-      echo "Deployment failed: photo-sync restarted before publishing a release" >&2
-      show_photo_sync_diagnostics
-      return 1
-    fi
-
-    if docker exec "$container" sh -c \
-      'test -f /state/error && [ "$(head -n 1 /state/error)" = "$1" ]' \
-      sh "$run_id"; then
-      echo "Deployment failed: photo-sync reported an initial reconciliation error" >&2
-      docker exec "$container" sh -c 'cat /state/error' >&2 || true
-      show_photo_sync_diagnostics
-      return 1
-    fi
-
-    if docker exec "$container" sh -c \
-      'test -f /state/ready && [ "$(head -n 1 /state/ready)" = "$1" ] && test -f /site/current/index.html' \
-      sh "$run_id"; then
-      return 0
-    fi
-
-    sleep 2
-  done
-
-  echo "Deployment failed: photo-sync did not publish within ${timeout} seconds" >&2
-  show_photo_sync_diagnostics
-  return 1
-}
-
-frontend_image=photo-portfolio-prod-frontend:local
-photo_sync_image=photo-portfolio-prod-photo-sync:local
 if [[ "$pull_backend" -eq 1 ]]; then
-  if [[ -z "${PHOTO_PORTFOLIO_BACKEND_IMAGE:-}" ]]; then
-    echo "PHOTO_PORTFOLIO_BACKEND_IMAGE is required with --pull-backend" >&2
-    exit 2
-  fi
   backend_image=$PHOTO_PORTFOLIO_BACKEND_IMAGE
 else
   backend_image=photo-portfolio-prod-backend:local
-  export PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image
 fi
-
-mkdir -p frontend/src/content
+if [[ "$pull_generator" -eq 1 ]]; then
+  generator_image=$PHOTO_PORTFOLIO_GENERATOR_IMAGE
+else
+  generator_image=photo-portfolio-prod-generator:local
+fi
+if [[ "$pull_frontend" -eq 1 ]]; then
+  frontend_image=$PHOTO_PORTFOLIO_FRONTEND_IMAGE
+else
+  frontend_image=photo-portfolio-prod-frontend:local
+fi
+export PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image
+export PHOTO_PORTFOLIO_GENERATOR_IMAGE=$generator_image
+export PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image
 
 compose config --quiet
 
 if [[ "$pull_backend" -eq 1 ]]; then
   echo "Pulling backend image: $backend_image"
   compose pull backend
-  compose up -d --no-build --wait --wait-timeout 180 db garage backend
 else
-  echo "Building the backend and starting its dependencies..."
-  compose up -d --build --wait --wait-timeout 180 db garage backend
+  echo "Building backend image..."
+  compose build backend
 fi
 
-echo "Building the frontend and photo sync service..."
-compose build frontend photo-sync
-
-docker run --rm --add-host backend:127.0.0.1 --entrypoint nginx \
-  "$frontend_image" -t
-
-echo "Starting photo sync and waiting for the first atomic static release..."
-compose up -d --no-build --no-deps --force-recreate photo-sync
-
-photo_sync_container=$(compose ps -q photo-sync)
-if [[ -z "$photo_sync_container" ]]; then
-  echo "Deployment failed: photo-sync container was not created" >&2
-  show_photo_sync_diagnostics
-  exit 1
+if [[ "$pull_generator" -eq 1 ]]; then
+  echo "Pulling generator image: $generator_image"
+  compose pull generator
+else
+  echo "Building generator image..."
+  compose build generator
 fi
 
-expected_photo_sync=$(docker image inspect --format '{{.Id}}' "$photo_sync_image")
-actual_photo_sync=$(docker inspect --format '{{.Image}}' "$photo_sync_container")
-if [[ "$expected_photo_sync" != "$actual_photo_sync" ]]; then
-  echo "Deployment failed: photo-sync is not running the newly built image" >&2
-  show_photo_sync_diagnostics
-  exit 1
+if [[ "$pull_frontend" -eq 1 ]]; then
+  echo "Pulling frontend image: $frontend_image"
+  compose pull frontend
+else
+  echo "Building frontend image..."
+  compose build frontend
 fi
 
-wait_for_photo_sync_release \
-  "$photo_sync_container" "$photo_sync_timeout" "$photo_sync_run_id"
+echo "Starting Postgres, Garage, Go API, and Astro SSR frontend..."
+compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 
-if ! asset_counts=$(docker exec "$photo_sync_container" sh -eu -c '
-  test -d /site/current
-  webp=$(find /site/current/ -type f -name "*.webp" | wc -l)
-  html=$(find /site/current/ -type f -name "*.html" | wc -l)
-  printf "%s %s\n" "$webp" "$html"
-'); then
-  echo "Deployment failed: could not inspect the generated static release" >&2
-  show_photo_sync_diagnostics
-  exit 1
-fi
-read -r frontend_webp frontend_html <<<"$asset_counts"
-if [[ ! "$frontend_webp" =~ ^[0-9]+$ ]]; then
-  echo "Deployment failed: could not count generated WebP assets" >&2
-  exit 1
-fi
-if [[ ! "$frontend_html" =~ ^[0-9]+$ || "$frontend_html" -eq 0 ]]; then
-  echo "Deployment failed: the static release contains no generated HTML pages" >&2
-  exit 1
-fi
+echo "Starting the generator in the background..."
+compose up -d --no-build --no-deps --force-recreate generator
 
-echo "Starting the production services..."
-if ! compose up -d --no-build --remove-orphans --wait --wait-timeout 180 \
-  db garage backend photo-sync frontend cloudflared; then
-  echo "Deployment failed while starting the production services" >&2
-  compose ps >&2 || true
-  show_photo_sync_diagnostics
-  exit 1
-fi
+echo "Starting the tunnel..."
+compose up -d --no-build --remove-orphans cloudflared
 
-for service in frontend backend photo-sync cloudflared; do
+for service in backend frontend generator cloudflared; do
   container=$(compose ps -q "$service")
   if [[ -z "$container" || "$(docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
+    compose ps >&2 || true
+    compose logs --no-color --tail 100 "$service" >&2 || true
     exit 1
   fi
 done
 
-frontend_container=$(compose ps -q frontend)
-backend_container=$(compose ps -q backend)
-photo_sync_container=$(compose ps -q photo-sync)
-expected_frontend=$(docker image inspect --format '{{.Id}}' "$frontend_image")
 expected_backend=$(docker image inspect --format '{{.Id}}' "$backend_image")
-expected_photo_sync=$(docker image inspect --format '{{.Id}}' "$photo_sync_image")
-actual_frontend=$(docker inspect --format '{{.Image}}' "$frontend_container")
+expected_generator=$(docker image inspect --format '{{.Id}}' "$generator_image")
+expected_frontend=$(docker image inspect --format '{{.Id}}' "$frontend_image")
+backend_container=$(compose ps -q backend)
+generator_container=$(compose ps -q generator)
+frontend_container=$(compose ps -q frontend)
 actual_backend=$(docker inspect --format '{{.Image}}' "$backend_container")
-actual_photo_sync=$(docker inspect --format '{{.Image}}' "$photo_sync_container")
+actual_generator=$(docker inspect --format '{{.Image}}' "$generator_container")
+actual_frontend=$(docker inspect --format '{{.Image}}' "$frontend_container")
 
-if [[ "$expected_frontend" != "$actual_frontend" ]]; then
-  echo "Deployment failed: frontend is not running the newly built image" >&2
-  exit 1
-fi
 if [[ "$expected_backend" != "$actual_backend" ]]; then
   echo "Deployment failed: backend is not running the expected image" >&2
   exit 1
 fi
-if [[ "$expected_photo_sync" != "$actual_photo_sync" ]]; then
-  echo "Deployment failed: photo-sync is not running the newly built image" >&2
+if [[ "$expected_generator" != "$actual_generator" ]]; then
+  echo "Deployment failed: generator is not running the expected image" >&2
+  exit 1
+fi
+if [[ "$expected_frontend" != "$actual_frontend" ]]; then
+  echo "Deployment failed: frontend is not running the expected image" >&2
   exit 1
 fi
 
-compose ps frontend backend photo-sync cloudflared
-echo "Deployment verified: $frontend_webp WebP assets and $frontend_html HTML pages."
+compose ps frontend backend generator cloudflared
+echo "Deployment verified: Astro SSR frontend, Go API, and Sharp generator are running."

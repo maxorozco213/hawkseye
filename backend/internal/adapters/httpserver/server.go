@@ -24,11 +24,19 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger) *http.Server {
+func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) *http.Server {
 	mux := http.NewServeMux()
 	access := newAccessControl(sitePassword)
 	access.register(mux)
-
+	portfolioCatalog := interfaces.PortfolioCatalog(newEmptyPortfolioCatalog())
+	if len(catalogs) > 0 && catalogs[0] != nil {
+		portfolioCatalog = catalogs[0]
+	}
+	registerPortfolioAPIRoutes(mux, portfolioCatalog, logger)
+	registerMediaRoutes(mux, portfolioCatalog, photoService, logger)
+	if generationRepository, ok := portfolioCatalog.(interfaces.GenerationRepository); ok {
+		registerGenerationRoutes(mux, generationRepository, photoService, logger)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

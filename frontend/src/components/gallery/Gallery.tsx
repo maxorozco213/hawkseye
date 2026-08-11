@@ -8,7 +8,7 @@ import {
 	type KeyboardEvent,
 } from 'react';
 import { preloadImage } from 'lib/imagePreload';
-import { loadPhotoCatalog } from 'lib/photoCatalog';
+import { fetchNextGalleryPage } from 'lib/photoImages';
 import { Lightbox } from './Lightbox';
 
 export interface GalleryImage {
@@ -29,6 +29,7 @@ export interface GalleryImage {
 
 interface GalleryProps {
 	images: GalleryImage[];
+	nextPageURL?: string;
 }
 
 interface GalleryLayout {
@@ -38,20 +39,10 @@ interface GalleryLayout {
 
 const MAX_GALLERY_COLUMN_WIDTH = 360;
 
-function applyCatalogURLs(
-	images: GalleryImage[],
-	urls: ReadonlyMap<string, string>
-) {
-	return images.map((image) => {
-		const catalogURL = image.key ? urls.get(image.key) : undefined;
-		return catalogURL && catalogURL !== image.src
-			? { ...image, src: catalogURL }
-			: image;
-	});
-}
-
-export function Gallery({ images }: GalleryProps) {
+export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
+	const [nextPageURL, setNextPageURL] = useState(initialNextPageURL);
+	const [loadingNextPage, setLoadingNextPage] = useState(false);
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 	const [galleryLayout, setGalleryLayout] = useState<GalleryLayout | null>(
 		images.length === 1
@@ -62,30 +53,12 @@ export function Gallery({ images }: GalleryProps) {
 	const galleryRef = useRef<HTMLDivElement | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
-	const catalogURLs = useRef<ReadonlyMap<string, string>>(new Map());
-
 	// Reset visible images and close lightbox if the source data changes
 	useEffect(() => {
-		setVisibleImages(applyCatalogURLs(images, catalogURLs.current));
+		setVisibleImages(images);
+		setNextPageURL(initialNextPageURL);
 		setLightboxIndex(null);
-	}, [images]);
-
-	// Resolve full-size URLs from the live Go/Postgres catalog. Astro thumbnail
-	// URLs remain untouched and continue to be served by the frontend.
-	useEffect(() => {
-		let active = true;
-		loadPhotoCatalog()
-			.then((urls) => {
-				if (!active) return;
-				catalogURLs.current = urls;
-				setVisibleImages((current) => applyCatalogURLs(current, urls));
-			})
-			.catch(() => undefined);
-
-		return () => {
-			active = false;
-		};
-	}, []);
+	}, [images, initialNextPageURL]);
 
 	// Apply scroll locking after the lightbox render, outside the click event's critical path.
 	useEffect(() => {
@@ -205,6 +178,18 @@ export function Gallery({ images }: GalleryProps) {
 		});
 	}, []);
 
+	const loadNextPage = useCallback(async () => {
+		if (!nextPageURL || loadingNextPage) return;
+		setLoadingNextPage(true);
+		try {
+			const page = await fetchNextGalleryPage(nextPageURL);
+			setVisibleImages((current) => [...current, ...page.images]);
+			setNextPageURL(page.nextPageURL);
+		} finally {
+			setLoadingNextPage(false);
+		}
+	}, [loadingNextPage, nextPageURL]);
+
 	// Keep the large thumbnail grid out of the lightbox selection render path.
 	const galleryItems = useMemo(
 		() => visibleImages.map((image: GalleryImage, index: number) => (
@@ -260,6 +245,14 @@ export function Gallery({ images }: GalleryProps) {
 					{galleryItems}
 				</div>
 			</div>
+
+			{nextPageURL && (
+				<div className="gallery-pagination">
+					<button type="button" className="gallery-pagination__button" onClick={loadNextPage} disabled={loadingNextPage}>
+						{loadingNextPage ? 'Loading…' : 'Load more photos'}
+					</button>
+				</div>
+			)}
 
 			{lightboxIndex !== null && visibleImages[lightboxIndex] && (
 				<Lightbox

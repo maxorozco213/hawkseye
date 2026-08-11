@@ -1,15 +1,11 @@
 ---
-interface StaticImageMetadata {
-   src: string
-   width: number
-   height: number
-}
+import { albumCoverURL } from 'lib/photoImages'
 
 interface Props {
    slug: string
    title: string
    description?: string
-   date: Date
+   date?: Date
    cover?: string
    photoCount?: number
    priority?: boolean
@@ -25,69 +21,30 @@ const {
    priority = false,
 } = Astro.props
 
-const formattedDate = new Intl.DateTimeFormat('en-US', {
-   year: 'numeric',
-   month: 'long',
-}).format(date)
-
-// Import all images from album folders
-const allAlbumImages: Record<string, { default: StaticImageMetadata }> =
-   import.meta.glob(
-      '/src/content/albums/**/images/*.{jpg,jpeg,png,webp,avif,gif}',
-      { eager: true }
-   )
-
-let coverImage: StaticImageMetadata | null = null
-
-if (cover) {
-   // Normalize the cover path - remove leading ./ if present
-   const normalizedCover = cover.startsWith('./') ? cover.slice(2) : cover
-
-   // Build the expected path for this album's cover image
-   const expectedPath = `/src/content/albums/${slug}/${normalizedCover}`
-
-   // Find the matching image - check for exact match first, then fallback to filename match
-   const imageEntry = Object.entries(allAlbumImages).find(([path]) => {
-      // Exact path match
-      if (path === expectedPath) return true
-      // Match by album slug and filename
-      const filename = normalizedCover.split('/').pop()
-      if (!filename) return false
-      return path.includes(`/albums/${slug}/`) && path.endsWith(`/${filename}`)
-   })
-
-   if (imageEntry) {
-      coverImage = imageEntry[1].default
-   } else {
-      console.warn(
-         `Album "${title}": cover image not found. Expected: ${expectedPath}`
-      )
-   }
-}
+const formattedDate = date
+   ? new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long' }).format(date)
+   : ''
+const coverURL = albumCoverURL({ path: slug, title, coverKey: cover })
 ---
 
 <a href={`/albums/${slug}/`} class="album-card">
-   {
-      coverImage ? (
-         <img
-            src={coverImage.src}
-            alt={`Cover image for ${title}`}
-            class="album-card__image"
-            width={coverImage.width}
-            height={coverImage.height}
-            loading={priority ? 'eager' : 'lazy'}
-            {...(priority
-               ? { fetchpriority: 'high' as const }
-               : { fetchpriority: 'auto' as const })}
-            decoding="async"
-         />
-      ) : (
-         <div
-            class="album-card__image album-card__image--placeholder"
-            aria-label={`Cover image for ${title} is missing`}
-         />
-      )
-   }
+   {coverURL ? (
+      <img
+         src={coverURL}
+         alt={`Cover image for ${title}`}
+         class="album-card__image"
+         width="1600"
+         height="1067"
+         loading={priority ? 'eager' : 'lazy'}
+         fetchpriority={priority ? 'high' : 'auto'}
+         decoding="async"
+      />
+   ) : (
+      <div
+         class="album-card__image album-card__image--placeholder"
+         aria-label={`Cover image for ${title} is missing`}
+      />
+   )}
    <div class="album-card__overlay">
       <h2 class="album-card__title">{title}</h2>
       <p class="album-card__meta">

@@ -1,10 +1,8 @@
 services:
-  photo-sync:
+  generator:
     volumes:
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
-      - ./frontend/src/content:/app/src/content:Z
-      - photo_sync_state:/state
-      - static_site:/site
+      - generator_state:/state
 
   garage:
     volumes:

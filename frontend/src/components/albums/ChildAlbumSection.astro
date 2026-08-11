@@ -1,9 +1,9 @@
 ---
-import type { CollectionEntry } from 'astro:content'
 import AlbumCard from './AlbumCard.astro'
+import type { CatalogAlbum } from 'lib/portfolioTypes'
 
 interface Props {
-   albums: CollectionEntry<'albums'>[]
+   albums: CatalogAlbum[]
 }
 
 const { albums } = Astro.props
@@ -14,18 +14,17 @@ const { albums } = Astro.props
       <h2 id="child-albums-title">Albums</h2>
    </header>
    <div class="album-grid">
-      {
-         albums.map((album, index) => (
-            <AlbumCard
-               slug={album.id}
-               title={album.data.title}
-               date={album.data.date}
-               cover={album.data.cover}
-               photoCount={album.data.photoCount}
-               priority={index < 2}
-            />
-         ))
-      }
+      {albums.map((album, index) => (
+         <AlbumCard
+            slug={album.path}
+            title={album.title}
+            description={album.description}
+            date={album.date ? new Date(album.date) : undefined}
+            cover={album.coverKey}
+            photoCount={album.photoCount}
+            priority={index < 2}
+         />
+      ))}
    </div>
 </section>
 

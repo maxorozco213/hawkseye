@@ -23,5 +23,49 @@ func (n *Noop) IndexPhotos(context.Context, users.PhotoIndex) error {
 }
 
 func (n *Noop) ListPhotos(context.Context) ([]users.CatalogPhoto, error) {
-	return nil, errors.New("photo catalog not available")
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) ListPhotosPage(context.Context, int, int) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) ListAlbums(context.Context) ([]users.CatalogAlbum, error) {
+	return []users.CatalogAlbum{}, nil
+}
+
+func (n *Noop) FindAlbum(context.Context, string) (users.CatalogAlbum, error) {
+	return users.CatalogAlbum{}, users.ErrNotFound
+}
+
+func (n *Noop) ListAlbumChildren(context.Context, string) ([]users.CatalogAlbum, error) {
+	return []users.CatalogAlbum{}, nil
+}
+
+func (n *Noop) ListAlbumPhotos(context.Context, string) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) ListAlbumPhotosPage(context.Context, string, int, int) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) ListFeaturedPhotos(context.Context) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) SearchPhotos(context.Context, string) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) SearchPhotosPage(context.Context, string, int, int) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) SiteSettings(context.Context) (users.SiteSettings, error) {
+	return users.DefaultSiteSettings(), nil
+}
+
+func (n *Noop) LookupMedia(context.Context, string, string) (users.Media, error) {
+	return users.Media{}, users.ErrNotFound
 }

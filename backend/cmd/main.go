@@ -44,7 +44,7 @@ func main() {
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
-	server := httpserver.New(cfg.HTTPPort, cfg.SitePassword, authService, photoService, rootLogger.With("component", "http"))
+	server := httpserver.New(cfg.HTTPPort, cfg.SitePassword, authService, photoService, rootLogger.With("component", "http"), dbRepo)
 
 	go func() {
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -67,6 +67,8 @@ func main() {
 type repository interface {
 	auth.Repository
 	interfaces.PhotoCatalog
+	interfaces.PortfolioCatalog
+	interfaces.GenerationRepository
 }
 
 func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {
