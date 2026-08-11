@@ -137,6 +137,36 @@ describe('scan-images', () => {
                join(contentDirectory, 'albums', 'trips', 'day-one', 'index.md')
             )
          ).toBe(true)
+         expect(existsSync(join(contentDirectory, 'albums', 'index.md'))).toBe(
+            false
+         )
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
+   it('removes a legacy root album index during a scan', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const rootAlbumIndex = join(
+            workspace.frontendRoot,
+            'src',
+            'content',
+            'albums',
+            'index.md'
+         )
+         await mkdir(dirname(rootAlbumIndex), { recursive: true })
+         await createImage(
+            join(workspace.imageDirectory, 'Trips', 'lake.jpg'),
+            '#336699'
+         )
+
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+         await writeFile(rootAlbumIndex, 'legacy generated album index\n')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         expect(existsSync(rootAlbumIndex)).toBe(false)
       } finally {
          await rm(workspace.root, { recursive: true, force: true })
       }

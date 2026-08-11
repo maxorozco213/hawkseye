@@ -58,7 +58,7 @@ COPY --from=build /app/dist ./releases/bootstrap/
 RUN ln -s releases/bootstrap current
 
 # Nginx config for static routes; legacy API paths stay unavailable.
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 8080
 

@@ -13,7 +13,7 @@ ENV ASTRO_TELEMETRY_DISABLED=1
 # Install dependencies first for better layer caching
 COPY frontend/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY frontend/package.json ./package.json
-RUN pnpm install --frozen-lockfile 
+RUN pnpm install --frozen-lockfile
 
 # Bring in the source
 COPY frontend/. .

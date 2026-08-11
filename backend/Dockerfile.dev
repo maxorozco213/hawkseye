@@ -11,7 +11,7 @@ RUN apk add --no-cache git \
     && go install github.com/air-verse/air@${AIR_VERSION}
 
 # Pre-fetch modules for better reload performance
-COPY go.mod go.sum ./ 
+COPY go.mod go.sum ./
 RUN go mod download
 
 # Bring in source for live reload
