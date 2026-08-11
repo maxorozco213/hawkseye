@@ -245,6 +245,16 @@ func (r *Repository) ListPhotosPage(ctx context.Context, limit, offset int) ([]m
 	return r.listPhotosPage(ctx, "", nil, limit, offset)
 }
 
+func (r *Repository) ListPhotosInDirectory(ctx context.Context, path string) ([]models.CatalogPhoto, error) {
+	if path == "" {
+		return r.ListPhotos(ctx)
+	}
+	if path == "." {
+		return r.listPhotos(ctx, "POSITION('/' IN p.source_path) = 0", nil)
+	}
+	return r.listPhotos(ctx, "p.source_path = $1 OR p.source_path LIKE $2", []any{path, path + "/%"})
+}
+
 func (r *Repository) listPhotos(ctx context.Context, where string, args []any) ([]models.CatalogPhoto, error) {
 	return r.listPhotosPage(ctx, where, args, 0, 0)
 }

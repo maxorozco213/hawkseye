@@ -10,6 +10,11 @@ import type {
   PhotoSidecar,
 } from './types.js'
 
+export interface DirectorySnapshot {
+  files: Record<string, string>
+  images: string[]
+}
+
 export const supportedExtensions = new Set([
   '.jpg',
   '.jpeg',
@@ -46,6 +51,73 @@ export async function discoverImages(directory: string): Promise<string[]> {
     }
   }
   return images.sort((left, right) => left.localeCompare(right))
+}
+
+export async function snapshotDirectories(
+  root: string,
+  ignoredDirectories: ReadonlySet<string> = new Set(),
+): Promise<Map<string, DirectorySnapshot>> {
+  return snapshotDirectory(root, '', true, ignoredDirectories)
+}
+
+export async function snapshotDirectory(
+  root: string,
+  directory: string,
+  recursive: boolean,
+  ignoredDirectories: ReadonlySet<string> = new Set(),
+): Promise<Map<string, DirectorySnapshot>> {
+  const snapshots = new Map<string, DirectorySnapshot>()
+  const start = directory ? join(root, directory) : root
+
+  async function visit(directory: string) {
+    const entries = await readdir(directory, { withFileTypes: true })
+    const files: Record<string, string> = {}
+    const images: string[] = []
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const fullPath = join(directory, entry.name)
+      if (entry.isDirectory()) {
+        const childRelativePath = relativePath(root, fullPath)
+        if (ignoredDirectories.has(childRelativePath)) continue
+        if (recursive) await visit(fullPath)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const details = await stat(fullPath)
+      // This is deliberately metadata-only. The generator uses this record
+      // to decide whether Sharp needs to open the file at all.
+      files[entry.name] = [
+        details.size,
+        details.mtimeMs,
+        details.ctimeMs,
+        details.mode,
+      ].join(':')
+      if (supportedExtensions.has(extname(entry.name).toLowerCase())) images.push(fullPath)
+    }
+    snapshots.set(relativePath(root, directory) === '.' ? '' : relativePath(root, directory), {
+      files,
+      images: images.sort((left, right) => left.localeCompare(right)),
+    })
+  }
+
+  await visit(start)
+  return snapshots
+}
+
+export function directorySignature(files: Record<string, string>): string {
+  const hash = createHash('sha256')
+  for (const [name, signature] of Object.entries(files).sort(([left], [right]) => left.localeCompare(right))) {
+    hash.update(name)
+    hash.update('\0')
+    hash.update(signature)
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+export function directoryPath(sourceRelativePath: string): string {
+  const separator = sourceRelativePath.lastIndexOf('/')
+  return separator < 0 ? '' : sourceRelativePath.slice(0, separator)
 }
 
 export function relativePath(root: string, sourcePath: string): string {
@@ -160,6 +232,7 @@ export async function scanPhoto(
   asset?: GeneratorPhotoState,
   generationID = '',
   thumbnailVersion = 'sharp-webp-v1',
+  assetCandidates?: ReadonlyMap<string, GeneratorPhotoState>,
 ): Promise<DiscoveredPhoto> {
   const sourceRelativePath = relativePath(root, sourcePath)
   const sidecar = await readSidecar(sourcePath)
@@ -173,7 +246,8 @@ export async function scanPhoto(
   }
   if (!metadata.width || !metadata.height) throw new Error(`Image has no dimensions: ${sourcePath}`)
   const fingerprint = await sourceFingerprint(sourcePath, sidecar)
-  const stableAsset = asset && asset.sourceFingerprint === fingerprint ? asset : undefined
+  const fingerprintAsset = asset ?? assetCandidates?.get(fingerprint)
+  const stableAsset = fingerprintAsset && fingerprintAsset.sourceFingerprint === fingerprint ? fingerprintAsset : undefined
   const stablePrior = prior && prior.sourceFingerprint === fingerprint ? prior : undefined
   const reusableAssetThumbnail = stableAsset && stableAsset.thumbnailVersion === thumbnailVersion && stableAsset.thumbnailKey
     ? stableAsset
@@ -211,6 +285,7 @@ export async function scanPhoto(
     metadata: metadataValues(sidecar),
     contentType: contentType(format),
     size: details.size,
+    modifiedAtMs: details.mtimeMs,
     width: metadata.width,
     height: metadata.height,
     format,

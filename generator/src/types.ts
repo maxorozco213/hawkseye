@@ -38,6 +38,7 @@ export interface DiscoveredPhoto {
   metadata: Record<string, MetadataValue>
   contentType: string
   size: number
+  modifiedAtMs: number
   width: number
   height: number
   format: string
@@ -61,16 +62,41 @@ export interface GeneratorPhotoState {
   thumbnailVersion: string
   originalUploaded: boolean
   thumbnailUploaded: boolean
+  fileSize?: number
+  modifiedAtMs?: number
+  featured?: boolean
+}
+
+export interface GeneratorDirectoryState {
+  path: string
+  signature: string
+  files: Record<string, string>
+  sourceFingerprint: string
+  photos: Record<string, GeneratorPhotoState>
+  generationId?: string
+  status: 'building' | 'published'
+  error?: string
+}
+
+export interface GeneratorSyncState {
+  scopePath: string
+  generationId: string
+  fingerprint: string
+  status: 'building' | 'published'
+  error?: string
 }
 
 export interface GeneratorState {
-  version: 1
+  version: 2
   libraryFingerprint: string
   generationId?: string
   generationFingerprint?: string
   published: boolean
   photos: Record<string, GeneratorPhotoState>
   assets: Record<string, GeneratorPhotoState>
+  directories: Record<string, GeneratorDirectoryState>
+  syncs: Record<string, GeneratorSyncState>
+  manifestReady: boolean
   lastError?: string
   updatedAt: string
 }
@@ -84,6 +110,8 @@ export interface CatalogPhoto {
   width?: number
   height?: number
   thumbnailVersion?: string
+  featured?: boolean
+  size?: number
   key: string
 }
 

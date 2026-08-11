@@ -38,6 +38,12 @@ type PortfolioCatalog interface {
 	LookupMedia(ctx context.Context, kind, key string) (models.Media, error)
 }
 
+// DirectoryPhotoCatalog lets the generator inspect only the active rows in a
+// directory scope while reconciling a targeted source change.
+type DirectoryPhotoCatalog interface {
+	ListPhotosInDirectory(ctx context.Context, path string) ([]models.CatalogPhoto, error)
+}
+
 // PagedPortfolioCatalog is the query surface used by the Astro SSR frontend
 // and its client-side gallery. Implementations should apply LIMIT/OFFSET in
 // the database rather than loading the entire photo library into the page

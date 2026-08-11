@@ -20,6 +20,8 @@ interface BackendFixture {
   server: Server
   counters: BackendCounters
   objects: Set<string>
+  generationScopes: string[]
+  publishedSources: string[][]
   get catalog(): CatalogPhoto[]
   failNextPhotoStage: boolean
   url: string
@@ -42,6 +44,8 @@ function catalogPhoto(photoID: string, payload: Record<string, unknown>): Catalo
     thumbnailVersion: String(payload.thumbnailVersion),
     width: numberValue(payload, 'width'),
     height: numberValue(payload, 'height'),
+    size: numberValue(payload, 'size'),
+    featured: payload.featured === true,
   }
 }
 
@@ -56,15 +60,25 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     thumbnailDeletes: 0,
   }
   const stagedPhotos = new Map<string, CatalogPhoto>()
+  const generationScopes: string[] = []
+  const publishedSources: string[][] = []
+  let activeGenerationScope = ''
   let failNextPhotoStage = false
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
-    const segments = (request.url || '/').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent)
+    const requestURL = new URL(request.url || '/', 'http://fixture')
+    const segments = requestURL.pathname.split('/').filter(Boolean).map(decodeURIComponent)
 
     if (segments.join('/') === 'private/v1/catalog/photos' && request.method === 'GET') {
+      const directory = requestURL.searchParams.get('directory') || ''
+      const inScope = (sourcePath: string) => directory === ''
+        ? true
+        : directory === '.'
+          ? !sourcePath.includes('/')
+          : sourcePath === directory || sourcePath.startsWith(`${directory}/`)
       response.setHeader('Content-Type', 'application/json')
-      response.end(JSON.stringify({ photos: catalog }))
+      response.end(JSON.stringify({ photos: catalog.filter((photo) => inScope(photo.sourcePath || '')) }))
       return
     }
 
@@ -97,6 +111,9 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     if (segments[0] === 'private' && segments[1] === 'v1' && segments[2] === 'generations') {
       const action = segments[4]
       if (request.method === 'POST' && segments.length === 3) {
+        const payload = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
+        activeGenerationScope = String(payload.scopePath || '')
+        generationScopes.push(activeGenerationScope)
         stagedPhotos.clear()
         response.statusCode = 202
         response.end()
@@ -121,7 +138,15 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
         return
       }
       if (request.method === 'POST' && action === 'publish') {
-        catalog = [...stagedPhotos.values()]
+        const inScope = (sourcePath: string) => activeGenerationScope === ''
+          ? true
+          : activeGenerationScope === '.'
+            ? !sourcePath.includes('/')
+            : sourcePath === activeGenerationScope || sourcePath.startsWith(`${activeGenerationScope}/`)
+        catalog = activeGenerationScope === ''
+          ? [...stagedPhotos.values()]
+          : [...catalog.filter((photo) => !inScope(photo.sourcePath || '')), ...stagedPhotos.values()]
+        publishedSources.push([...stagedPhotos.values()].map((photo) => photo.sourcePath || '').sort())
         counters.publications += 1
         response.statusCode = 204
         response.end()
@@ -144,6 +169,8 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     server,
     counters,
     objects,
+    generationScopes,
+    publishedSources,
     get catalog() { return catalog },
     get failNextPhotoStage() { return failNextPhotoStage },
     set failNextPhotoStage(value: boolean) { failNextPhotoStage = value },
@@ -211,6 +238,53 @@ describe('PhotoGenerator', () => {
     expect(backend.catalog[0]?.originalKey).toBe(originalKey)
     expect(backend.catalog[0]?.thumbnailKey).not.toBe(oldThumbnailKey)
     expect(backend.catalog[0]?.thumbnailKey).toContain('sharp-webp-v2')
+  })
+
+  it('publishes only the directory whose metadata manifest diverged', async () => {
+    const { backend, config, directory } = await fixture()
+    await mkdir(join(directory, 'changed'))
+    await mkdir(join(directory, 'unchanged'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#663399' } })
+      .jpeg().toFile(join(directory, 'changed', 'photo.jpg'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#996633' } })
+      .jpeg().toFile(join(directory, 'unchanged', 'photo.jpg'))
+
+    await new PhotoGenerator(config).reconcile()
+    const unchangedBefore = backend.catalog.find((photo) => photo.sourcePath === 'unchanged/photo.jpg')
+    const uploadsBefore = backend.counters.originalUploads
+    await sharp({ create: { width: 120, height: 80, channels: 3, background: '#339966' } })
+      .jpeg().toFile(join(directory, 'changed', 'photo.jpg'))
+
+    const result = await new PhotoGenerator(config).reconcile()
+
+    expect(result.changed).toBe(true)
+    expect(backend.generationScopes).toEqual(['', 'changed'])
+    expect(backend.publishedSources[1]).toEqual(['changed/photo.jpg'])
+    expect(backend.counters.originalUploads).toBe(uploadsBefore + 1)
+    expect(backend.catalog.find((photo) => photo.sourcePath === 'unchanged/photo.jpg')).toEqual(unchangedBefore)
+  })
+
+  it('records the directory manifest as each scoped database generation publishes', async () => {
+    const { backend, config, directory } = await fixture()
+    await mkdir(join(directory, 'seattle'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#663399' } })
+      .jpeg().toFile(join(directory, 'seattle', 'photo.jpg'))
+    await new PhotoGenerator(config).reconcile()
+
+    await writeFile(join(directory, 'seattle', 'notes.txt'), 'metadata')
+    await new PhotoGenerator(config).reconcile()
+
+    const state = JSON.parse(await readFile(join(config.stateDirectory, 'generator-state.json'), 'utf8')) as {
+      manifestReady: boolean
+      directories: Record<string, { status: string; signature: string; files: Record<string, string> }>
+      syncs: Record<string, { status: string; generationId: string }>
+    }
+    expect(state.manifestReady).toBe(true)
+    expect(state.directories.seattle?.status).toBe('published')
+    expect(state.directories.seattle?.files['notes.txt']).toContain(':')
+    expect(state.syncs.seattle?.status).toBe('published')
+    expect(state.syncs.seattle?.generationId).toBeTruthy()
+    expect(backend.generationScopes).toEqual(['', 'seattle'])
   })
 
   it('keeps the active catalog when source validation fails', async () => {

@@ -20,9 +20,19 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
+	}
+}
+
+func TestTargetedGenerationMigrationDefinesDirectoryScope(t *testing.T) {
+	contents, err := migrationFiles.ReadFile("migrations/0004_targeted_generation_scope.sql")
+	if err != nil {
+		t.Fatalf("read targeted generation migration: %v", err)
+	}
+	if !strings.Contains(string(contents), "scope_path") {
+		t.Fatal("targeted generation migration does not define scope_path")
 	}
 }
 

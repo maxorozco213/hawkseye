@@ -60,7 +60,12 @@ mkdir -p imports
 The site is available at `http://localhost:8080`. The backend, Postgres, and
 Garage ports are otherwise bound to loopback. The generator performs an
 initial reconciliation, stores its durable state in `generator_state`, and
-watches the import tree for stable changes.
+watches the import tree for stable changes. Its atomic
+`/state/generator-state.json` file contains a per-directory manifest of file
+names, sizes, timestamps, and photo records. Startup and watcher reconciliation
+compare that metadata first; Sharp opens and fingerprints only divergent
+directories, and each manifest record advances after its scoped Postgres
+generation is staged and published.
 
 Useful logs:
 
@@ -100,7 +105,8 @@ bounded 1600px WebP thumbnail. A sidecar can be named `photo.jpg.json` or
 ```
 
 The import directory is authoritative. Added, changed, moved, and deleted
-photos update only the necessary catalog rows and Garage objects. A content
+photos update only the necessary catalog rows and Garage objects. A directory
+scope is published without replacing unrelated active rows. A content
 fingerprint preserves an existing original and thumbnail key when a photo
 moves. Changed media is uploaded under a generation staging key and old
 objects are deleted only after publication.

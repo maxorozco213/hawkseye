@@ -33,17 +33,18 @@ export class BackendClient {
     throw new Error(`${operation}: ${response.status} ${body}`.trim())
   }
 
-  async catalog(): Promise<CatalogPhoto[]> {
-    const response = await this.expect(await this.request('/private/v1/catalog/photos'), 'load catalog')
+  async catalog(directory = ''): Promise<CatalogPhoto[]> {
+    const query = directory ? `?directory=${encodeURIComponent(directory)}` : ''
+    const response = await this.expect(await this.request(`/private/v1/catalog/photos${query}`), 'load catalog')
     const payload = (await response.json()) as { photos?: CatalogPhoto[] }
     return payload.photos ?? []
   }
 
-  async beginGeneration(id: string, fingerprint: string, expectedPhotos: number) {
+  async beginGeneration(id: string, fingerprint: string, expectedPhotos: number, scopePath = '') {
     await this.expect(await this.request('/private/v1/generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, fingerprint, expectedPhotos, status: 'building' }),
+      body: JSON.stringify({ id, fingerprint, expectedPhotos, scopePath, status: 'building' }),
     }), 'begin generation')
   }
 

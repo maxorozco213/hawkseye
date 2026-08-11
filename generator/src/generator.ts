@@ -1,19 +1,38 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient } from './backend-client.js'
-import { discoverImages, fingerprintLibrary, relativePath, scanPhoto, sidecarCandidates, sourceFingerprint } from './scanner.js'
+import {
+  directoryPath,
+  directorySignature,
+  fingerprintLibrary,
+  relativePath,
+  scanPhoto,
+  snapshotDirectory,
+  snapshotDirectories,
+  type DirectorySnapshot,
+} from './scanner.js'
 import { emptyState, loadState, saveState } from './state.js'
 import type {
   CatalogPhoto,
   DiscoveredPhoto,
   GenerationAlbumPayload,
   GeneratorConfig,
+  GeneratorDirectoryState,
   GeneratorPhotoState,
   GeneratorState,
 } from './types.js'
+
+interface ScopePlan {
+  scopePath: string
+  generationID: string
+  fingerprint: string
+  snapshots: Map<string, DirectorySnapshot>
+  catalog: CatalogPhoto[]
+  photos: DiscoveredPhoto[]
+}
 
 function statePath(config: GeneratorConfig) {
   return join(config.stateDirectory, 'generator-state.json')
@@ -29,10 +48,12 @@ function catalogState(photo: CatalogPhoto, fingerprint: string, sourcePath: stri
     width: photo.width || 1,
     height: photo.height || 1,
     contentType: 'image/jpeg',
-    size: 0,
+    size: photo.size || 0,
     thumbnailVersion: photo.thumbnailVersion || '',
     originalUploaded: true,
     thumbnailUploaded: Boolean(photo.thumbnailKey),
+    fileSize: photo.size || 0,
+    featured: photo.featured === true,
   }
 }
 
@@ -84,133 +105,389 @@ function albumPayload(photoList: DiscoveredPhoto[], path: string): GenerationAlb
   }
 }
 
+function sourceInScope(sourcePath: string, scopePath: string) {
+  if (scopePath === '') return true
+  if (scopePath === '.') return !sourcePath.includes('/')
+  return sourcePath === scopePath || sourcePath.startsWith(`${scopePath}/`)
+}
+
+function directoryInScope(directory: string, scopePath: string) {
+  if (scopePath === '') return true
+  if (scopePath === '.') return directory === ''
+  return directory === scopePath || directory.startsWith(`${scopePath}/`)
+}
+
+function targetForDirectory(directory: string) {
+  return directory || '.'
+}
+
+function normalizeTarget(value: string) {
+  const normalized = value.trim().replace(/^\/+|\/+$/g, '')
+  if (!normalized || normalized === '.') return '.'
+  if (normalized.includes('..') || normalized.includes('\\')) throw new Error(`invalid target directory: ${value}`)
+  return normalized
+}
+
+function collapseTargets(targets: string[]) {
+  const unique = [...new Set(targets)]
+  if (unique.includes('')) return ['']
+  return unique
+    .sort((left, right) => left.length - right.length || left.localeCompare(right))
+    .filter((candidate, index, all) => !all.slice(0, index).some((parent) => (
+      parent !== '.' && candidate !== '.' && candidate.startsWith(`${parent}/`)
+    )))
+}
+
+function stateFingerprint(photos: GeneratorPhotoState[]) {
+  const hash = createHash('sha256')
+  for (const photo of [...photos].sort((left, right) => left.sourcePath.localeCompare(right.sourcePath))) {
+    hash.update(photo.sourcePath)
+    hash.update('\0')
+    hash.update(photo.sourceFingerprint)
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+function photoStateMap(photos: DiscoveredPhoto[]) {
+  return new Map(photos.map((photo) => [photo.sourceRelativePath, photoState(photo)]))
+}
+
+function photoState(photo: DiscoveredPhoto): GeneratorPhotoState {
+  return {
+    id: photo.id,
+    sourcePath: photo.sourceRelativePath,
+    sourceFingerprint: photo.sourceFingerprint,
+    originalKey: photo.originalKey,
+    thumbnailKey: photo.thumbnailKey,
+    width: photo.width,
+    height: photo.height,
+    contentType: photo.contentType,
+    size: photo.size,
+    thumbnailVersion: photo.thumbnailVersion,
+    originalUploaded: true,
+    thumbnailUploaded: true,
+    fileSize: photo.size,
+    modifiedAtMs: photo.modifiedAtMs,
+    featured: photo.featured,
+  }
+}
+
 export class PhotoGenerator {
   private readonly client: BackendClient
   private readonly stateFile: string
+  private readonly ignoredDirectories: ReadonlySet<string>
 
   constructor(private readonly config: GeneratorConfig) {
     this.client = new BackendClient(config)
     this.stateFile = statePath(config)
+    const stateRelativePath = pathRelative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
+    this.ignoredDirectories = stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..'
+      ? new Set([stateRelativePath])
+      : new Set()
   }
 
-  async reconcile(): Promise<{ changed: boolean; photos: number; generationID?: string }> {
+  async reconcile(targetDirectories?: string[]): Promise<{ changed: boolean; photos: number; generationID?: string }> {
     if (!existsSync(this.config.imageDirectory)) {
       throw new Error(`Image directory does not exist: ${this.config.imageDirectory}`)
     }
     await mkdir(this.config.stateDirectory, { recursive: true })
     const state = await loadState(this.stateFile)
-    const imagePaths = await discoverImages(this.config.imageDirectory)
-    const catalog = await this.client.catalog()
-    const catalogBySource = new Map(catalog.filter((photo) => photo.sourcePath).map((photo) => [photo.sourcePath!, photo]))
-    const catalogByFingerprint = new Map(catalog.filter((photo) => photo.fingerprint).map((photo) => [photo.fingerprint!, photo]))
-    const currentSourcePaths = new Set(imagePaths.map((path) => relativePath(this.config.imageDirectory, path)))
-    // A published library gets a fresh namespace for changed objects. A
-    // failed/unpublished generation keeps its namespace so the staged work
-    // can be resumed without creating duplicate objects.
-    const scanGenerationID = state.published ? randomUUID() : (state.generationId || randomUUID())
+    const scopes = targetDirectories
+      ? collapseTargets(targetDirectories.map(normalizeTarget))
+      : await this.detectDivergence(state)
 
-    const libraryPhotos = await Promise.all(imagePaths.map(async (sourcePath) => {
-      const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
-      const sidecarState = state.photos[sourceRelativePath]
-      const currentFingerprint = await this.fingerprintOnly(sourcePath)
-      const sourceCatalog = catalogBySource.get(sourceRelativePath)
-      const fingerprintCatalog = catalogByFingerprint.get(currentFingerprint)
-      const prior = sidecarState || (sourceCatalog ? catalogState(sourceCatalog, sourceCatalog.fingerprint || currentFingerprint, sourceRelativePath) : undefined)
-      const fingerprintAsset = state.assets[currentFingerprint] || (
-        fingerprintCatalog?.sourcePath && !currentSourcePaths.has(fingerprintCatalog.sourcePath)
-          ? catalogState(fingerprintCatalog, currentFingerprint, fingerprintCatalog.sourcePath)
-          : undefined
-      )
-      // Prefer the exact source-path record when duplicate files share a
-      // fingerprint. Fingerprint-only matching is reserved for moves, where
-      // no current path record exists.
-      const asset = (sameFingerprint(sidecarState, currentFingerprint) ? sidecarState : undefined) || (sourceCatalog
-        ? undefined
-        : fingerprintAsset && (!fingerprintAsset.sourcePath || !currentSourcePaths.has(fingerprintAsset.sourcePath))
-          ? fingerprintAsset
-          : undefined)
-      const photo = await scanPhoto(
-        this.config.imageDirectory,
-        sourcePath,
-        prior,
-        asset,
-        scanGenerationID,
-        this.config.thumbnailVersion,
-      )
-      const reusable = sameFingerprint(sidecarState, photo.sourceFingerprint) || Boolean(asset)
-      photo.needsOriginalUpload = !reusable && (!sourceCatalog || Boolean(sourceCatalog.fingerprint && sourceCatalog.fingerprint !== photo.sourceFingerprint))
-      const reusableThumbnail = Boolean(photo.thumbnailKey) && (
-        (sameFingerprint(sidecarState, photo.sourceFingerprint) && sidecarState?.thumbnailKey === photo.thumbnailKey && sidecarState.thumbnailVersion === this.config.thumbnailVersion) ||
-        (Boolean(asset) && asset?.thumbnailKey === photo.thumbnailKey && asset.thumbnailVersion === this.config.thumbnailVersion)
-      )
-      photo.needsThumbnail = !reusableThumbnail
-      if (sourceCatalog && !sourceCatalog.fingerprint && sourceCatalog.thumbnailKey) {
-        photo.needsOriginalUpload = false
-        photo.needsThumbnail = false
-      }
-      return photo
-    }))
-
-    const fingerprint = fingerprintLibrary(libraryPhotos)
-    const thumbnailVersionsMatch = libraryPhotos.every((photo) => (
-      state.photos[photo.sourceRelativePath]?.thumbnailVersion === this.config.thumbnailVersion
-    ))
-    if (state.published && state.libraryFingerprint === fingerprint && thumbnailVersionsMatch) {
-      return { changed: false, photos: libraryPhotos.length }
+    if (scopes.length === 0) {
+      return { changed: false, photos: Object.keys(state.photos).length }
     }
 
-    const generationID = scanGenerationID
-    state.generationId = generationID
-    state.generationFingerprint = fingerprint
+    const previousStatePhotos = Object.values(state.photos)
+    const plans = await this.buildPlans(scopes, state)
+    const desired = this.desiredPhotos(state, plans)
+    const featuredSelectors = [...desired.values()].filter((photo) => photo.featured).map((photo) => photo.id)
+    const oldRecords = [
+      ...previousStatePhotos,
+      ...plans.flatMap((plan) => plan.catalog),
+    ]
+    let activePlan: ScopePlan | undefined
+
     state.published = false
     state.lastError = undefined
-    await saveState(this.stateFile, state)
-
     try {
-      await this.client.beginGeneration(generationID, fingerprint, libraryPhotos.length)
-      for (const photo of libraryPhotos) {
-        await this.reconcileMedia(photo, state)
-        await this.client.stagePhoto(generationID, photo.id, photoPayload(photo))
-        state.photos[photo.sourceRelativePath] = this.photoState(photo)
+      for (const plan of plans) {
+        activePlan = plan
+        await this.client.beginGeneration(plan.generationID, plan.fingerprint, plan.photos.length, plan.scopePath)
+        this.markPlanBuilding(state, plan)
+        await saveState(this.stateFile, state)
+
+        for (const photo of plan.photos) {
+          await this.reconcileMedia(photo, state)
+          await this.client.stagePhoto(plan.generationID, photo.id, photoPayload(photo))
+          const stagedState = photoState(photo)
+          state.photos[photo.sourceRelativePath] = stagedState
+          const directory = directoryPath(photo.sourceRelativePath)
+          const directoryState = state.directories[directory]
+          if (directoryState) directoryState.photos[photo.sourceRelativePath] = stagedState
+          // The manifest is intentionally durable after each database stage.
+          // An interrupted run can therefore resume from the same generation
+          // and object keys without rebuilding unrelated directories.
+          await saveState(this.stateFile, state)
+        }
+
+        const albumPaths = new Set(plan.photos.flatMap((photo) => photo.albums))
+        for (const path of [...albumPaths].sort()) {
+          await this.client.stageAlbum(plan.generationID, path, albumPayload(plan.photos, path))
+        }
+
+        await this.client.publish(plan.generationID, featuredSelectors)
+        this.finalizePlan(state, plan)
         await saveState(this.stateFile, state)
       }
 
-      const albumPaths = new Set(libraryPhotos.flatMap((photo) => photo.albums))
-      for (const path of [...albumPaths].sort()) {
-        await this.client.stageAlbum(generationID, path, albumPayload(libraryPhotos, path))
+      state.assets = {}
+      for (const [fingerprint, photo] of desired) {
+        if (!state.assets[fingerprint]) state.assets[fingerprint] = photo
       }
-
-      const featuredSelectors = libraryPhotos.filter((photo) => photo.featured).map((photo) => photo.id)
-      await this.client.publish(generationID, featuredSelectors)
-      await this.removeStaleObjects(catalog, libraryPhotos)
-
-      state.photos = Object.fromEntries(libraryPhotos.map((photo) => [photo.sourceRelativePath, this.photoState(photo)]))
-      state.assets = Object.fromEntries(libraryPhotos.map((photo) => [photo.sourceFingerprint, this.photoState(photo)]))
-      state.libraryFingerprint = fingerprint
+      state.libraryFingerprint = stateFingerprint([...desired.values()])
+      state.generationId = plans.at(-1)?.generationID
+      state.generationFingerprint = plans.at(-1)?.fingerprint
       state.published = true
+      state.manifestReady = true
       state.lastError = undefined
       await saveState(this.stateFile, state)
-      return { changed: true, photos: libraryPhotos.length, generationID }
+
+      // Database publication is already complete at this point. Object cleanup
+      // is best-effort so a transient Garage error cannot make the manifest
+      // claim that the active database was not published.
+      try {
+        await this.removeStaleObjects(oldRecords, [...desired.values()])
+      } catch (error) {
+        console.warn('could not remove stale photo objects:', error)
+      }
+      return {
+        changed: true,
+        photos: desired.size,
+        generationID: plans.at(-1)?.generationID,
+      }
     } catch (error) {
       state.published = false
       state.lastError = String(error)
+      if (activePlan) {
+        const sync = state.syncs[activePlan.scopePath]
+        if (sync) sync.error = String(error)
+      }
       await saveState(this.stateFile, state)
-      await this.client.fail(generationID, error)
+      if (activePlan) await this.client.fail(activePlan.generationID, error)
       throw error
     }
   }
 
-  private async fingerprintOnly(sourcePath: string) {
-    // scanPhoto performs the authoritative validation and includes sidecar
-    // data. This lightweight pass lets us match a moved file to the catalog
-    // before choosing its stable object keys.
-    let sidecar: Record<string, unknown> = {}
-    for (const candidate of sidecarCandidates(sourcePath)) {
-      if (!existsSync(candidate)) continue
-      sidecar = JSON.parse(await readFile(candidate, 'utf8')) as Record<string, unknown>
-      break
+  private async detectDivergence(state: GeneratorState) {
+    if (!state.manifestReady) return ['']
+    const snapshots = await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+    const targets: string[] = []
+
+    for (const [directory, snapshot] of snapshots) {
+      const currentSignature = directorySignature(snapshot.files)
+      const record = state.directories[directory]
+      if (!record || record.signature !== currentSignature || record.status === 'building') {
+        targets.push(targetForDirectory(directory))
+      }
+      if ([...Object.values(record?.photos ?? {})].some((photo) => photo.thumbnailVersion !== this.config.thumbnailVersion)) {
+        targets.push(targetForDirectory(directory))
+      }
     }
-    return sourceFingerprint(sourcePath, sidecar)
+    for (const [directory, record] of Object.entries(state.directories)) {
+      if (!snapshots.has(directory) || record.status === 'building') targets.push(targetForDirectory(directory))
+    }
+    for (const sync of Object.values(state.syncs)) {
+      if (sync.status === 'building') targets.push(sync.scopePath === '' ? '' : sync.scopePath)
+    }
+    return collapseTargets(targets)
+  }
+
+  private async snapshotsForScope(scopePath: string) {
+    try {
+      if (scopePath === '') return snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+      return snapshotDirectory(this.config.imageDirectory, scopePath === '.' ? '' : scopePath, scopePath !== '.', this.ignoredDirectories)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map<string, DirectorySnapshot>()
+      throw error
+    }
+  }
+
+  private async buildPlans(scopes: string[], state: GeneratorState): Promise<ScopePlan[]> {
+    const snapshotsByScope = new Map<string, Map<string, DirectorySnapshot>>()
+    for (const scope of scopes) snapshotsByScope.set(scope, await this.snapshotsForScope(scope))
+
+    // The manifest is the authority for paths outside the target scopes. This
+    // set is enough to prevent a moved file from stealing the identity of a
+    // duplicate that still exists in an untouched directory.
+    const currentSourcePaths = new Set(Object.keys(state.photos))
+    for (const scope of scopes) {
+      for (const sourcePath of [...currentSourcePaths]) {
+        if (sourceInScope(sourcePath, scope)) currentSourcePaths.delete(sourcePath)
+      }
+    }
+    for (const snapshots of snapshotsByScope.values()) {
+      for (const imagePath of [...snapshots.values()].flatMap((snapshot) => snapshot.images)) {
+        currentSourcePaths.add(relativePath(this.config.imageDirectory, imagePath))
+      }
+    }
+
+    const plans: ScopePlan[] = []
+    for (const scopePath of scopes) {
+      const snapshots = snapshotsByScope.get(scopePath) ?? new Map<string, DirectorySnapshot>()
+      const catalog = await this.client.catalog(scopePath)
+      const catalogBySource = new Map(catalog.filter((photo) => photo.sourcePath).map((photo) => [photo.sourcePath!, photo]))
+      const assetCandidates = this.assetCandidates(state, catalog, currentSourcePaths)
+      const sync = state.syncs[scopePath]
+      const generationID = sync?.status === 'building' ? sync.generationId : randomUUID()
+      const imagePaths = [...snapshots.values()]
+        .flatMap((snapshot) => snapshot.images)
+        .sort((left, right) => left.localeCompare(right))
+      const photos = await Promise.all(imagePaths.map(async (sourcePath) => {
+        const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
+        const sourceCatalog = catalogBySource.get(sourceRelativePath)
+        const prior = state.photos[sourceRelativePath] || (
+          sourceCatalog ? catalogState(sourceCatalog, sourceCatalog.fingerprint || '', sourceRelativePath) : undefined
+        )
+        const photo = await scanPhoto(
+          this.config.imageDirectory,
+          sourcePath,
+          prior,
+          undefined,
+          generationID,
+          this.config.thumbnailVersion,
+          assetCandidates,
+        )
+        const matchedAsset = sameFingerprint(prior, photo.sourceFingerprint)
+          ? prior
+          : assetCandidates.get(photo.sourceFingerprint)
+        photo.needsOriginalUpload = !matchedAsset && (
+          !sourceCatalog || Boolean(sourceCatalog.fingerprint && sourceCatalog.fingerprint !== photo.sourceFingerprint)
+        )
+        const thumbnailKnown = Boolean(matchedAsset?.thumbnailKey) && matchedAsset?.thumbnailVersion === this.config.thumbnailVersion
+        photo.needsThumbnail = !thumbnailKnown
+        if (sourceCatalog && !sourceCatalog.fingerprint && sourceCatalog.thumbnailKey) {
+          // Legacy rows did not have fingerprints. Keep their established
+          // object keys while the first manifest is being recorded.
+          photo.id = sourceCatalog.photoId || photo.id
+          photo.originalKey = sourceCatalog.originalKey || sourceCatalog.key
+          photo.thumbnailKey = sourceCatalog.thumbnailKey
+          photo.needsOriginalUpload = false
+          photo.needsThumbnail = false
+        }
+        return photo
+      }))
+
+      plans.push({
+        scopePath,
+        generationID,
+        fingerprint: fingerprintLibrary(photos),
+        snapshots,
+        catalog,
+        photos,
+      })
+    }
+    return plans
+  }
+
+  private assetCandidates(state: GeneratorState, catalog: CatalogPhoto[], currentSourcePaths: Set<string>) {
+    const candidates = new Map<string, GeneratorPhotoState>()
+    const add = (candidate: GeneratorPhotoState) => {
+      if (candidate.sourceFingerprint && !currentSourcePaths.has(candidate.sourcePath)) {
+        candidates.set(candidate.sourceFingerprint, candidate)
+      }
+    }
+    for (const candidate of Object.values(state.assets)) add(candidate)
+    for (const candidate of catalog) {
+      if (candidate.fingerprint && candidate.sourcePath && !currentSourcePaths.has(candidate.sourcePath)) {
+        add(catalogState(candidate, candidate.fingerprint, candidate.sourcePath))
+      }
+    }
+    return candidates
+  }
+
+  private desiredPhotos(state: GeneratorState, plans: ScopePlan[]) {
+    const desired = new Map(Object.entries(state.photos).filter(([sourcePath]) => (
+      !plans.some((plan) => sourceInScope(sourcePath, plan.scopePath))
+    )))
+    for (const plan of plans) {
+      for (const [sourcePath, photo] of photoStateMap(plan.photos)) desired.set(sourcePath, photo)
+    }
+    return desired
+  }
+
+  private markPlanBuilding(state: GeneratorState, plan: ScopePlan) {
+    state.generationId = plan.generationID
+    state.generationFingerprint = plan.fingerprint
+    state.syncs[plan.scopePath] = {
+      scopePath: plan.scopePath,
+      generationId: plan.generationID,
+      fingerprint: plan.fingerprint,
+      status: 'building',
+    }
+    for (const [directory, snapshot] of plan.snapshots) {
+      const existing = state.directories[directory] ?? this.emptyDirectoryState(directory)
+      existing.files = snapshot.files
+      existing.signature = directorySignature(snapshot.files)
+      existing.status = 'building'
+      existing.generationId = plan.generationID
+      existing.error = undefined
+      state.directories[directory] = existing
+    }
+    for (const [directory, existing] of Object.entries(state.directories)) {
+      if (directoryInScope(directory, plan.scopePath)) {
+        existing.status = 'building'
+        existing.generationId = plan.generationID
+        existing.error = undefined
+      }
+    }
+  }
+
+  private finalizePlan(state: GeneratorState, plan: ScopePlan) {
+    for (const sourcePath of Object.keys(state.photos)) {
+      if (sourceInScope(sourcePath, plan.scopePath)) delete state.photos[sourcePath]
+    }
+    for (const [sourcePath, photo] of photoStateMap(plan.photos)) state.photos[sourcePath] = photo
+
+    for (const directory of Object.keys(state.directories)) {
+      if (directoryInScope(directory, plan.scopePath) && !plan.snapshots.has(directory)) delete state.directories[directory]
+    }
+    for (const [directory, snapshot] of plan.snapshots) {
+      const photos = Object.fromEntries(
+        plan.photos
+          .filter((photo) => directoryPath(photo.sourceRelativePath) === directory)
+          .map((photo) => [photo.sourceRelativePath, photoState(photo)]),
+      )
+      state.directories[directory] = {
+        path: directory,
+        signature: directorySignature(snapshot.files),
+        files: snapshot.files,
+        sourceFingerprint: stateFingerprint(Object.values(photos)),
+        photos,
+        generationId: plan.generationID,
+        status: 'published',
+      } satisfies GeneratorDirectoryState
+    }
+    state.syncs[plan.scopePath] = {
+      scopePath: plan.scopePath,
+      generationId: plan.generationID,
+      fingerprint: plan.fingerprint,
+      status: 'published',
+    }
+  }
+
+  private emptyDirectoryState(path: string): GeneratorDirectoryState {
+    return {
+      path,
+      signature: '',
+      files: {},
+      sourceFingerprint: stateFingerprint([]),
+      photos: {},
+      status: 'building',
+    }
   }
 
   private async reconcileMedia(photo: DiscoveredPhoto, state: GeneratorState) {
@@ -226,35 +503,31 @@ export class PhotoGenerator {
     const thumbnailKnown = previous?.thumbnailUploaded && previous.thumbnailKey === photo.thumbnailKey && previous.thumbnailVersion === photo.thumbnailVersion
     if (photo.needsThumbnail || !thumbnailKnown) {
       if (await this.client.headThumbnail(photo.thumbnailKey)) return
-      const thumbnail = await sharp(photo.sourcePath).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toBuffer()
+      const thumbnail = await sharp(photo.sourcePath)
+        .rotate()
+        .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 86 })
+        .toBuffer()
       await this.client.uploadThumbnail(photo.thumbnailKey, thumbnail)
     }
   }
 
-  private photoState(photo: DiscoveredPhoto): GeneratorPhotoState {
-    return {
-      id: photo.id,
-      sourcePath: photo.sourceRelativePath,
-      sourceFingerprint: photo.sourceFingerprint,
-      originalKey: photo.originalKey,
-      thumbnailKey: photo.thumbnailKey,
-      width: photo.width,
-      height: photo.height,
-      contentType: photo.contentType,
-      size: photo.size,
-      thumbnailVersion: photo.thumbnailVersion,
-      originalUploaded: true,
-      thumbnailUploaded: true,
-    }
-  }
-
-  private async removeStaleObjects(catalog: CatalogPhoto[], current: DiscoveredPhoto[]) {
+  private async removeStaleObjects(oldRecords: Array<CatalogPhoto | GeneratorPhotoState>, current: GeneratorPhotoState[]) {
     const originalKeys = new Set(current.map((photo) => photo.originalKey))
     const thumbnailKeys = new Set(current.map((photo) => photo.thumbnailKey))
-    for (const photo of catalog) {
-      const originalKey = photo.originalKey || photo.key
-      if (originalKey && !originalKeys.has(originalKey)) await this.client.deleteOriginal(originalKey)
-      if (photo.thumbnailKey && !thumbnailKeys.has(photo.thumbnailKey)) await this.client.deleteThumbnail(photo.thumbnailKey)
+    const seenOriginals = new Set<string>()
+    const seenThumbnails = new Set<string>()
+    for (const photo of oldRecords) {
+      const originalKey = 'key' in photo ? (photo.originalKey || photo.key) : photo.originalKey
+      if (originalKey && !originalKeys.has(originalKey) && !seenOriginals.has(originalKey)) {
+        seenOriginals.add(originalKey)
+        await this.client.deleteOriginal(originalKey)
+      }
+      const thumbnailKey = 'thumbnailKey' in photo ? photo.thumbnailKey : undefined
+      if (thumbnailKey && !thumbnailKeys.has(thumbnailKey) && !seenThumbnails.has(thumbnailKey)) {
+        seenThumbnails.add(thumbnailKey)
+        await this.client.deleteThumbnail(thumbnailKey)
+      }
     }
   }
 }

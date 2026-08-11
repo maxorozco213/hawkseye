@@ -25,7 +25,33 @@ func registerGenerationRoutes(
 	logger Logger,
 ) {
 	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, r *http.Request) {
-		photos, err := repository.ListPhotos(r.Context())
+		directory := strings.TrimSpace(r.URL.Query().Get("directory"))
+		if strings.Contains(directory, "..") || strings.Contains(directory, "\\") {
+			http.Error(w, "invalid catalog directory", http.StatusBadRequest)
+			return
+		}
+		var (
+			photos []models.CatalogPhoto
+			err    error
+		)
+		if scoped, ok := repository.(interfaces.DirectoryPhotoCatalog); ok {
+			photos, err = scoped.ListPhotosInDirectory(r.Context(), directory)
+		} else {
+			photos, err = repository.ListPhotos(r.Context())
+			if directory != "" {
+				filtered := make([]models.CatalogPhoto, 0, len(photos))
+				for _, photo := range photos {
+					matches := directory == "." && !strings.Contains(photo.SourcePath, "/")
+					if directory != "." {
+						matches = photo.SourcePath == directory || strings.HasPrefix(photo.SourcePath, directory+"/")
+					}
+					if matches {
+						filtered = append(filtered, photo)
+					}
+				}
+				photos = filtered
+			}
+		}
 		if err != nil {
 			logger.Warn("generator catalog fetch failed", "error", err)
 			http.Error(w, "could not load catalog", http.StatusServiceUnavailable)
@@ -42,6 +68,11 @@ func registerGenerationRoutes(
 		}
 		if strings.TrimSpace(generation.ID) == "" || strings.TrimSpace(generation.Fingerprint) == "" {
 			http.Error(w, "generation id and fingerprint are required", http.StatusBadRequest)
+			return
+		}
+		generation.ScopePath = strings.Trim(generation.ScopePath, "/")
+		if strings.Contains(generation.ScopePath, "..") || strings.Contains(generation.ScopePath, "\\") {
+			http.Error(w, "invalid generation scope", http.StatusBadRequest)
 			return
 		}
 		generation.Status = "building"

@@ -88,6 +88,7 @@ type Generation struct {
 	ID              string    `json:"id"`
 	Status          string    `json:"status"`
 	Fingerprint     string    `json:"fingerprint,omitempty"`
+	ScopePath       string    `json:"scopePath,omitempty"`
 	ExpectedPhotos  int       `json:"expectedPhotos"`
 	CompletedPhotos int       `json:"completedPhotos"`
 	Error           string    `json:"error,omitempty"`

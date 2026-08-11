@@ -14,12 +14,19 @@ import (
 
 type generationRepositoryFixture struct {
 	portfolioCatalogFixture
-	begin       models.Generation
-	generation  models.Generation
-	photo       models.GenerationPhoto
-	album       models.GenerationAlbum
-	settings    models.SiteSettings
-	failMessage string
+	begin             models.Generation
+	generation        models.Generation
+	photo             models.GenerationPhoto
+	album             models.GenerationAlbum
+	settings          models.SiteSettings
+	failMessage       string
+	directoryRequests []string
+	directoryPhotos   []models.CatalogPhoto
+}
+
+func (f *generationRepositoryFixture) ListPhotosInDirectory(_ context.Context, path string) ([]models.CatalogPhoto, error) {
+	f.directoryRequests = append(f.directoryRequests, path)
+	return f.directoryPhotos, nil
 }
 
 func (f *generationRepositoryFixture) BeginGeneration(_ context.Context, generation models.Generation) error {
@@ -103,13 +110,13 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
 
 	begin := httptest.NewRecorder()
-	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"generation-1","fingerprint":"fingerprint-1","expectedPhotos":1,"status":"published"}`))
+	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"generation-1","fingerprint":"fingerprint-1","expectedPhotos":1,"scopePath":".","status":"published"}`))
 	beginRequest.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(begin, beginRequest)
 	if begin.Code != http.StatusAccepted {
 		t.Fatalf("begin status = %d, want 202", begin.Code)
 	}
-	if repository.begin.Status != "building" || repository.begin.Fingerprint != "fingerprint-1" {
+	if repository.begin.Status != "building" || repository.begin.Fingerprint != "fingerprint-1" || repository.begin.ScopePath != "." {
 		t.Fatalf("begin generation = %#v, want normalized building generation", repository.begin)
 	}
 
@@ -152,6 +159,24 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	mux.ServeHTTP(fail, failRequest)
 	if fail.Code != http.StatusNoContent || repository.failMessage != "thumbnail failed" {
 		t.Fatalf("fail response = %d, message = %q", fail.Code, repository.failMessage)
+	}
+}
+
+func TestCatalogRouteForwardsDirectoryScope(t *testing.T) {
+	repository := &generationRepositoryFixture{
+		directoryPhotos: []models.CatalogPhoto{{SourcePath: "seattle/photo.jpg", OriginalKey: "library/seattle/photo.jpg"}},
+	}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+
+	request := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/photos?directory=seattle", nil)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || len(repository.directoryRequests) != 1 || repository.directoryRequests[0] != "seattle" {
+		t.Fatalf("scoped catalog request = status %d, paths %#v", response.Code, repository.directoryRequests)
+	}
+	if !bytes.Contains(response.Body.Bytes(), []byte("seattle/photo.jpg")) {
+		t.Fatalf("scoped catalog response = %q", response.Body.String())
 	}
 }
 

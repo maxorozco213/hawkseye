@@ -21,11 +21,14 @@ named test volumes on exit.
 
 ## Restart behavior
 
-The generator persists the source fingerprint, stable photo identity, Garage
-keys, thumbnail version, and per-photo upload completion in Postgres-backed
-generation rows and an atomic state file. Restarting after a completed
-generation reuses all unchanged media. Restarting during a build resumes the
-same generation; publication occurs only after every expected photo is staged.
+The generator persists a per-directory metadata manifest (file names, sizes,
+timestamps, and file metadata), source fingerprints, stable photo identities,
+Garage keys, thumbnail versions, and per-photo upload completion in its atomic
+state file. Postgres generation rows record the matching scoped publication.
+Restarting after a completed generation compares directory metadata and skips
+unchanged directories without opening their image contents. Restarting during
+a build resumes the same scoped generation; publication occurs only after
+every expected photo in that scope is staged.
 
 ## Rollback
 
