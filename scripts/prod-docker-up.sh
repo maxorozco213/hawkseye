@@ -34,11 +34,7 @@ compose() {
   docker compose -f docker-compose.prod.yml "$@" </dev/null
 }
 
-if [[ "$pull_images" -eq 1 ]]; then
-  : "${PHOTO_PORTFOLIO_BACKEND_IMAGE:?PHOTO_PORTFOLIO_BACKEND_IMAGE is required for production image pulls}"
-  : "${PHOTO_PORTFOLIO_GENERATOR_IMAGE:?PHOTO_PORTFOLIO_GENERATOR_IMAGE is required for production image pulls}"
-  : "${PHOTO_PORTFOLIO_FRONTEND_IMAGE:?PHOTO_PORTFOLIO_FRONTEND_IMAGE is required for production image pulls}"
-else
+if [[ "$pull_images" -eq 0 ]]; then
   export PHOTO_PORTFOLIO_BACKEND_IMAGE=photo-portfolio-prod-backend:local
   export PHOTO_PORTFOLIO_GENERATOR_IMAGE=photo-portfolio-prod-generator:local
   export PHOTO_PORTFOLIO_FRONTEND_IMAGE=photo-portfolio-prod-frontend:local

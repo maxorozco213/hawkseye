@@ -139,8 +139,9 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
 ./scripts/prod-docker-up.sh --pull
 ```
 
-Production pulls immutable images by default. Use `./scripts/prod-docker-up.sh
---build` only for an explicit local production-image build.
+Production pulls immutable images by default. Use `./scripts/prod-docker-up.sh --build`
+only for an explicit local production-image build. Put image variables in the
+root `.env` for manual deployment; CI passes digest values directly.
 
 ## Migration and rollback
 
