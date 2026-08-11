@@ -59,7 +59,7 @@ services:
       context: ./generator
       dockerfile: Dockerfile
     volumes:
-      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
+      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
       - generator_state:/state
     environment:
       IMAGE_DIRECTORY: /imports
@@ -109,7 +109,7 @@ services:
     command: ["server", "--single-node", "--default-bucket"]
     volumes:
       - garage_data:/var/lib/garage
-      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro,Z
     environment:
       GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in the deployment environment}
       GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in the deployment environment}

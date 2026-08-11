@@ -123,13 +123,17 @@ image; there is no static generation, Nginx publication, or `static_site`
 volume. The frontend can render the existing active catalog immediately while
 the generator reconciles the import directory.
 
+Production Compose includes Fedora/SELinux volume labels because production
+runs on Fedora CoreOS. Local Fedora development keeps its separate
+`docker-compose.fedora.yml` override.
+
 The deployment wrapper supports immutable images supplied by CI:
 
 ```bash
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/example/backend@sha256:... \
 PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/example/generator@sha256:... \
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
-./scripts/prod-docker-up.sh --pull-backend --pull-generator --pull-frontend
+./scripts/prod-docker-up.sh --pull
 ```
 
 ## Migration and rollback
