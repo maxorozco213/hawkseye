@@ -175,6 +175,12 @@ export async function scanPhoto(
   const fingerprint = await sourceFingerprint(sourcePath, sidecar)
   const stableAsset = asset && asset.sourceFingerprint === fingerprint ? asset : undefined
   const stablePrior = prior && prior.sourceFingerprint === fingerprint ? prior : undefined
+  const reusableAssetThumbnail = stableAsset && stableAsset.thumbnailVersion === thumbnailVersion && stableAsset.thumbnailKey
+    ? stableAsset
+    : undefined
+  const reusablePriorThumbnail = stablePrior && stablePrior.thumbnailVersion === thumbnailVersion && stablePrior.thumbnailKey
+    ? stablePrior
+    : undefined
   const id = stableAsset?.id ?? stablePrior?.id ?? photoID(sourceRelativePath)
   const changed = !stableAsset && !stablePrior
   const originalKey = stableAsset?.originalKey ?? stablePrior?.originalKey ?? (
@@ -182,7 +188,7 @@ export async function scanPhoto(
       ? `library/_generations/${generationID}/${sourceRelativePath}`
       : `library/${sourceRelativePath}`
   )
-  const thumbnailKey = stableAsset?.thumbnailKey ?? stablePrior?.thumbnailKey ?? (
+  const thumbnailKey = reusableAssetThumbnail?.thumbnailKey ?? reusablePriorThumbnail?.thumbnailKey ?? (
     changed && (prior || generationID)
       ? `thumbnails/${generationID || 'initial'}/${id}.webp`
       : `thumbnails/${thumbnailVersion}/${id}.webp`

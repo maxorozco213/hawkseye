@@ -14,6 +14,10 @@
 7. Confirm a failed generation leaves the old page/catalog and media serving.
 8. Remove the old Astro/Nginx/static-site services only after these checks.
 
+The repeatable local/CI check is `./scripts/test-ssr-migration.sh`. It uses an
+isolated Compose project and removes only its temporary import directory and
+named test volumes on exit.
+
 ## Restart behavior
 
 The generator persists the source fingerprint, stable photo identity, Garage

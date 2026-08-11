@@ -159,7 +159,9 @@ pnpm test
 
 CI also builds the backend and generator container paths. The restart test
 asserts that an unchanged library performs no second original upload or
-thumbnail generation.
+thumbnail generation. The persistent Compose migration smoke test additionally
+checks authentication, SSR/media serving, restart reuse, moves, replacements,
+and deletion.
 
 ## Access and media routes
 

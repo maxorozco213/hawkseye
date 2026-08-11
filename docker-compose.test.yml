@@ -1,0 +1,10 @@
+services:
+  backend:
+    ports: !override
+      - "127.0.0.1:${SSR_SMOKE_PORT:-18080}:4000"
+
+  db:
+    ports: !reset []
+
+  garage:
+    ports: !reset []

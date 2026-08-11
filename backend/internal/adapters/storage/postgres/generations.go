@@ -252,8 +252,8 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT photo_id, source_path, original_key, thumbnail_key, source_fingerprint,
-			width, height, thumbnail_version, title, alt_text, description, captured_at,
-			location, content_type, byte_size, featured, metadata, tags, album_paths
+			width, height, thumbnail_version, title, alt_text, COALESCE(description, ''), captured_at,
+			COALESCE(location, ''), content_type, byte_size, featured, metadata, tags, album_paths
 		FROM generation_photos WHERE generation_id = $1 ORDER BY source_path
 	`, id)
 	if err != nil {
@@ -305,7 +305,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 				generation_id, thumbnail_version, photo_id, title, alt_text, description,
 				captured_at, location, content_type, byte_size, width, height, featured, metadata
 			) VALUES ($1, $2, $1, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''),
-				$11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18)
+				NULLIF($11, '')::TIMESTAMPTZ, NULLIF($12, ''), $13, $14, $15, $16, $17, $18)
 			ON CONFLICT (original_key) DO UPDATE SET
 				storage_key = EXCLUDED.storage_key,
 				source_path = EXCLUDED.source_path,
@@ -328,7 +328,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 				updated_at = NOW()
 			RETURNING id
 		`, photo.OriginalKey, photo.SourcePath, photo.ThumbnailKey, photo.Fingerprint, id,
-			photo.ID, photo.Title, photo.Alt, photo.Description, formatTime(entry.capturedAt),
+			photo.ThumbnailVersion, photo.ID, photo.Title, photo.Alt, photo.Description, formatTime(entry.capturedAt),
 			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
 			photo.Featured, entry.metadata,
 		).Scan(&photoRowID); err != nil {
@@ -357,23 +357,11 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM photo_albums WHERE photo_id = $1", photoRowID); err != nil {
 			return fmt.Errorf("clear published albums: %w", err)
 		}
-		var albumPaths []string
-		if err := json.Unmarshal(entry.albums, &albumPaths); err != nil {
-			return fmt.Errorf("decode published albums: %w", err)
-		}
-		for position, albumPath := range albumPaths {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO photo_albums (photo_id, album_id, position)
-				SELECT $1, id, $2 FROM albums WHERE path = $3
-			`, photoRowID, position, albumPath); err != nil {
-				return fmt.Errorf("link published album: %w", err)
-			}
-		}
 	}
 
 	albumRows, err := tx.QueryContext(ctx, `
 		SELECT path, COALESCE(parent_path, ''), title, COALESCE(description, ''), date, end_date,
-			location, cover_key, depth, featured, source, tags
+			COALESCE(location, ''), cover_key, depth, featured, source, tags
 		FROM generation_albums WHERE generation_id = $1 ORDER BY depth, path
 	`, id)
 	if err != nil {
@@ -450,6 +438,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO photo_albums (photo_id, album_id, position)
 				SELECT $1, id, $2 FROM albums WHERE path = $3
+				ON CONFLICT (photo_id, album_id) DO UPDATE SET position = EXCLUDED.position
 			`, photoRowID, position, albumPath); err != nil {
 				return fmt.Errorf("link published album %s: %w", albumPath, err)
 			}

@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,7 +203,16 @@ func registerGeneratorObjectRoutes(mux *http.ServeMux, photoService interfaces.P
 				http.Error(w, "image content type is required", http.StatusBadRequest)
 				return
 			}
-			if _, err := photoService.Store(r.Context(), key, io.LimitReader(r.Body, route.limit), r.ContentLength, contentType); err != nil {
+			contents, err := io.ReadAll(io.LimitReader(r.Body, route.limit+1))
+			if err != nil {
+				http.Error(w, "could not read object", http.StatusBadRequest)
+				return
+			}
+			if int64(len(contents)) != r.ContentLength || int64(len(contents)) > route.limit {
+				http.Error(w, "object size is invalid", http.StatusBadRequest)
+				return
+			}
+			if _, err := photoService.Store(r.Context(), key, bytes.NewReader(contents), int64(len(contents)), contentType); err != nil {
 				logger.Warn("generator object store failed", "kind", route.kind, "key", key, "error", err)
 				http.Error(w, "could not store object", http.StatusBadGateway)
 				return

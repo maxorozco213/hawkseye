@@ -103,6 +103,7 @@ export class PhotoGenerator {
     const catalog = await this.client.catalog()
     const catalogBySource = new Map(catalog.filter((photo) => photo.sourcePath).map((photo) => [photo.sourcePath!, photo]))
     const catalogByFingerprint = new Map(catalog.filter((photo) => photo.fingerprint).map((photo) => [photo.fingerprint!, photo]))
+    const currentSourcePaths = new Set(imagePaths.map((path) => relativePath(this.config.imageDirectory, path)))
     // A published library gets a fresh namespace for changed objects. A
     // failed/unpublished generation keeps its namespace so the staged work
     // can be resumed without creating duplicate objects.
@@ -115,7 +116,19 @@ export class PhotoGenerator {
       const sourceCatalog = catalogBySource.get(sourceRelativePath)
       const fingerprintCatalog = catalogByFingerprint.get(currentFingerprint)
       const prior = sidecarState || (sourceCatalog ? catalogState(sourceCatalog, sourceCatalog.fingerprint || currentFingerprint, sourceRelativePath) : undefined)
-      const asset = state.assets[currentFingerprint] || (fingerprintCatalog ? catalogState(fingerprintCatalog, currentFingerprint, sourceRelativePath) : undefined)
+      const fingerprintAsset = state.assets[currentFingerprint] || (
+        fingerprintCatalog?.sourcePath && !currentSourcePaths.has(fingerprintCatalog.sourcePath)
+          ? catalogState(fingerprintCatalog, currentFingerprint, fingerprintCatalog.sourcePath)
+          : undefined
+      )
+      // Prefer the exact source-path record when duplicate files share a
+      // fingerprint. Fingerprint-only matching is reserved for moves, where
+      // no current path record exists.
+      const asset = (sameFingerprint(sidecarState, currentFingerprint) ? sidecarState : undefined) || (sourceCatalog
+        ? undefined
+        : fingerprintAsset && (!fingerprintAsset.sourcePath || !currentSourcePaths.has(fingerprintAsset.sourcePath))
+          ? fingerprintAsset
+          : undefined)
       const photo = await scanPhoto(
         this.config.imageDirectory,
         sourcePath,
@@ -126,7 +139,11 @@ export class PhotoGenerator {
       )
       const reusable = sameFingerprint(sidecarState, photo.sourceFingerprint) || Boolean(asset)
       photo.needsOriginalUpload = !reusable && (!sourceCatalog || Boolean(sourceCatalog.fingerprint && sourceCatalog.fingerprint !== photo.sourceFingerprint))
-      photo.needsThumbnail = !reusable || !photo.thumbnailKey || sidecarState?.thumbnailVersion !== this.config.thumbnailVersion
+      const reusableThumbnail = Boolean(photo.thumbnailKey) && (
+        (sameFingerprint(sidecarState, photo.sourceFingerprint) && sidecarState?.thumbnailKey === photo.thumbnailKey && sidecarState.thumbnailVersion === this.config.thumbnailVersion) ||
+        (Boolean(asset) && asset?.thumbnailKey === photo.thumbnailKey && asset.thumbnailVersion === this.config.thumbnailVersion)
+      )
+      photo.needsThumbnail = !reusableThumbnail
       if (sourceCatalog && !sourceCatalog.fingerprint && sourceCatalog.thumbnailKey) {
         photo.needsOriginalUpload = false
         photo.needsThumbnail = false
@@ -196,14 +213,16 @@ export class PhotoGenerator {
   private async reconcileMedia(photo: DiscoveredPhoto, state: GeneratorState) {
     const previous = state.photos[photo.sourceRelativePath]
     if (photo.needsOriginalUpload) {
-      await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+      if (!(await this.client.headOriginal(photo.originalKey))) {
+        await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+      }
     } else if (!(previous?.originalUploaded ?? false) && !(await this.client.headOriginal(photo.originalKey))) {
       await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
     }
 
     const thumbnailKnown = previous?.thumbnailUploaded && previous.thumbnailKey === photo.thumbnailKey && previous.thumbnailVersion === photo.thumbnailVersion
     if (photo.needsThumbnail || !thumbnailKnown) {
-      if (!photo.needsThumbnail && await this.client.headThumbnail(photo.thumbnailKey)) return
+      if (await this.client.headThumbnail(photo.thumbnailKey)) return
       const thumbnail = await sharp(photo.sourcePath).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toBuffer()
       await this.client.uploadThumbnail(photo.thumbnailKey, thumbnail)
     }
