@@ -246,6 +246,13 @@ release exists. The wrapper runs detached, verifies the generated release and
 images before replacing the services, and fails unless the frontend, backend,
 `photo-sync`, and tunnel are running the expected images.
 
+Initial sync failures are written to `photo_sync_state` and immediately printed
+with the worker logs instead of waiting through the full health-check window.
+The initial publication timeout defaults to 600 seconds and can be changed with
+`PHOTO_SYNC_DEPLOY_TIMEOUT_SECONDS` for unusually large libraries. The remote
+deployment job has a 30-minute outer timeout for stalled builds or
+infrastructure.
+
 The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
 Fedora CoreOS. Run it as the user who owns the checkout and generated content.
 Because the production sync process also writes the shared named release and
@@ -279,7 +286,8 @@ A failed validation, import, or build leaves the previous release active. The
 worker stores its last successful fingerprint in `photo_sync_state`, generated
 Astro input in ignored `frontend/src/content`, and the current production
 release in `static_site`. A readiness marker ensures deployment waits for the
-current worker's initial reconciliation. Superseded releases are removed after
+current worker's initial reconciliation. A matching error marker makes the
+worker unhealthy until a retry succeeds. Superseded releases are removed after
 the atomic switch.
 
 The import directory is the desired static gallery, not an upload queue. Files

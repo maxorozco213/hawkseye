@@ -36,11 +36,12 @@ Possible follow-ups:
   requirement.
 - Provide a manual or authenticated “reconcile now” operation.
 
-### 3. Readiness does not represent ongoing health — high priority
+### 3. Health has no freshness or progress signal — medium priority
 
-The readiness file proves that an initial reconciliation completed. Once it
-exists, repeated sync failures do not make the service unhealthy, so the site
-can remain stale while Compose reports a healthy worker.
+The worker now records reconciliation errors and becomes unhealthy until a
+retry succeeds. Its file-based health state still cannot report active progress,
+the age of the last successful publication, or a hung operation that has not
+failed yet.
 
 Possible follow-ups:
 
@@ -212,4 +213,3 @@ Possible follow-ups:
   exposes the number of columns and their width.
 - Test one, two, and three-column states at phone, tablet, and desktop widths.
 - Apply the same behavior to the home/Featured gallery and album galleries.
-
