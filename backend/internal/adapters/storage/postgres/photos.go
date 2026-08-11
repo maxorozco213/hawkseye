@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"crypto/md5"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -37,11 +38,12 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		return fmt.Errorf("prepare authoritative album index: %w", err)
 	}
 	for _, photo := range index.Photos {
+		key := catalogOriginalKey(photo)
 		if _, err := tx.ExecContext(ctx,
 			"INSERT INTO desired_photo_keys (storage_key) VALUES ($1) ON CONFLICT DO NOTHING",
-			photo.Key,
+			key,
 		); err != nil {
-			return fmt.Errorf("record desired photo %s: %w", photo.Key, err)
+			return fmt.Errorf("record desired photo %s: %w", key, err)
 		}
 	}
 	for _, album := range index.Albums {
@@ -54,7 +56,7 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 	}
 
 	albums := append([]models.CatalogAlbum(nil), index.Albums...)
-	sort.Slice(albums, func(i, j int) bool {
+	sort.SliceStable(albums, func(i, j int) bool {
 		return strings.Count(albums[i].Path, "/") < strings.Count(albums[j].Path, "/")
 	})
 	for _, album := range albums {
@@ -68,13 +70,27 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		}
 		slug := album.Path[strings.LastIndex(album.Path, "/")+1:]
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO albums (parent_id, slug, path, title)
-			VALUES ($1, $2, $3, $4)
+			INSERT INTO albums (
+				parent_id, slug, path, title, description, date, end_date, location,
+				cover_key, depth, featured, source, tags
+			) VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::TIMESTAMPTZ,
+				NULLIF($7, '')::TIMESTAMPTZ, NULLIF($8, ''), $9, $10, $11, $12, $13)
 			ON CONFLICT (path) DO UPDATE SET
 				parent_id = EXCLUDED.parent_id,
 				title = EXCLUDED.title,
+				description = EXCLUDED.description,
+				date = EXCLUDED.date,
+				end_date = EXCLUDED.end_date,
+				location = EXCLUDED.location,
+				cover_key = EXCLUDED.cover_key,
+				depth = EXCLUDED.depth,
+				featured = EXCLUDED.featured,
+				source = EXCLUDED.source,
+				tags = EXCLUDED.tags,
 				updated_at = NOW()
-		`, parentID, slug, album.Path, album.Title); err != nil {
+		`, parentID, slug, album.Path, album.Title, album.Description, album.Date,
+			album.EndDate, album.Location, album.CoverKey, album.Depth, album.Featured,
+			catalogAlbumSource(album), jsonValue(album.Tags, "[]")); err != nil {
 			return fmt.Errorf("index album %s: %w", album.Path, err)
 		}
 	}
@@ -84,15 +100,34 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		if err != nil {
 			return fmt.Errorf("encode metadata for %s: %w", photo.Key, err)
 		}
-
-		var photoID int64
+		originalKey := catalogOriginalKey(photo)
+		sourcePath := photo.SourcePath
+		if sourcePath == "" {
+			sourcePath = strings.TrimPrefix(originalKey, "library/")
+		}
+		thumbnailKey := photo.ThumbnailKey
+		if thumbnailKey == "" {
+			thumbnailKey = originalKey
+		}
+		photoIdentity := photo.PhotoID
+		if photoIdentity == "" {
+			photoIdentity = fmt.Sprintf("legacy-%x", md5.Sum([]byte(originalKey)))
+		}
+		var photoRowID int64
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO photos (
-				storage_key, title, alt_text, description, captured_at, location,
-				content_type, byte_size, featured, metadata
-			) VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, '')::TIMESTAMPTZ,
-				NULLIF($6, ''), $7, $8, $9, $10)
+				storage_key, source_path, original_key, thumbnail_key, source_fingerprint,
+				generation_id, thumbnail_version, photo_id, title, alt_text, description,
+				captured_at, location, content_type, byte_size, width, height, featured, metadata
+			) VALUES ($1, $2, $1, $3, $4, 'legacy', $5, $6, $7, $8, NULLIF($9, ''),
+				NULLIF($10, '')::TIMESTAMPTZ, NULLIF($11, ''), $12, $13, $14, $15, $16, $17)
 			ON CONFLICT (storage_key) DO UPDATE SET
+				source_path = EXCLUDED.source_path,
+				original_key = EXCLUDED.original_key,
+				thumbnail_key = EXCLUDED.thumbnail_key,
+				source_fingerprint = EXCLUDED.source_fingerprint,
+				thumbnail_version = EXCLUDED.thumbnail_version,
+				photo_id = EXCLUDED.photo_id,
 				title = EXCLUDED.title,
 				alt_text = EXCLUDED.alt_text,
 				description = EXCLUDED.description,
@@ -100,18 +135,22 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				location = EXCLUDED.location,
 				content_type = EXCLUDED.content_type,
 				byte_size = EXCLUDED.byte_size,
+				width = EXCLUDED.width,
+				height = EXCLUDED.height,
 				featured = EXCLUDED.featured,
 				metadata = EXCLUDED.metadata,
 				updated_at = NOW()
 			RETURNING id
-		`, photo.Key, photo.Title, photo.Alt, photo.Description, photo.CapturedAt,
-			photo.Location, photo.ContentType, photo.Size, photo.Featured, metadata,
-		).Scan(&photoID); err != nil {
-			return fmt.Errorf("index photo %s: %w", photo.Key, err)
+		`, originalKey, sourcePath, thumbnailKey, photo.Fingerprint, photo.ThumbnailVersion,
+			photoIdentity, photo.Title, photo.Alt, photo.Description, photo.CapturedAt,
+			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
+			photo.Featured, metadata,
+		).Scan(&photoRowID); err != nil {
+			return fmt.Errorf("index photo %s: %w", originalKey, err)
 		}
 
-		if _, err := tx.ExecContext(ctx, "DELETE FROM photo_tags WHERE photo_id = $1", photoID); err != nil {
-			return fmt.Errorf("clear tags for %s: %w", photo.Key, err)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM photo_tags WHERE photo_id = $1", photoRowID); err != nil {
+			return fmt.Errorf("clear tags for %s: %w", originalKey, err)
 		}
 		for _, tag := range photo.Tags {
 			slug := slugify(tag)
@@ -125,20 +164,20 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 			}
 			if _, err := tx.ExecContext(ctx,
 				"INSERT INTO photo_tags (photo_id, tag_id) VALUES ($1, $2)",
-				photoID, tagID,
+				photoRowID, tagID,
 			); err != nil {
 				return fmt.Errorf("link tag %s: %w", tag, err)
 			}
 		}
 
-		if _, err := tx.ExecContext(ctx, "DELETE FROM photo_albums WHERE photo_id = $1", photoID); err != nil {
-			return fmt.Errorf("clear albums for %s: %w", photo.Key, err)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM photo_albums WHERE photo_id = $1", photoRowID); err != nil {
+			return fmt.Errorf("clear albums for %s: %w", originalKey, err)
 		}
 		for position, albumPath := range photo.Albums {
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO photo_albums (photo_id, album_id, position)
 				SELECT $1, id, $2 FROM albums WHERE path = $3
-			`, photoID, position, albumPath); err != nil {
+			`, photoRowID, position, albumPath); err != nil {
 				return fmt.Errorf("link album %s: %w", albumPath, err)
 			}
 		}
@@ -171,6 +210,27 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		return fmt.Errorf("remove orphaned tags: %w", err)
 	}
 
+	if index.FeaturedTitle != "" || index.FeaturedSubtitle != "" || index.FeaturedPhotos != nil {
+		settings := models.SiteSettings{
+			FeaturedTitle:    index.FeaturedTitle,
+			FeaturedSubtitle: index.FeaturedSubtitle,
+			FeaturedPhotos:   index.FeaturedPhotos,
+		}
+		if settings.FeaturedTitle == "" {
+			settings.FeaturedTitle = "Featured"
+		}
+		if settings.FeaturedSubtitle == "" {
+			settings.FeaturedSubtitle = "A little bit of this, a little bit of that."
+		}
+		settingsJSON, _ := json.Marshal(settings)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO site_settings (name, value) VALUES ('featured', $1)
+			ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+		`, settingsJSON); err != nil {
+			return fmt.Errorf("index featured settings: %w", err)
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit photo index: %w", err)
 	}
@@ -178,17 +238,27 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 }
 
 func (r *Repository) ListPhotos(ctx context.Context) ([]models.CatalogPhoto, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return r.listPhotos(ctx, "", nil)
+}
+
+func (r *Repository) listPhotos(ctx context.Context, where string, args []any) ([]models.CatalogPhoto, error) {
+	query := `
 		SELECT
-			p.storage_key, p.title, p.alt_text, COALESCE(p.description, ''),
-			p.captured_at, COALESCE(p.location, ''), p.content_type, p.byte_size,
-			p.featured, p.metadata,
+			p.id, p.photo_id, p.storage_key, p.source_path, p.original_key,
+			p.thumbnail_key, p.source_fingerprint, p.generation_id, p.thumbnail_version,
+			p.title, p.alt_text, COALESCE(p.description, ''), p.captured_at,
+			COALESCE(p.location, ''), p.content_type, p.byte_size,
+			COALESCE(p.width, 0), COALESCE(p.height, 0), p.featured, p.metadata,
 			COALESCE((SELECT JSON_AGG(t.name ORDER BY t.name) FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id), '[]'::JSON),
 			COALESCE((SELECT JSON_AGG(a.path ORDER BY pa.position, a.path) FROM photo_albums pa JOIN albums a ON a.id = pa.album_id WHERE pa.photo_id = p.id), '[]'::JSON),
 			(SELECT COUNT(*) FROM photo_likes pl WHERE pl.photo_id = p.id)
 		FROM photos p
-		ORDER BY p.captured_at DESC NULLS LAST, p.id DESC
-	`)
+	`
+	if where != "" {
+		query += " WHERE " + where
+	}
+	query += " ORDER BY p.captured_at DESC NULLS LAST, p.id DESC"
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list photos: %w", err)
 	}
@@ -198,15 +268,21 @@ func (r *Repository) ListPhotos(ctx context.Context) ([]models.CatalogPhoto, err
 	for rows.Next() {
 		var photo models.CatalogPhoto
 		var capturedAt sql.NullTime
-		var metadata []byte
-		var tags []byte
-		var albums []byte
+		var metadata, tags, albums []byte
 		if err := rows.Scan(
-			&photo.Key, &photo.Title, &photo.Alt, &photo.Description,
-			&capturedAt, &photo.Location, &photo.ContentType, &photo.Size,
-			&photo.Featured, &metadata, &tags, &albums, &photo.Likes,
+			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.OriginalKey,
+			&photo.ThumbnailKey, &photo.Fingerprint, &photo.GenerationID, &photo.ThumbnailVersion,
+			&photo.Title, &photo.Alt, &photo.Description, &capturedAt, &photo.Location,
+			&photo.ContentType, &photo.Size, &photo.Width, &photo.Height, &photo.Featured,
+			&metadata, &tags, &albums, &photo.Likes,
 		); err != nil {
 			return nil, fmt.Errorf("scan photo: %w", err)
+		}
+		if photo.OriginalKey == "" {
+			photo.OriginalKey = photo.Key
+		}
+		if photo.Key == "" {
+			photo.Key = photo.OriginalKey
 		}
 		if capturedAt.Valid {
 			photo.CapturedAt = capturedAt.Time.Format(time.RFC3339)
@@ -228,11 +304,33 @@ func (r *Repository) ListPhotos(ctx context.Context) ([]models.CatalogPhoto, err
 	return photos, nil
 }
 
+func catalogOriginalKey(photo models.CatalogPhoto) string {
+	if photo.OriginalKey != "" {
+		return photo.OriginalKey
+	}
+	return photo.Key
+}
+
+func catalogAlbumSource(album models.CatalogAlbum) string {
+	if album.Source != "" {
+		return album.Source
+	}
+	return "filesystem"
+}
+
+func jsonValue(value any, fallback string) []byte {
+	encoded, err := json.Marshal(value)
+	if err != nil || string(encoded) == "null" {
+		return []byte(fallback)
+	}
+	return encoded
+}
+
 func slugify(value string) string {
 	value = nonSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(value)), "-")
 	value = strings.Trim(value, "-")
 	if value == "" {
-		return "untagged"
+		return "untitled"
 	}
 	return value
 }

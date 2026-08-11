@@ -16,30 +16,31 @@ type Photo struct {
 }
 
 type CatalogPhoto struct {
-	ID               int64               `json:"id,omitempty"`
-	Key              string              `json:"key"`
-	SourcePath       string              `json:"sourcePath,omitempty"`
-	OriginalKey      string              `json:"originalKey,omitempty"`
-	ThumbnailKey     string              `json:"thumbnailKey,omitempty"`
-	Fingerprint      string              `json:"fingerprint,omitempty"`
-	GenerationID     string              `json:"generationId,omitempty"`
-	Width            int                 `json:"width,omitempty"`
-	Height           int                 `json:"height,omitempty"`
-	ThumbnailVersion string              `json:"thumbnailVersion,omitempty"`
-	Title            string              `json:"title"`
-	Alt              string              `json:"alt"`
-	Description      string              `json:"description,omitempty"`
-	CapturedAt       string              `json:"capturedAt,omitempty"`
-	Location         string              `json:"location,omitempty"`
-	ContentType      string              `json:"contentType"`
-	Size             int64               `json:"size"`
-	Featured         bool                `json:"featured"`
-	Tags             []string            `json:"tags"`
-	Albums           []string            `json:"albums"`
-	Metadata         map[string][]string `json:"metadata"`
-	Likes            int                 `json:"likes"`
-	URL              string              `json:"url,omitempty"`
-	ThumbnailURL     string              `json:"thumbnailUrl,omitempty"`
+	ID               int64    `json:"id,omitempty"`
+	Key              string   `json:"key"`
+	SourcePath       string   `json:"sourcePath,omitempty"`
+	OriginalKey      string   `json:"originalKey,omitempty"`
+	ThumbnailKey     string   `json:"thumbnailKey,omitempty"`
+	Fingerprint      string   `json:"fingerprint,omitempty"`
+	GenerationID     string   `json:"generationId,omitempty"`
+	Width            int      `json:"width,omitempty"`
+	Height           int      `json:"height,omitempty"`
+	ThumbnailVersion string   `json:"thumbnailVersion,omitempty"`
+	Title            string   `json:"title"`
+	Alt              string   `json:"alt"`
+	Description      string   `json:"description,omitempty"`
+	CapturedAt       string   `json:"capturedAt,omitempty"`
+	Location         string   `json:"location,omitempty"`
+	ContentType      string   `json:"contentType"`
+	Size             int64    `json:"size"`
+	Featured         bool     `json:"featured"`
+	Tags             []string `json:"tags"`
+	Albums           []string `json:"albums"`
+	Metadata         Metadata `json:"metadata"`
+	Likes            int      `json:"likes"`
+	URL              string   `json:"url,omitempty"`
+	ThumbnailURL     string   `json:"thumbnailUrl,omitempty"`
+	PhotoID          string   `json:"photoId,omitempty"`
 }
 
 type CatalogAlbum struct {
@@ -55,6 +56,7 @@ type CatalogAlbum struct {
 	PhotoCount  int      `json:"photoCount"`
 	Depth       int      `json:"depth"`
 	Featured    bool     `json:"featured"`
+	Source      string   `json:"source,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 }
 
@@ -67,9 +69,9 @@ type PhotoIndex struct {
 }
 
 type SiteSettings struct {
-	FeaturedTitle    string
-	FeaturedSubtitle string
-	FeaturedPhotos   []string
+	FeaturedTitle    string   `json:"title"`
+	FeaturedSubtitle string   `json:"subtitle"`
+	FeaturedPhotos   []string `json:"photos"`
 }
 
 type Media struct {
@@ -94,27 +96,27 @@ type Generation struct {
 }
 
 type GenerationPhoto struct {
-	ID               string              `json:"id"`
-	SourcePath       string              `json:"sourcePath"`
-	OriginalKey      string              `json:"originalKey"`
-	ThumbnailKey     string              `json:"thumbnailKey"`
-	Fingerprint      string              `json:"fingerprint"`
-	Width            int                 `json:"width"`
-	Height           int                 `json:"height"`
-	ThumbnailVersion string              `json:"thumbnailVersion"`
-	Title            string              `json:"title"`
-	Alt              string              `json:"alt"`
-	Description      string              `json:"description,omitempty"`
-	CapturedAt       string              `json:"capturedAt,omitempty"`
-	Location         string              `json:"location,omitempty"`
-	ContentType      string              `json:"contentType"`
-	Size             int64               `json:"size"`
-	Featured         bool                `json:"featured"`
-	Tags             []string            `json:"tags"`
-	Albums           []string            `json:"albums"`
-	Metadata         map[string][]string `json:"metadata"`
-	Status           string              `json:"status,omitempty"`
-	Error            string              `json:"error,omitempty"`
+	ID               string   `json:"id"`
+	SourcePath       string   `json:"sourcePath"`
+	OriginalKey      string   `json:"originalKey"`
+	ThumbnailKey     string   `json:"thumbnailKey"`
+	Fingerprint      string   `json:"fingerprint"`
+	Width            int      `json:"width"`
+	Height           int      `json:"height"`
+	ThumbnailVersion string   `json:"thumbnailVersion"`
+	Title            string   `json:"title"`
+	Alt              string   `json:"alt"`
+	Description      string   `json:"description,omitempty"`
+	CapturedAt       string   `json:"capturedAt,omitempty"`
+	Location         string   `json:"location,omitempty"`
+	ContentType      string   `json:"contentType"`
+	Size             int64    `json:"size"`
+	Featured         bool     `json:"featured"`
+	Tags             []string `json:"tags"`
+	Albums           []string `json:"albums"`
+	Metadata         Metadata `json:"metadata"`
+	Status           string   `json:"status,omitempty"`
+	Error            string   `json:"error,omitempty"`
 }
 
 type GenerationAlbum struct {
