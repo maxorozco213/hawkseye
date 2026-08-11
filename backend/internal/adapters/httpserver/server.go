@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"photo-portfolio/auth/internal/core/interfaces"
@@ -33,14 +32,11 @@ func New(port string, sitePassword string, authService interfaces.AuthService, p
 	if len(catalogs) > 0 && catalogs[0] != nil {
 		portfolioCatalog = catalogs[0]
 	}
-	registerPortfolioRoutes(mux, portfolioCatalog, logger)
+	registerPortfolioAPIRoutes(mux, portfolioCatalog, logger)
 	registerMediaRoutes(mux, portfolioCatalog, photoService, logger)
 	if generationRepository, ok := portfolioCatalog.(interfaces.GenerationRepository); ok {
 		registerGenerationRoutes(mux, generationRepository, photoService, logger)
 	}
-	assets, _ := fs.Sub(presentationFiles, "assets")
-	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assets))))
-
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

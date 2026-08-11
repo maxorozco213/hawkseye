@@ -85,6 +85,14 @@ func (r *Repository) ListAlbumPhotos(ctx context.Context, path string) ([]models
 	)`, []any{path})
 }
 
+func (r *Repository) ListAlbumPhotosPage(ctx context.Context, path string, limit, offset int) ([]models.CatalogPhoto, error) {
+	return r.listPhotosPage(ctx, `EXISTS (
+		SELECT 1 FROM photo_albums pa
+		JOIN albums album ON album.id = pa.album_id
+		WHERE pa.photo_id = p.id AND album.path = $1
+	)`, []any{path}, limit, offset)
+}
+
 func (r *Repository) SiteSettings(ctx context.Context) (models.SiteSettings, error) {
 	var contents []byte
 	if err := r.db.QueryRowContext(ctx,
@@ -162,9 +170,19 @@ func (r *Repository) ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPh
 }
 
 func (r *Repository) SearchPhotos(ctx context.Context, query string) ([]models.CatalogPhoto, error) {
+	where, args := searchPhotoFilter(query)
+	return r.listPhotos(ctx, where, args)
+}
+
+func (r *Repository) SearchPhotosPage(ctx context.Context, query string, limit, offset int) ([]models.CatalogPhoto, error) {
+	where, args := searchPhotoFilter(query)
+	return r.listPhotosPage(ctx, where, args, limit, offset)
+}
+
+func searchPhotoFilter(query string) (string, []any) {
 	terms := strings.Fields(strings.ToLower(query))
 	if len(terms) == 0 {
-		return r.ListPhotos(ctx)
+		return "", nil
 	}
 	conditions := make([]string, 0, len(terms))
 	args := make([]any, 0, len(terms))
@@ -182,7 +200,7 @@ func (r *Repository) SearchPhotos(ctx context.Context, query string) ([]models.C
 		)`, parameter, parameter, parameter, parameter, parameter, parameter, parameter, parameter))
 		args = append(args, "%"+term+"%")
 	}
-	return r.listPhotos(ctx, strings.Join(conditions, " AND "), args)
+	return strings.Join(conditions, " AND "), args
 }
 
 func (r *Repository) LookupMedia(ctx context.Context, kind, key string) (models.Media, error) {

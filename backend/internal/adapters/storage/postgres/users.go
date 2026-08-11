@@ -26,6 +26,10 @@ func (n *Noop) ListPhotos(context.Context) ([]users.CatalogPhoto, error) {
 	return []users.CatalogPhoto{}, nil
 }
 
+func (n *Noop) ListPhotosPage(context.Context, int, int) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
 func (n *Noop) ListAlbums(context.Context) ([]users.CatalogAlbum, error) {
 	return []users.CatalogAlbum{}, nil
 }
@@ -42,11 +46,19 @@ func (n *Noop) ListAlbumPhotos(context.Context, string) ([]users.CatalogPhoto, e
 	return []users.CatalogPhoto{}, nil
 }
 
+func (n *Noop) ListAlbumPhotosPage(context.Context, string, int, int) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
 func (n *Noop) ListFeaturedPhotos(context.Context) ([]users.CatalogPhoto, error) {
 	return []users.CatalogPhoto{}, nil
 }
 
 func (n *Noop) SearchPhotos(context.Context, string) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}
+
+func (n *Noop) SearchPhotosPage(context.Context, string, int, int) ([]users.CatalogPhoto, error) {
 	return []users.CatalogPhoto{}, nil
 }
 

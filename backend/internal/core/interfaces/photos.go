@@ -22,7 +22,8 @@ type PhotoCatalog interface {
 	ListPhotos(ctx context.Context) ([]models.CatalogPhoto, error)
 }
 
-// PortfolioCatalog is the read model used by the server-rendered portfolio.
+// PortfolioCatalog is the read model used by the Astro SSR page renderer and
+// the browser-facing portfolio API.
 // Keeping these queries behind an interface lets the HTTP layer remain
 // testable without a live Postgres instance.
 type PortfolioCatalog interface {
@@ -35,6 +36,16 @@ type PortfolioCatalog interface {
 	SearchPhotos(ctx context.Context, query string) ([]models.CatalogPhoto, error)
 	SiteSettings(ctx context.Context) (models.SiteSettings, error)
 	LookupMedia(ctx context.Context, kind, key string) (models.Media, error)
+}
+
+// PagedPortfolioCatalog is the query surface used by the Astro SSR frontend
+// and its client-side gallery. Implementations should apply LIMIT/OFFSET in
+// the database rather than loading the entire photo library into the page
+// request.
+type PagedPortfolioCatalog interface {
+	ListPhotosPage(ctx context.Context, limit, offset int) ([]models.CatalogPhoto, error)
+	ListAlbumPhotosPage(ctx context.Context, path string, limit, offset int) ([]models.CatalogPhoto, error)
+	SearchPhotosPage(ctx context.Context, query string, limit, offset int) ([]models.CatalogPhoto, error)
 }
 
 type GenerationRepository interface {

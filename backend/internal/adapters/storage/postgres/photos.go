@@ -241,7 +241,15 @@ func (r *Repository) ListPhotos(ctx context.Context) ([]models.CatalogPhoto, err
 	return r.listPhotos(ctx, "", nil)
 }
 
+func (r *Repository) ListPhotosPage(ctx context.Context, limit, offset int) ([]models.CatalogPhoto, error) {
+	return r.listPhotosPage(ctx, "", nil, limit, offset)
+}
+
 func (r *Repository) listPhotos(ctx context.Context, where string, args []any) ([]models.CatalogPhoto, error) {
+	return r.listPhotosPage(ctx, where, args, 0, 0)
+}
+
+func (r *Repository) listPhotosPage(ctx context.Context, where string, args []any, limit, offset int) ([]models.CatalogPhoto, error) {
 	query := `
 		SELECT
 			p.id, p.photo_id, p.storage_key, p.source_path, p.original_key,
@@ -258,7 +266,12 @@ func (r *Repository) listPhotos(ctx context.Context, where string, args []any) (
 		query += " WHERE " + where
 	}
 	query += " ORDER BY p.captured_at DESC NULLS LAST, p.id DESC"
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	queryArgs := append([]any(nil), args...)
+	if limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(queryArgs)+1, len(queryArgs)+2)
+		queryArgs = append(queryArgs, limit, offset)
+	}
+	rows, err := r.db.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("list photos: %w", err)
 	}

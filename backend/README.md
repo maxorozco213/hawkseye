@@ -1,15 +1,19 @@
 # Photo Portfolio Backend
 
-The Go backend is the private runtime and server-rendered web application. It
-owns access control, HTML templates, presentation assets, Postgres catalog
-queries, generation publication, and Garage streaming.
+The Go backend is the private catalog and media runtime behind the Astro SSR
+frontend. It owns access control, Postgres catalog queries, generation
+publication, paginated JSON, and Garage streaming. It renders only the access
+login form; portfolio page HTML is rendered by Astro.
 
 ## Routes
 
 - `GET /healthz` — dependency health check.
 - `GET /access/login`, `POST /access/login`, `POST /access/logout` — shared
   password gate.
-- `GET /`, `/albums/`, `/albums/{path...}`, `/search` — Go SSR pages.
+- `GET /api/v1/portfolio/home`, `/api/v1/portfolio/albums`,
+  `/api/v1/portfolio/albums/{path...}`, and `/api/v1/portfolio/search` — Astro
+  page-data endpoints. The short `GET /api/photos` endpoint handles browser
+  pagination.
 - `GET|HEAD /media/original/{key...}` and `/media/thumbnail/{key...}` —
   authenticated catalog-resolved Garage media with ETags.
 - `GET /api/v1/photos` and legacy `/api/v1/photos/{key...}` — compatibility
@@ -38,6 +42,6 @@ go test ./...
 go build ./...
 ```
 
-The HTML templates and browser assets are embedded under
-`internal/adapters/httpserver`; they are part of the backend image and do not
-depend on a separate static-site build.
+The backend image has no portfolio template or static-asset bundle. Astro
+builds its SSR server separately, and photo bytes are resolved only through
+the authenticated media routes.

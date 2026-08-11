@@ -7,7 +7,7 @@ import (
 
 // Metadata accepts both the scalar values emitted by older scanners and the
 // string arrays emitted by the current generator, while presenting one shape
-// to templates and search.
+// to the portfolio API and search.
 type Metadata map[string][]string
 
 func (metadata *Metadata) UnmarshalJSON(contents []byte) error {
