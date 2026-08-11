@@ -2,8 +2,23 @@ import type { APIRoute } from 'astro'
 
 const backendOrigin = () => process.env.API_PROXY_TARGET ?? 'http://localhost:4000'
 
-export function proxyBackend(prefix: string): APIRoute {
+interface ProxyOptions {
+   allowedMethods?: readonly string[]
+}
+
+export function proxyBackend(prefix: string, options: ProxyOptions = {}): APIRoute {
+   const allowedMethods = options.allowedMethods
+      ? new Set(options.allowedMethods.map((method) => method.toUpperCase()))
+      : undefined
+
    return async ({ request, params }) => {
+      if (allowedMethods && !allowedMethods.has(request.method.toUpperCase())) {
+         return new Response('Method Not Allowed', {
+            status: 405,
+            headers: { Allow: [...allowedMethods].join(', ') },
+         })
+      }
+
       const path = params.path ? `/${params.path}` : ''
       const target = new URL(`${prefix}${path}`, `${backendOrigin()}/`)
       target.search = new URL(request.url).search

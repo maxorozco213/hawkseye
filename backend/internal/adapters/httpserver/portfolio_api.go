@@ -63,6 +63,12 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			writePortfolioAPIError(w, logger, err)
 			return
 		}
+		rootAlbums := make([]models.CatalogAlbum, 0, len(albums))
+		for _, album := range albums {
+			if album.Parent == "" {
+				rootAlbums = append(rootAlbums, album)
+			}
+		}
 		page, err := pageParams(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -78,7 +84,7 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			photoPage.NextPage = ""
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"albums":   albums,
+			"albums":   rootAlbums,
 			"photos":   photoPage.Photos,
 			"page":     photoPage.Page,
 			"pageSize": photoPage.PageSize,

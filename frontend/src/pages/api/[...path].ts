@@ -1,3 +1,3 @@
 import { proxyBackend } from '../../lib/backendProxy'
 
-export const ALL = proxyBackend('/api')
+export const ALL = proxyBackend('/api', { allowedMethods: ['GET', 'HEAD'] })

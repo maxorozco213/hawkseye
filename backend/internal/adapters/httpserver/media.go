@@ -75,7 +75,6 @@ func serveMedia(
 	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("Accept-Ranges", "bytes")
 	contentType := media.ContentType
 	if contentType == "" {
 		contentType = info.ContentType

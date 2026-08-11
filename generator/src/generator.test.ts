@@ -203,6 +203,41 @@ async function fixture() {
 }
 
 describe('PhotoGenerator', () => {
+  it('preserves a legacy original key while generating its missing thumbnail', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'portfolio-generator-legacy-'))
+    await sharp({ create: { width: 80, height: 60, channels: 3, background: '#336699' } })
+      .jpeg().toFile(join(directory, 'lake.jpg'))
+    const originalKey = 'library/lake.jpg'
+    const backend = await backendFixture([{
+      key: originalKey,
+      photoId: 'legacy-lake',
+      sourcePath: 'lake.jpg',
+      originalKey,
+      thumbnailKey: '',
+      fingerprint: '',
+      thumbnailVersion: '',
+      width: 80,
+      height: 60,
+    }])
+    resources.push({ directory, server: backend.server })
+    const config: GeneratorConfig = {
+      imageDirectory: directory,
+      stateDirectory: join(directory, 'state'),
+      backendURL: backend.url,
+      sitePassword: 'secret',
+      thumbnailVersion: 'sharp-webp-v1',
+      debounceMilliseconds: 1,
+    }
+
+    await new PhotoGenerator(config).reconcile()
+
+    expect(backend.counters.originalUploads).toBe(0)
+    expect(backend.counters.thumbnailUploads).toBe(1)
+    expect(backend.catalog[0]?.originalKey).toBe(originalKey)
+    expect(backend.catalog[0]?.thumbnailKey).toBeTruthy()
+    expect(backend.catalog[0]?.thumbnailVersion).toBe('sharp-webp-v1')
+  })
+
   it('reuses original and thumbnail work after restart', async () => {
     const { backend, config } = await fixture()
 

@@ -34,6 +34,26 @@ interface ScopePlan {
   photos: DiscoveredPhoto[]
 }
 
+const maxConcurrentPhotoScans = 8
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex
+      nextIndex += 1
+      results[index] = await mapper(items[index], index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 function statePath(config: GeneratorConfig) {
   return join(config.stateDirectory, 'generator-state.json')
 }
@@ -346,7 +366,7 @@ export class PhotoGenerator {
       const imagePaths = [...snapshots.values()]
         .flatMap((snapshot) => snapshot.images)
         .sort((left, right) => left.localeCompare(right))
-      const photos = await Promise.all(imagePaths.map(async (sourcePath) => {
+      const photos = await mapWithConcurrency(imagePaths, maxConcurrentPhotoScans, async (sourcePath) => {
         const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
         const sourceCatalog = catalogBySource.get(sourceRelativePath)
         const prior = state.photos[sourceRelativePath] || (
@@ -369,17 +389,19 @@ export class PhotoGenerator {
         )
         const thumbnailKnown = Boolean(matchedAsset?.thumbnailKey) && matchedAsset?.thumbnailVersion === this.config.thumbnailVersion
         photo.needsThumbnail = !thumbnailKnown
-        if (sourceCatalog && !sourceCatalog.fingerprint && sourceCatalog.thumbnailKey) {
+        if (sourceCatalog && !sourceCatalog.fingerprint) {
           // Legacy rows did not have fingerprints. Keep their established
           // object keys while the first manifest is being recorded.
           photo.id = sourceCatalog.photoId || photo.id
           photo.originalKey = sourceCatalog.originalKey || sourceCatalog.key
-          photo.thumbnailKey = sourceCatalog.thumbnailKey
           photo.needsOriginalUpload = false
-          photo.needsThumbnail = false
+          if (sourceCatalog.thumbnailKey) {
+            photo.thumbnailKey = sourceCatalog.thumbnailKey
+            photo.needsThumbnail = false
+          }
         }
         return photo
-      }))
+      })
 
       plans.push({
         scopePath,

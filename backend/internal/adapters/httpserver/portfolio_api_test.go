@@ -120,6 +120,32 @@ func TestPortfolioAPIAlbumPageLinksBrowserPaginationToShortEndpoint(t *testing.T
 	}
 }
 
+func TestPortfolioAPIAlbumsIndexIncludesOnlyRootAlbums(t *testing.T) {
+	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
+		albums: []models.CatalogAlbum{
+			{Path: "forest", Title: "Forest"},
+			{Path: "forest/rain", Title: "Rain", Parent: "forest"},
+		},
+	}}
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Albums []models.CatalogAlbum `json:"albums"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Albums) != 1 || payload.Albums[0].Path != "forest" {
+		t.Fatalf("albums = %#v, want only the root album", payload.Albums)
+	}
+}
+
 func TestPortfolioAPIRejectsInvalidPageParameters(t *testing.T) {
 	mux := http.NewServeMux()
 	registerPortfolioAPIRoutes(mux, newEmptyPortfolioCatalog(), testLogger{})
