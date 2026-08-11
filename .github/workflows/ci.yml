@@ -37,12 +37,12 @@ jobs:
       - name: Build
         run: go build ./...
 
-  test-frontend:
-    name: Test frontend
+  test-generator:
+    name: Test Sharp generator
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: generator
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -50,28 +50,20 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
-          package_json_file: frontend/package.json
+          package_json_file: generator/package.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          cache-dependency-path: generator/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm run lint
 
       - name: Typecheck
         run: pnpm run typecheck
 
       - name: Test
-        run: pnpm run test:coverage
-
-      - name: Build
-        env:
-          SKIP_SCAN: "true"
-        run: pnpm run build
+        run: pnpm run test

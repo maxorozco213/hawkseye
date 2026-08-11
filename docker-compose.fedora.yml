@@ -1,21 +1,15 @@
 services:
-  frontend:
-    volumes:
-      - ./frontend:/app:Z
-      - frontend_node_modules:/app/node_modules
-
   backend:
     volumes:
       - ./backend:/app:Z
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 
-  photo-sync:
+  generator:
     volumes:
-      - ./frontend:/app:Z
-      - frontend_node_modules:/app/node_modules
+      - ./generator/src:/app/src:ro,Z
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
-      - photo_sync_state:/state
+      - generator_state:/state
 
   garage:
     volumes:

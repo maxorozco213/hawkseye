@@ -22,7 +22,6 @@ pnpm-debug.log*
 # local agent/tool state
 /.agents/
 /.codex/
-/frontend/.photo-sync/
 
 # macOS-specific files
 .DS_Store
@@ -31,8 +30,6 @@ pnpm-debug.log*
 .idea/
 
 # content
-frontend/src/content/
-srv/
 photos/
 imports/
 

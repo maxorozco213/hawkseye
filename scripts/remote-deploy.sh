@@ -1,14 +1,15 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 3 ]; then
-  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE" >&2
+if [ "$#" -ne 4 ]; then
+  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE GENERATOR_IMAGE" >&2
   exit 2
 fi
 
 deploy_path=$1
 source_revision=$2
 backend_image=$3
+generator_image=$4
 repository_url=git@github.com:maxorozco213/photo-portfolio.git
 deploy_user=$(id -un)
 deploy_home=$(getent passwd "$deploy_user" | cut -d: -f6)
@@ -67,7 +68,7 @@ fi
 actual_revision=$(git_checkout rev-parse HEAD)
 if [ "$actual_revision" != "$source_revision" ]; then
   echo "Deployment checkout is $actual_revision, expected $source_revision" >&2
-  echo "Refusing to deploy a backend and frontend from different revisions." >&2
+  echo "Refusing to deploy backend and generator images from different revisions." >&2
   exit 1
 fi
 
@@ -79,5 +80,6 @@ fi
 
 echo "Deploying source revision $source_revision..."
 sudo -n env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
-  "$production_script" --pull-backend \
+  "PHOTO_PORTFOLIO_GENERATOR_IMAGE=$generator_image" \
+  "$production_script" --pull-backend --pull-generator \
   </dev/null

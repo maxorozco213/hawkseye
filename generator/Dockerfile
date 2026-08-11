@@ -2,26 +2,23 @@
 
 FROM node:22-alpine AS dependencies
 
-RUN apk add --no-cache build-base pkgconf python3 vips-dev \
-    && corepack enable \
+RUN corepack enable \
     && corepack prepare "pnpm@9.12.0" --activate
 
 WORKDIR /app
-ENV SHARP_FORCE_GLOBAL_LIBVIPS=1
 
-COPY package.json tsconfig.json ./
-RUN pnpm install --no-frozen-lockfile
+COPY package.json pnpm-lock.yaml tsconfig.json ./
+RUN pnpm install --frozen-lockfile
 
 FROM node:22-alpine AS application
-RUN apk add --no-cache vips vips-cpp vips-heif \
-    && corepack enable \
+RUN corepack enable \
     && corepack prepare "pnpm@9.12.0" --activate
 
 WORKDIR /app
-ENV SHARP_FORCE_GLOBAL_LIBVIPS=1 NODE_ENV=production
+ENV NODE_ENV=production
 
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY package.json tsconfig.json ./
+COPY package.json pnpm-lock.yaml tsconfig.json ./
 COPY src ./src
 
 RUN pnpm run typecheck

@@ -1,69 +1,6 @@
 name: photo-portfolio-prod
 
 services:
-  frontend:
-    image: photo-portfolio-prod-frontend:local
-    restart: unless-stopped
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      target: frontend
-    expose:
-      - "8080"
-    volumes:
-      - static_site:/srv/site:ro
-    depends_on:
-      backend:
-        condition: service_healthy
-      photo-sync:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 10s
-
-  photo-sync:
-    image: photo-portfolio-prod-photo-sync:local
-    restart: unless-stopped
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      target: sync
-    volumes:
-      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
-      - ./frontend/src/content:/app/src/content
-      - photo_sync_state:/state
-      - static_site:/site
-    environment:
-      IMAGE_DIRECTORY: /imports
-      PHOTO_STORAGE_API_URL: http://backend:4000/api
-      PHOTO_SYNC_OUTPUT_DIRECTORY: /site
-      PHOTO_SYNC_STATE_DIRECTORY: /state
-      PHOTO_SYNC_RUN_ID: ${PHOTO_SYNC_RUN_ID:-standalone}
-      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in the deployment environment}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/api}
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "test ! -f /state/error && test -f /state/ready && test -f /site/current/index.html"]
-      interval: 5s
-      timeout: 3s
-      retries: 360
-      start_period: 10s
-
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: ["tunnel", "--no-autoupdate", "run"]
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in the deployment environment}
-    depends_on:
-      frontend:
-        condition: service_healthy
-
   backend:
     image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-photo-portfolio-prod-backend:local}
     restart: unless-stopped
@@ -94,6 +31,41 @@ services:
       retries: 20
       start_period: 10s
 
+  generator:
+    image: ${PHOTO_PORTFOLIO_GENERATOR_IMAGE:-photo-portfolio-prod-generator:local}
+    restart: unless-stopped
+    build:
+      context: ./generator
+      dockerfile: Dockerfile
+    volumes:
+      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
+      - generator_state:/state
+    environment:
+      IMAGE_DIRECTORY: /imports
+      GENERATOR_BACKEND_URL: http://backend:4000
+      GENERATOR_STATE_DIRECTORY: /state
+      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in the deployment environment}
+      THUMBNAIL_VERSION: ${THUMBNAIL_VERSION:-sharp-webp-v1}
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /state/generator-state.json"]
+      interval: 5s
+      timeout: 3s
+      retries: 360
+      start_period: 10s
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in the deployment environment}
+    depends_on:
+      backend:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -104,11 +76,7 @@ services:
     volumes:
       - auth_db_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "PGPASSWORD=$${POSTGRES_PASSWORD} psql -U $${POSTGRES_USER} -d $${POSTGRES_DB} -c 'SELECT 1' >/dev/null",
-        ]
+      test: ["CMD-SHELL", "PGPASSWORD=$${POSTGRES_PASSWORD} psql -U $${POSTGRES_USER} -d $${POSTGRES_DB} -c 'SELECT 1' >/dev/null"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -143,5 +111,4 @@ services:
 volumes:
   auth_db_data:
   garage_data:
-  photo_sync_state:
-  static_site:
+  generator_state:
