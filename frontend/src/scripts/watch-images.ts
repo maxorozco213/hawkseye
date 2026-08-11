@@ -102,16 +102,28 @@ async function buildStaticRelease(
    outputDirectory: string,
    fingerprint: string
 ) {
-   const releaseName = fingerprint.slice(0, 20)
+   // A unique path keeps the active release intact if the process previously
+   // switched Nginx successfully but exited before persisting its fingerprint.
+   const releaseName = `${fingerprint.slice(0, 20)}-${Date.now()}`
    const releaseDirectory = join(outputDirectory, 'releases', releaseName)
-   await rm(releaseDirectory, { recursive: true, force: true })
    await mkdir(dirname(releaseDirectory), { recursive: true })
 
-   await run('pnpm', ['exec', 'astro', 'build', '--outDir', releaseDirectory])
-   if (!existsSync(join(releaseDirectory, 'index.html'))) {
-      throw new Error('Astro build did not produce index.html')
+   try {
+      await run('pnpm', [
+         'exec',
+         'astro',
+         'build',
+         '--outDir',
+         releaseDirectory,
+      ])
+      if (!existsSync(join(releaseDirectory, 'index.html'))) {
+         throw new Error('Astro build did not produce index.html')
+      }
+      return { releaseDirectory, releaseName }
+   } catch (error) {
+      await rm(releaseDirectory, { recursive: true, force: true })
+      throw error
    }
-   return { releaseDirectory, releaseName }
 }
 
 async function readAppliedFingerprint(stateFile: string) {

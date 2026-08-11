@@ -17,7 +17,8 @@ export async function syncOriginals(
    storageAPIURL: string,
    previousVersions: Record<string, string>,
    imageDirectory: string,
-   verifyStoredObjects = false
+   verifyStoredObjects = false,
+   forceUploads: ReadonlySet<string> = new Set()
 ): Promise<Record<string, string>> {
    const fileVersions: Record<string, string> = {}
    let uploaded = 0
@@ -35,7 +36,8 @@ export async function syncOriginals(
          fileVersions[relativePath] = version
 
          const cachedVersionMatches = previousVersions[relativePath] === version
-         if (cachedVersionMatches && !verifyStoredObjects) {
+         const forceUpload = forceUploads.has(photo.storageKey)
+         if (cachedVersionMatches && !verifyStoredObjects && !forceUpload) {
             unchanged += 1
             completed += 1
             logProgress(
@@ -49,8 +51,9 @@ export async function syncOriginals(
 
          const endpoint = objectURL(storageAPIURL, photo.storageKey)
          if (
-            cachedVersionMatches ||
-            previousVersions[relativePath] === undefined
+            !forceUpload &&
+            (cachedVersionMatches ||
+               previousVersions[relativePath] === undefined)
          ) {
             const headResponse = await fetch(endpoint, {
                method: 'HEAD',

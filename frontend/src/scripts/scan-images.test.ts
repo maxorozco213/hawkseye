@@ -6,6 +6,7 @@ import {
    rename,
    rm,
    stat,
+   utimes,
    writeFile,
 } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -272,6 +273,40 @@ describe('scan-images', () => {
 
          expect((await stat(thumbnailPath)).mtimeMs).toBe(firstWrite.mtimeMs)
          expect(log.mock.calls.flat().join('\n')).toContain('Cache hit')
+      } finally {
+         await rm(workspace.root, { recursive: true, force: true })
+      }
+   })
+
+   it('refreshes a thumbnail when a source is replaced with matching size and mtime', async () => {
+      const workspace = await temporaryWorkspace()
+
+      try {
+         const sourcePath = join(workspace.imageDirectory, 'Trips', 'lake.jpg')
+         await createImage(sourcePath, '#336699')
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         const thumbnailPath = join(
+            workspace.frontendRoot,
+            'src',
+            'content',
+            'photos',
+            photoID('Trips/lake.jpg'),
+            'image.webp'
+         )
+         const sourceDetails = await stat(sourcePath)
+         const firstThumbnailWrite = await stat(thumbnailPath)
+
+         await new Promise((resolve) => setTimeout(resolve, 25))
+         await createImage(sourcePath, '#336699')
+         await utimes(sourcePath, sourceDetails.atime, sourceDetails.mtime)
+         expect((await stat(sourcePath)).size).toBe(sourceDetails.size)
+
+         await runIsolatedScan(workspace.imageDirectory, workspace.frontendRoot)
+
+         expect((await stat(thumbnailPath)).mtimeMs).toBeGreaterThan(
+            firstThumbnailWrite.mtimeMs
+         )
       } finally {
          await rm(workspace.root, { recursive: true, force: true })
       }

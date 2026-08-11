@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
@@ -34,6 +34,26 @@ describe('photo sync fingerprints', () => {
       ).toBe(true)
       expect(
          photoSyncApplicationPathIgnored(root, '/app/src/content/photos')
+      ).toBe(true)
+      expect(
+         photoSyncApplicationPathIgnored(
+            root,
+            '/app/src/content/featured/index.md',
+            true
+         )
+      ).toBe(false)
+      expect(
+         photoSyncApplicationPathIgnored(
+            root,
+            '/app/src/content/featured/index.md'
+         )
+      ).toBe(false)
+      expect(
+         photoSyncApplicationPathIgnored(
+            root,
+            '/app/src/content/albums/trips/index.md',
+            true
+         )
       ).toBe(true)
       expect(
          photoSyncApplicationPathIgnored(root, '/app/node_modules/package')
@@ -104,6 +124,59 @@ describe('photo sync fingerprints', () => {
          await expect(
             photoSyncFingerprint(paths.imports, paths.frontend, '/api')
          ).resolves.toBe(initial)
+      } finally {
+         await rm(paths.root, { recursive: true, force: true })
+      }
+   })
+
+   it('changes when featured curation changes', async () => {
+      const paths = await fixture()
+
+      try {
+         await mkdir(join(paths.frontend, 'src', 'content', 'featured'))
+         const featuredPath = join(
+            paths.frontend,
+            'src',
+            'content',
+            'featured',
+            'index.md'
+         )
+         await writeFile(featuredPath, '---\ntitle: First\n---\n')
+         const initial = await photoSyncFingerprint(
+            paths.imports,
+            paths.frontend,
+            '/api'
+         )
+
+         await writeFile(featuredPath, '---\ntitle: Updated\n---\n')
+
+         await expect(
+            photoSyncFingerprint(paths.imports, paths.frontend, '/api')
+         ).resolves.not.toBe(initial)
+      } finally {
+         await rm(paths.root, { recursive: true, force: true })
+      }
+   })
+
+   it('detects an image replacement that preserves size and mtime', async () => {
+      const paths = await fixture()
+
+      try {
+         const imagePath = join(paths.imports, 'album', 'photo.jpg')
+         const originalDetails = await stat(imagePath)
+         const initial = await photoSyncFingerprint(
+            paths.imports,
+            paths.frontend,
+            '/api'
+         )
+
+         await new Promise((resolve) => setTimeout(resolve, 10))
+         await writeFile(imagePath, 'other bytes')
+         await utimes(imagePath, originalDetails.atime, originalDetails.mtime)
+
+         await expect(
+            photoSyncFingerprint(paths.imports, paths.frontend, '/api')
+         ).resolves.not.toBe(initial)
       } finally {
          await rm(paths.root, { recursive: true, force: true })
       }

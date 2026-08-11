@@ -26,8 +26,8 @@ reconciliation and watches for later filesystem changes:
    |
    +--> validate and decode images
    +--> upload originals ----------> Garage
-   +--> upsert catalog ------------> Postgres
-   +--> generate bounded WebP input -> generated_content
+   +--> reconcile catalog ---------> Postgres
+   +--> generate bounded WebP input -> frontend/src/content
                                          |
                                          +--> Astro release build
                                                    |
@@ -70,7 +70,6 @@ GARAGE_METRICS_TOKEN=replace-me
 
 # Required by docker-compose.prod.yml only.
 CLOUDFLARE_TUNNEL_TOKEN=replace-me
-
 ```
 
 Never commit `.env`. Use URL-safe values for the Postgres credentials because
@@ -204,8 +203,9 @@ Search runs in the browser over the metadata embedded in each static page.
 Originals use deterministic keys such as `library/street/night-market.jpg`.
 The scanner fingerprints paths, file sizes, timestamps, sidecars, the public API
 base, and its own source. Unchanged generated content is reused, and Garage
-uploads are skipped when the saved file version matches. A `HEAD` request is
-used only to recover storage state when a per-file version is missing.
+uploads are skipped when the saved file version matches. The worker verifies
+cached Garage objects with `HEAD` requests once at startup; incremental scans
+otherwise use the saved per-file versions.
 
 The scanner entry point is `frontend/src/scripts/scan-images.ts`. Its discovery
 and cache, metadata, remote-library, generated-content, logging, and shared-type
@@ -248,6 +248,9 @@ images before replacing the services, and fails unless the frontend, backend,
 
 The wrapper automatically applies `docker-compose.prod.fedora.yml` on Fedora and
 Fedora CoreOS. Run it as the user who owns the checkout and generated content.
+Because the production sync process also writes the shared named release and
+state volumes, a rootful Docker daemon may create new bind-mounted content as
+root; adjust its ownership before editing curated Markdown on the host.
 
 The production Dockerfile has separate `sync` and `frontend` targets. The
 frontend image contains Nginx configuration only; generated pages and assets
@@ -265,18 +268,19 @@ the Go API, Postgres, or Garage on host ports.
 
 After deployment, Chokidar watches the complete import library without scanning
 it on an interval. For each debounced, stable change `photo-sync` validates and
-imports the library, then builds Astro into
-`static_site/releases/<fingerprint>`. It fingerprints the inputs again after
-scanning and after building; a mid-run change schedules another pass instead of
-being marked complete. Only a verified build is activated by atomically
-switching the `static_site/current` symlink that Nginx serves.
+imports the library, then builds Astro into a uniquely staged
+`static_site/releases/<fingerprint>-<build-id>` directory. It fingerprints the
+inputs again after scanning and after building; a mid-run change schedules
+another pass instead of being marked complete. Only a verified build is
+activated by atomically switching the `static_site/current` symlink that Nginx
+serves.
 
 A failed validation, import, or build leaves the previous release active. The
 worker stores its last successful fingerprint in `photo_sync_state`, generated
-Astro input in `generated_content`, and the current production release in
-`static_site`. A readiness marker ensures deployment waits for the current
-worker's initial reconciliation. Superseded releases are removed after the
-atomic switch.
+Astro input in ignored `frontend/src/content`, and the current production
+release in `static_site`. A readiness marker ensures deployment waits for the
+current worker's initial reconciliation. Superseded releases are removed after
+the atomic switch.
 
 The import directory is the desired static gallery, not an upload queue. Files
 removed from it are intentionally deleted from Postgres, Garage, generated
@@ -305,16 +309,16 @@ named volumes:
 
 - `auth_db_data` contains Postgres catalog data.
 - `garage_data` contains Garage metadata and original image objects.
-- `generated_content` contains generated Astro input in production.
 - `photo_sync_state` stores the last successfully published fingerprint.
 - `static_site` contains the production releases served by Nginx.
 - frontend, Go, and Astro cache volumes contain rebuildable dependencies or
   generated caches.
 
-Back up both `auth_db_data` and `garage_data`. Do not run
-`docker compose down -v` unless deleting the entire stored library is
-intentional. Postgres
-migrations run automatically when the backend connects.
+Back up `auth_db_data`, `garage_data`, the source import library, and any curated
+fields kept in `frontend/src/content/featured/index.md` or generated album
+Markdown. Do not run `docker compose down -v` unless deleting the stored library
+is intentional. Postgres migrations run automatically when the backend
+connects.
 
 Changing Postgres credentials in `.env` does not rewrite an already initialized
 database volume; migrate existing credentials explicitly.
@@ -398,7 +402,8 @@ GitHub revision that produced the backend image. It then calls the same
 production wrapper used for a local deployment: pull the immutable backend,
 scan the target's `./imports`, build and validate the frontend, and start the
 runtime services. The job cannot succeed after an intermediate image build;
-its final checks require the frontend, backend, and tunnel to be running.
+its final checks require the frontend, backend, `photo-sync`, and tunnel to be
+running.
 
 ## Stack
 

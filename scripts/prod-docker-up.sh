@@ -64,6 +64,8 @@ else
   export PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image
 fi
 
+mkdir -p frontend/src/content
+
 compose config --quiet
 
 if [[ "$pull_backend" -eq 1 ]]; then

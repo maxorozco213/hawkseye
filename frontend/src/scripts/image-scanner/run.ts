@@ -229,7 +229,6 @@ export async function runImageScan(options: ImageScanOptions = {}) {
                        'image.webp'
                     )
                     if (!existsSync(thumbnailPath)) return sourcePath
-                    if (cachedAssets.has(sourcePath)) return null
 
                     const cachedSourceVersion =
                        cachedScan?.sourceVersions?.[relativePath]
@@ -239,6 +238,7 @@ export async function runImageScan(options: ImageScanOptions = {}) {
                           ? null
                           : sourcePath
                     }
+                    if (cachedAssets.has(sourcePath)) return null
 
                     const [sourceDetails, thumbnailDetails] = await Promise.all(
                        [stat(sourcePath), stat(thumbnailPath)]
@@ -330,13 +330,39 @@ export async function runImageScan(options: ImageScanOptions = {}) {
    const canReuseStoredVersions =
       !forceScan &&
       (!cachedScan?.storageTarget || cachedScan.storageTarget === storageAPIURL)
+   const forcedOriginalKeys = new Set(
+      discoveredPhotos
+         .filter((photo) => {
+            const sourceRelativePath = portableRelativePath(
+               imageDirectory,
+               photo.sourcePath
+            )
+            const storageRelativePath = photo.storageKey.slice(
+               'library/'.length
+            )
+            if (cachedScan?.fileVersions?.[storageRelativePath] === undefined) {
+               return false
+            }
+            const cachedSourceVersion =
+               cachedScan.sourceVersions?.[sourceRelativePath]
+            if (cachedSourceVersion !== undefined) {
+               return cachedSourceVersion !== sourceVersions[sourceRelativePath]
+            }
+            return (
+               cachedScan.assets?.[assetKeys[sourceRelativePath]]
+                  ?.storageKey !== photo.storageKey
+            )
+         })
+         .map((photo) => photo.storageKey)
+   )
    const fileVersions = storageAPIURL
       ? await syncOriginals(
            discoveredPhotos,
            storageAPIURL,
            canReuseStoredVersions ? (cachedScan?.fileVersions ?? {}) : {},
            imageDirectory,
-           verifyStorage
+           verifyStorage,
+           forcedOriginalKeys
         )
       : {}
 
@@ -351,8 +377,7 @@ export async function runImageScan(options: ImageScanOptions = {}) {
       )
       const removedCatalogKeySet = new Set(removedCatalogKeys)
       const removedCachedKeys = [...previousStorageKeys(cachedScan)].filter(
-         (key) =>
-            !currentStorageKeys.has(key) && !removedCatalogKeySet.has(key)
+         (key) => !currentStorageKeys.has(key) && !removedCatalogKeySet.has(key)
       )
       await deleteOriginals(removedCachedKeys, storageAPIURL)
    }

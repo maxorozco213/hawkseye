@@ -12,7 +12,6 @@ export const IMAGE_EXTENSIONS = new Set([
 ])
 
 const ignoredApplicationDirectories = new Set([
-   'content',
    'dist',
    'node_modules',
    'coverage',
@@ -22,6 +21,7 @@ interface FingerprintEntry {
    path: string
    size: number
    modifiedAt: number
+   changedAt: number
    contents?: string
 }
 
@@ -35,14 +35,17 @@ export function photoSyncApplicationPathIgnored(
    isFile = false
 ) {
    const segments = relative(root, path).split(sep)
-   return (
-      segments.some(
-         (segment) =>
-            segment.startsWith('.') ||
-            ignoredApplicationDirectories.has(segment)
-      ) ||
-      (isFile && path.includes('.test.'))
-   )
+   if (segments.some((segment) => segment.startsWith('.'))) return true
+   if (segments.some((segment) => ignoredApplicationDirectories.has(segment))) {
+      return true
+   }
+   if (isFile && path.includes('.test.')) return true
+
+   if (segments[0] !== 'src' || segments[1] !== 'content') return false
+   if (segments.length === 2) return false
+   if (segments[2] !== 'featured') return true
+   if (segments.length === 3) return false
+   return !(segments.length === 4 && segments[3] === 'index.md')
 }
 
 async function importEntries(
@@ -70,6 +73,7 @@ async function importEntries(
          path: portablePath(root, path),
          size: details.size,
          modifiedAt: details.mtimeMs,
+         changedAt: details.ctimeMs,
          ...(extension === '.json'
             ? {
                  contents: createHash('sha256')

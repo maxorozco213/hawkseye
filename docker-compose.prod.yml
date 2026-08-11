@@ -10,8 +10,6 @@ services:
       target: frontend
     expose:
       - "8080"
-    environment:
-      NODE_ENV: ${NODE_ENV:-production}
     volumes:
       - static_site:/srv/site:ro
     depends_on:
@@ -35,7 +33,7 @@ services:
       target: sync
     volumes:
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro
-      - generated_content:/app/src/content
+      - ./frontend/src/content:/app/src/content
       - photo_sync_state:/state
       - static_site:/site
     environment:
@@ -144,6 +142,5 @@ services:
 volumes:
   auth_db_data:
   garage_data:
-  generated_content:
   photo_sync_state:
   static_site:

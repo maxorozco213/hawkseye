@@ -123,6 +123,29 @@ describe('Garage original synchronization', () => {
       expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT' })
    })
 
+   it('honors a forced upload when cached size and mtime still match', async () => {
+      const fixture = await photoFixture()
+      const fetchMock = vi.fn().mockResolvedValue({
+         ok: true,
+         status: 201,
+         headers: { get: () => null },
+         text: async () => '',
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      await syncOriginals(
+         [fixture.photo],
+         'http://backend/api',
+         fixture.versions,
+         fixture.directory,
+         false,
+         new Set([fixture.photo.storageKey])
+      )
+
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'PUT' })
+   })
+
    it('returns storage keys deleted during catalog reconciliation', async () => {
       const fixture = await photoFixture()
       const fetchMock = vi.fn().mockResolvedValue({
