@@ -1,0 +1,19 @@
+.album-children {
+  margin-bottom: var(--space-2xl);
+}
+
+.album-children__header {
+  margin: var(--space-2xl) auto var(--space-xl);
+  padding: 0 var(--space-lg);
+  text-align: center;
+}
+
+.album-children__header h2 {
+  margin: 0;
+}
+
+@media (min-width: 768px) {
+  .album-children__header {
+    padding: 0 var(--space-xl);
+  }
+}

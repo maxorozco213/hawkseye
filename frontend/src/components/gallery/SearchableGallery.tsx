@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Gallery, type GalleryImage } from './Gallery'
 import './SearchableGallery.css'
 
@@ -6,6 +6,8 @@ interface SearchableGalleryProps {
    images: GalleryImage[]
    emptyMessage?: string
    showResultsInitially?: boolean
+   resultsHeading?: string
+   children?: ReactNode
 }
 
 function searchableValues(image: GalleryImage): string[] {
@@ -36,6 +38,8 @@ export function SearchableGallery({
    images,
    emptyMessage = 'No photos match your search.',
    showResultsInitially = true,
+   resultsHeading,
+   children,
 }: SearchableGalleryProps) {
    const [query, setQuery] = useState('')
    const visibleImages = useMemo(() => {
@@ -69,12 +73,27 @@ export function SearchableGallery({
             </label>
          </div>
 
-         {showResults && visibleImages.length > 0 ? (
-            <Gallery images={visibleImages} />
-         ) : showResults ? (
-            <div className="empty-state">
-               <p>{emptyMessage}</p>
-            </div>
+         {children}
+
+         {showResults ? (
+            <section
+               className="photo-browser__results"
+               aria-label={resultsHeading ?? 'Photo results'}
+            >
+               {resultsHeading && (
+                  <header className="photo-browser__section-header container">
+                     <h2>{resultsHeading}</h2>
+                  </header>
+               )}
+
+               {visibleImages.length > 0 ? (
+                  <Gallery images={visibleImages} />
+               ) : (
+                  <div className="empty-state">
+                     <p>{emptyMessage}</p>
+                  </div>
+               )}
+            </section>
          ) : null}
       </section>
    )
