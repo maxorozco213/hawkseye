@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 4 ]; then
-  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE GENERATOR_IMAGE" >&2
+if [ "$#" -ne 5 ]; then
+  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE GENERATOR_IMAGE FRONTEND_IMAGE" >&2
   exit 2
 fi
 
@@ -10,6 +10,7 @@ deploy_path=$1
 source_revision=$2
 backend_image=$3
 generator_image=$4
+frontend_image=$5
 repository_url=git@github.com:maxorozco213/photo-portfolio.git
 deploy_user=$(id -un)
 deploy_home=$(getent passwd "$deploy_user" | cut -d: -f6)
@@ -81,5 +82,6 @@ fi
 echo "Deploying source revision $source_revision..."
 sudo -n env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
   "PHOTO_PORTFOLIO_GENERATOR_IMAGE=$generator_image" \
-  "$production_script" --pull-backend --pull-generator \
+  "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
+  "$production_script" --pull-backend --pull-generator --pull-frontend \
   </dev/null

@@ -5,14 +5,15 @@
 1. Back up the Postgres and Garage volumes and the import directory.
 2. Deploy the generation-aware backend and run its migrations.
 3. Update the remotely managed Cloudflare Tunnel origin to
-   `http://backend:4000`, then confirm `/healthz`, password login, `/`, `/albums/`, `/search`, and one
-   original/thumbnail media request.
+   `http://frontend:4321`, then confirm Astro SSR, `/healthz`, password login,
+   `/`, `/albums/`, `/search`, and one original/thumbnail media request.
 4. Start the Sharp generator and wait for its durable state file.
 5. Restart the generator and confirm the unchanged-library counters show zero
    original uploads and zero thumbnail regenerations.
 6. Verify one added, changed, moved, and deleted source photo.
 7. Confirm a failed generation leaves the old page/catalog and media serving.
-8. Remove the old Astro/Nginx/static-site services only after these checks.
+8. Keep the previous image and catalog available as the rollback target until
+   these checks are complete.
 
 The repeatable local/CI check is `./scripts/test-ssr-migration.sh`. It uses an
 isolated Compose project and removes only its temporary import directory and
@@ -35,8 +36,8 @@ so failed or abandoned generations are safe to inspect and discard later.
 
 ## Removed static pipeline
 
-The migration removes Astro source/content generation, the frontend Nginx
-image, the `static_site` volume, release readiness checks, and the old
-frontend `photo-sync` target. The presentation equivalents are now embedded
-backend templates/assets, while Sharp remains an independently deployable Node
-service.
+The migration removes Astro static content generation, bundled photo assets,
+the frontend Nginx image, the `static_site` volume, release readiness checks,
+and the old frontend photo-sync target. Astro remains the SSR page renderer;
+Go provides minimal JSON/API and media endpoints, while Sharp remains an
+independently deployable Node service.

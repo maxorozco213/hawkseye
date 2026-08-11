@@ -17,10 +17,13 @@ fixture_directory=$(mktemp -d "${TMPDIR:-/tmp}/photo-portfolio-ssr-fixture.XXXXX
 project_name="photo-portfolio-ssr-smoke-$$"
 base_port=$((18000 + ($$ % 1000)))
 base_url=http://127.0.0.1:$base_port
+backend_port=$((base_port + 1))
+backend_url=http://127.0.0.1:$backend_port
 password=ssr-smoke-password
 
 export COMPOSE_PROJECT_NAME=$project_name
 export SSR_SMOKE_PORT=$base_port
+export SSR_SMOKE_BACKEND_PORT=$backend_port
 export PHOTO_IMPORT_DIRECTORY=$import_directory
 export POSTGRES_PASSWORD=ssr-smoke-postgres
 export SITE_PASSWORD=$password
@@ -53,14 +56,14 @@ wait_for() {
   done
   echo "Timed out waiting for $description" >&2
   compose ps >&2 || true
-  compose logs --no-color --tail 100 backend generator >&2 || true
+  compose logs --no-color --tail 100 frontend backend generator >&2 || true
   return 1
 }
 
 catalog_json() {
   curl --fail --silent --show-error \
     -H "X-Portfolio-Password: $password" \
-    "$base_url/private/v1/catalog/photos"
+    "$backend_url/private/v1/catalog/photos"
 }
 
 first_photo_field() {
@@ -91,8 +94,8 @@ catalog_fingerprint_differs() {
   [[ "$(first_photo_field fingerprint <<<"$current")" != "$before_fingerprint" ]]
 }
 
-echo "Building the backend and Sharp generator images..."
-compose build backend generator
+echo "Building the Astro frontend, backend, and Sharp generator images..."
+compose build frontend backend generator
 
 echo "Creating an isolated image import..."
 mkdir "$import_directory/featured"
@@ -101,18 +104,18 @@ compose run --rm --no-deps --volume "$fixture_directory:/output" generator \
   'import sharp from "sharp"; await sharp({ create: { width: 80, height: 60, channels: 3, background: "#336699" } }).jpeg().toFile("/output/photo.jpg")'
 mv "$fixture_directory/photo.jpg" "$import_directory/featured/photo.jpg"
 
-echo "Starting Postgres, Garage, and the Go backend..."
-compose up -d --no-build --wait --wait-timeout 180 db garage backend
+echo "Starting Postgres, Garage, Go, and Astro..."
+compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 echo "Starting the generator..."
 compose up -d --no-build --wait --wait-timeout 180 generator
 wait_for "the initial generator publication" state_is_published
 
-if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base_url/")" != "401" ]]; then
-  echo "The SSR page did not require authentication" >&2
+if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base_url/api/v1/portfolio/home")" != "401" ]]; then
+  echo "The Astro-to-Go portfolio API did not require authentication" >&2
   exit 1
 fi
 curl --fail --silent --show-error -H "X-Portfolio-Password: $password" "$base_url/" | grep -q 'site-header'
-thumbnail_url=$(curl --fail --silent --show-error -H "X-Portfolio-Password: $password" "$base_url/" | sed -n 's/.*data-thumb-src="\([^"]*\)".*/\1/p' | head -n 1)
+thumbnail_url=$(curl --fail --silent --show-error -H "X-Portfolio-Password: $password" "$base_url/" | sed -n 's/.*src="\(\/media\/thumbnail\/[^\"]*\)".*/\1/p' | head -n 1)
 if [[ -z "$thumbnail_url" ]]; then
   echo "The SSR home page did not render a thumbnail URL" >&2
   exit 1

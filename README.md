@@ -1,6 +1,6 @@
 # Photo Portfolio
 
-A private photo portfolio rendered by Go at request time. Originals and
+A private photo portfolio rendered by Astro at request time. Originals and
 generated WebP thumbnails live in Garage; catalog and generation state live in
 Postgres. A separate Node/Sharp service reconciles the import directory in the
 background.
@@ -13,15 +13,20 @@ background.
                  ├── staged metadata ───────> Postgres
                  └── atomic generation publish
 
-browser ──> Go SSR backend ──> Postgres catalog
-                         └──> Garage media objects
+browser ──> Astro SSR ──> Go JSON API ──> Postgres catalog
+   │             │              └──────> Garage media objects
+   └── React gallery ── /api/photos pagination and /media/*
 ```
 
-The Go service owns the password gate, HTML templates, CSS, browser gallery
-JavaScript, catalog queries, and media streaming. The generator never writes
-HTML or frontend source files. A failed generation can upload unreferenced
-staging objects, but the previously published catalog remains active until a
-complete generation is published.
+Astro owns the portfolio page shell and server-side rendering. Go owns the
+password gate, catalog queries, paginated JSON, and authenticated media
+streaming; it renders HTML only for the access login. The browser hydrates the
+existing React gallery for lightbox/search behavior and follows Go's
+`/api/photos` links for later pages. Photo bytes are never copied into the
+Astro build or bundled into client JavaScript. The generator never writes HTML
+or frontend source files. A failed generation can upload unreferenced staging
+objects, but the previously published catalog remains active until a complete
+generation is published.
 
 ## Requirements
 
@@ -106,17 +111,19 @@ objects are deleted only after publication.
 ./scripts/prod-docker-up.sh
 ```
 
-Production runs `backend`, `generator`, `db`, `garage`, and `cloudflared`; no
-Astro build, Nginx, static-site volume, or frontend service is involved. The
-backend can serve the existing active catalog immediately while the generator
-reconciles the import directory.
+Production runs the Astro `frontend`, Go `backend`, Sharp `generator`,
+Postgres, Garage, and Cloudflare Tunnel. The frontend is an Astro Node SSR
+image; there is no static generation, Nginx publication, or `static_site`
+volume. The frontend can render the existing active catalog immediately while
+the generator reconciles the import directory.
 
 The deployment wrapper supports immutable images supplied by CI:
 
 ```bash
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/example/backend@sha256:... \
 PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/example/generator@sha256:... \
-./scripts/prod-docker-up.sh --pull-backend --pull-generator
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
+./scripts/prod-docker-up.sh --pull-backend --pull-generator --pull-frontend
 ```
 
 ## Migration and rollback
@@ -131,9 +138,9 @@ To roll back during migration, stop the generator and deploy the previous
 backend image/checkout. The active Postgres catalog and existing Garage
 originals remain usable by the old static deployment path while the staged
 generation tables are ignored. Keep the database and Garage volumes intact.
-After the SSR deployment is verified, the old static pipeline is removed from
-the repository; rollback then means restoring the prior repository revision
-and its deployment artifacts, not deleting data volumes.
+The previous active catalog remains valid during rollback. Rollback means
+restoring the prior repository revision and its deployment images, not
+deleting data volumes.
 
 See [docs/ssr-migration.md](docs/ssr-migration.md) for the cutover checklist,
 restart guarantees, and removal notes.
@@ -157,7 +164,7 @@ pnpm run typecheck
 pnpm test
 ```
 
-CI also builds the backend and generator container paths. The restart test
+CI also builds the Astro frontend, backend, and generator container paths. The restart test
 asserts that an unchanged library performs no second original upload or
 thumbnail generation. The persistent Compose migration smoke test additionally
 checks authentication, SSR/media serving, restart reuse, moves, replacements,
@@ -166,7 +173,8 @@ and deletion.
 ## Access and media routes
 
 All routes except `/healthz` and `/access/*` require the signed access cookie
-or `X-Portfolio-Password`. Portfolio pages are `/`, `/albums/`, nested
-`/albums/.../`, and `/search`. Media is served through authenticated,
+or `X-Portfolio-Password`. Astro portfolio pages are `/`, `/albums/`, nested
+`/albums/.../`, and the legacy `/search` redirect. Go serves the catalog API at
+`/api/v1/portfolio/*`, browser pagination at `/api/photos`, and authenticated,
 cacheable `/media/original/...` and `/media/thumbnail/...` routes; object keys
 are resolved through Postgres before Garage is opened.

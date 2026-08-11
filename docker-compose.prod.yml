@@ -1,6 +1,27 @@
 name: photo-portfolio-prod
 
 services:
+  frontend:
+    image: ${PHOTO_PORTFOLIO_FRONTEND_IMAGE:-photo-portfolio-prod-frontend:local}
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: frontend
+    environment:
+      API_PROXY_TARGET: http://backend:4000
+    expose:
+      - "4321"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4321/healthz >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
   backend:
     image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:-photo-portfolio-prod-backend:local}
     restart: unless-stopped
@@ -63,7 +84,7 @@ services:
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in the deployment environment}
     depends_on:
-      backend:
+      frontend:
         condition: service_healthy
 
   db:

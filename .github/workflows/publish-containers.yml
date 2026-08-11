@@ -90,9 +90,49 @@ jobs:
           cache-from: type=gha,scope=generator
           cache-to: type=gha,mode=max,scope=generator
 
+  build_frontend:
+    name: Build and publish Astro frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.frontend_build.outputs.digest }}
+    steps:
+      - name: Require master deployment
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            echo "This deployment workflow must be run from master" >&2
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish frontend image
+        id: frontend_build
+        uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          target: frontend
+          push: true
+          tags: ghcr.io/${{ github.repository }}-frontend:sha-${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
   deploy:
     name: Deploy application
-    needs: [build_backend, build_generator]
+    needs: [build_backend, build_generator, build_frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -115,6 +155,7 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
           BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ needs.build_backend.outputs.digest }}
           GENERATOR_IMAGE: ghcr.io/${{ github.repository }}-generator@${{ needs.build_generator.outputs.digest }}
+          FRONTEND_IMAGE: ghcr.io/${{ github.repository }}-frontend@${{ needs.build_frontend.outputs.digest }}
         run: |
           set -euo pipefail
           : "${DEPLOY_HOST:?TS_DEPLOY_HOST secret is not set}"
@@ -123,15 +164,17 @@ jobs:
           : "${SOURCE_REVISION:?source revision is not set}"
           : "${BACKEND_IMAGE:?backend image digest is not set}"
           : "${GENERATOR_IMAGE:?generator image digest is not set}"
+          : "${FRONTEND_IMAGE:?frontend image digest is not set}"
           printf -v deploy_path_q '%q' "$DEPLOY_PATH"
           printf -v source_revision_q '%q' "$SOURCE_REVISION"
           printf -v backend_image_q '%q' "$BACKEND_IMAGE"
           printf -v generator_image_q '%q' "$GENERATOR_IMAGE"
+          printf -v frontend_image_q '%q' "$FRONTEND_IMAGE"
           # Read the complete script before executing it. If `sh -s` executes
           # directly from the SSH stream, Docker Compose can consume the
           # script's remaining stdin and make the deploy exit successfully
           # after an intermediate build.
-          remote_command="script=\$(cat); exec sh -c \"\$script\" sh $deploy_path_q $source_revision_q $backend_image_q $generator_image_q"
+          remote_command="script=\$(cat); exec sh -c \"\$script\" sh $deploy_path_q $source_revision_q $backend_image_q $generator_image_q $frontend_image_q"
 
           tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command" \
             < scripts/remote-deploy.sh
