@@ -11,8 +11,6 @@ export interface GalleryImage {
 	title?: string;
 	width: number;
 	height: number;
-	srcSet?: string;
-	sizes?: string;
 	tags?: string[];
 	albums?: string[];
 	location?: string;
@@ -155,8 +153,6 @@ export function Gallery({ images }: GalleryProps) {
 			>
 				<img
 					src={image.thumbSrc}
-					srcSet={image.srcSet}
-					sizes={image.sizes || '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1599px) 25vw, (max-width: 1919px) 20vw, 16vw'}
 					alt={image.alt}
 					width={image.width}
 					height={image.height}
