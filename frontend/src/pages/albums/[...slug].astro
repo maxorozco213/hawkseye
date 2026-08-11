@@ -20,7 +20,7 @@ if (response.status === 404) {
 }
 if (!response.ok) throw new Error(`portfolio album: ${response.status}`)
 const page = await response.json() as AlbumPage
-const galleryImages = page.photos.map(galleryImage)
+const galleryImages = (page.photos ?? []).map(galleryImage)
 
 const formattedDate = page.album.date
    ? new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(page.album.date))

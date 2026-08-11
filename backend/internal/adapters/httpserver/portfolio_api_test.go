@@ -93,6 +93,26 @@ func TestPortfolioAPIUsesDatabasePaginationAndMediaURLs(t *testing.T) {
 	}
 }
 
+func TestPortfolioAPIHomeReturnsAnArrayWhenThereAreNoFeaturedPhotos(t *testing.T) {
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, newEmptyPortfolioCatalog(), testLogger{})
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/home", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Photos []models.CatalogPhoto `json:"photos"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Photos == nil {
+		t.Fatal("photos must be an empty array, not null")
+	}
+}
+
 func TestPortfolioAPIAlbumPageLinksBrowserPaginationToShortEndpoint(t *testing.T) {
 	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
 		photos: []models.CatalogPhoto{

@@ -299,7 +299,8 @@ func slicePhotoPage(photos []models.CatalogPhoto, page, size int) []models.Catal
 }
 
 func decoratePortfolioPhotos(photos []models.CatalogPhoto) []models.CatalogPhoto {
-	result := append([]models.CatalogPhoto(nil), photos...)
+	result := make([]models.CatalogPhoto, len(photos))
+	copy(result, photos)
 	for index := range result {
 		originalKey := result[index].OriginalKey
 		if originalKey == "" {

@@ -10,7 +10,7 @@ const response = await fetchPortfolio(Astro, '/api/v1/portfolio/home')
 if (response.status === 401) return Astro.redirect('/access/login')
 if (!response.ok) throw new Error(`portfolio home: ${response.status}`)
 const page = await response.json() as HomePage
-const galleryImages = page.photos.map(galleryImage)
+const galleryImages = (page.photos ?? []).map(galleryImage)
 ---
 
 <Layout
