@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"photo-portfolio/auth/internal/core/interfaces"
@@ -24,10 +25,17 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger) *http.Server {
+func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) *http.Server {
 	mux := http.NewServeMux()
 	access := newAccessControl(sitePassword)
 	access.register(mux)
+	portfolioCatalog := interfaces.PortfolioCatalog(newEmptyPortfolioCatalog())
+	if len(catalogs) > 0 && catalogs[0] != nil {
+		portfolioCatalog = catalogs[0]
+	}
+	registerPortfolioRoutes(mux, portfolioCatalog, logger)
+	assets, _ := fs.Sub(presentationFiles, "assets")
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assets))))
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
