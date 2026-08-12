@@ -140,22 +140,22 @@ func TestPortfolioAPIAlbumPageLinksBrowserPaginationToShortEndpoint(t *testing.T
 	}
 }
 
-func TestPortfolioAPIAlbumPageReturnsOnlyPhotosAtThatDirectoryLevel(t *testing.T) {
+func TestPortfolioAPIAlbumPageUsesAlbumLinksForDirectPhotos(t *testing.T) {
 	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
 		photos: []models.CatalogPhoto{
-			{Key: "library/other/direct.jpg", SourcePath: "other/direct.jpg", Alt: "Direct", Albums: []string{"other"}},
-			{Key: "library/other/child/nested.jpg", SourcePath: "other/child/nested.jpg", Alt: "Nested", Albums: []string{"other", "other/child"}},
+			{Key: "direct.jpg", SourcePath: "Family/direct.jpg", Alt: "Direct", Albums: []string{"family"}},
+			{Key: "nested.jpg", SourcePath: "Family/Christmas 2021/nested.jpg", Alt: "Nested", Albums: []string{"family", "family/christmas-2021"}},
 		},
 		albums: []models.CatalogAlbum{
-			{Path: "other", Title: "Other"},
-			{Path: "other/child", Title: "Child", Parent: "other"},
+			{Path: "family", Title: "Family"},
+			{Path: "family/christmas-2021", Title: "Christmas 2021", Parent: "family"},
 		},
 	}}
 	mux := http.NewServeMux()
 	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
 
 	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums/other", nil))
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums/family", nil))
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", response.Code)
 	}
