@@ -4,7 +4,6 @@ import { albumCoverURL } from 'lib/photoImages'
 interface Props {
    slug: string
    title: string
-   description?: string
    date?: Date
    cover?: string
    photoCount?: number
@@ -14,7 +13,6 @@ interface Props {
 const {
    slug,
    title,
-   description,
    date,
    cover,
    photoCount,
@@ -49,10 +47,14 @@ const coverURL = albumCoverURL({ path: slug, title, coverKey: cover })
       <h2 class="album-card__title">{title}</h2>
       <p class="album-card__meta">
          {formattedDate}
-         {typeof photoCount === 'number' && (
-            <span> · {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</span>
-         )}
-         {description && <span> · {description}</span>}
+         {
+            typeof photoCount === 'number' && (
+               <span>
+                  {' '}
+                  {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
+               </span>
+            )
+         }
       </p>
    </div>
 </a>
