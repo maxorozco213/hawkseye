@@ -39,10 +39,18 @@ func (f portfolioCatalogFixture) ListAlbumChildren(_ context.Context, path strin
 func (f portfolioCatalogFixture) ListAlbumPhotos(_ context.Context, path string) ([]models.CatalogPhoto, error) {
 	photos := []models.CatalogPhoto{}
 	for _, photo := range f.photos {
+		linked := false
+		descendant := false
 		for _, album := range photo.Albums {
 			if album == path {
-				photos = append(photos, photo)
+				linked = true
 			}
+			if strings.HasPrefix(album, path+"/") {
+				descendant = true
+			}
+		}
+		if linked && !descendant {
+			photos = append(photos, photo)
 		}
 	}
 	return photos, nil

@@ -140,6 +140,36 @@ func TestPortfolioAPIAlbumPageLinksBrowserPaginationToShortEndpoint(t *testing.T
 	}
 }
 
+func TestPortfolioAPIAlbumPageUsesAlbumLinksForDirectPhotos(t *testing.T) {
+	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
+		photos: []models.CatalogPhoto{
+			{Key: "direct.jpg", SourcePath: "Family/direct.jpg", Alt: "Direct", Albums: []string{"family"}},
+			{Key: "nested.jpg", SourcePath: "Family/Christmas 2021/nested.jpg", Alt: "Nested", Albums: []string{"family", "family/christmas-2021"}},
+		},
+		albums: []models.CatalogAlbum{
+			{Path: "family", Title: "Family"},
+			{Path: "family/christmas-2021", Title: "Christmas 2021", Parent: "family"},
+		},
+	}}
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums/family", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Photos []models.CatalogPhoto `json:"photos"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Photos) != 1 || payload.Photos[0].Alt != "Direct" {
+		t.Fatalf("photos = %#v, want only the direct photo", payload.Photos)
+	}
+}
+
 func TestPortfolioAPIAlbumsIndexIncludesOnlyRootAlbums(t *testing.T) {
 	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
 		albums: []models.CatalogAlbum{
