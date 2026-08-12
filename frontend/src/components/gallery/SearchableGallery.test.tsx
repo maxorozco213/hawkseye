@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GalleryImage } from './Gallery'
 import { SearchableGallery } from './SearchableGallery'
 
@@ -46,8 +46,33 @@ const images: GalleryImage[] = [
    },
 ]
 
+let triggerIntersection = (_isIntersecting = true) => {}
+
 describe('SearchableGallery', () => {
-   it('loads more photos from the backend after the initial page', async () => {
+   beforeEach(() => {
+      fetchNextGalleryPage.mockReset()
+      class MockIntersectionObserver {
+         observe = vi.fn()
+         disconnect = vi.fn()
+         unobserve = vi.fn()
+         takeRecords = vi.fn(() => [])
+         root = null
+         rootMargin = ''
+         thresholds: number[] = []
+
+         constructor(callback: IntersectionObserverCallback) {
+            triggerIntersection = (isIntersecting = true) => {
+               callback(
+                  [{ isIntersecting } as IntersectionObserverEntry],
+                  {} as IntersectionObserver
+               )
+            }
+         }
+      }
+      vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+   })
+
+   it('loads more photos when the pagination sentinel enters view', async () => {
       fetchNextGalleryPage.mockResolvedValue({
          images: [
             {
@@ -60,10 +85,14 @@ describe('SearchableGallery', () => {
          ],
          nextPageURL: undefined,
       })
-      const user = userEvent.setup()
       render(<SearchableGallery images={images} nextPageURL="/api/photos?page=2" />)
 
-      await user.click(screen.getByRole('button', { name: 'Load more photos' }))
+      expect(
+         screen.queryByRole('button', { name: 'Load more photos' })
+      ).not.toBeInTheDocument()
+      triggerIntersection(false)
+      expect(fetchNextGalleryPage).not.toHaveBeenCalled()
+      triggerIntersection()
 
       expect(await screen.findByText('Forest trail')).toBeInTheDocument()
       expect(fetchNextGalleryPage).toHaveBeenCalledWith('/api/photos?page=2')

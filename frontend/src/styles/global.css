@@ -283,6 +283,18 @@ p {
   display: block;
 }
 
+.gallery-pagination {
+  display: flex;
+  justify-content: center;
+  min-height: 1px;
+  padding: var(--space-lg) var(--space-lg) var(--space-2xl);
+}
+
+.gallery-pagination__status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 @media (max-width: 639px) {
   .gallery-item {
     margin-bottom: var(--space-sm);

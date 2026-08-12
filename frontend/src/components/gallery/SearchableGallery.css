@@ -55,26 +55,6 @@
   margin: 0;
 }
 
-.gallery-pagination {
-  display: flex;
-  justify-content: center;
-  padding: var(--space-lg) var(--space-lg) var(--space-2xl);
-}
-
-.gallery-pagination__button {
-  min-height: 44px;
-  padding: var(--space-sm) var(--space-lg);
-  color: var(--color-text);
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.gallery-pagination__button:disabled {
-  opacity: .6;
-  cursor: wait;
-}
-
 @media (min-width: 768px) {
   .photo-browser__controls {
     width: calc(100% - 2 * var(--space-xl));

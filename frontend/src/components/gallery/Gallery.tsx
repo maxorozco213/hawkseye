@@ -51,13 +51,25 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 	);
 	const galleryWrapperRef = useRef<HTMLDivElement | null>(null);
 	const galleryRef = useRef<HTMLDivElement | null>(null);
+	const paginationRef = useRef<HTMLDivElement | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
-	// Reset visible images and close lightbox if the source data changes
+	const previousImagesRef = useRef(images);
+	// Sync source data without losing an open photo when pagination appends items.
 	useEffect(() => {
+		const previousImages = previousImagesRef.current;
 		setVisibleImages(images);
 		setNextPageURL(initialNextPageURL);
-		setLightboxIndex(null);
+		setLightboxIndex((current) => {
+			if (current === null) return null;
+
+			const selectedImage = previousImages[current];
+			const nextIndex = selectedImage
+				? images.findIndex((image) => image.src === selectedImage.src)
+				: -1;
+			return nextIndex >= 0 ? nextIndex : null;
+		});
+		previousImagesRef.current = images;
 	}, [images, initialNextPageURL]);
 
 	// Apply scroll locking after the lightbox render, outside the click event's critical path.
@@ -190,6 +202,29 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 		}
 	}, [loadingNextPage, nextPageURL]);
 
+	useEffect(() => {
+		const sentinel = paginationRef.current;
+		if (
+			!sentinel ||
+			!nextPageURL ||
+			typeof IntersectionObserver === 'undefined'
+		) {
+			return;
+		}
+
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					void loadNextPage();
+				}
+			},
+			{ rootMargin: '0px 0px 640px 0px' }
+		);
+
+		observer.observe(sentinel);
+		return () => observer.disconnect();
+	}, [loadNextPage, nextPageURL]);
+
 	// Keep the large thumbnail grid out of the lightbox selection render path.
 	const galleryItems = useMemo(
 		() => visibleImages.map((image: GalleryImage, index: number) => (
@@ -247,10 +282,17 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 			</div>
 
 			{nextPageURL && (
-				<div className="gallery-pagination">
-					<button type="button" className="gallery-pagination__button" onClick={loadNextPage} disabled={loadingNextPage}>
-						{loadingNextPage ? 'Loading…' : 'Load more photos'}
-					</button>
+				<div
+					ref={paginationRef}
+					className="gallery-pagination"
+					aria-live="polite"
+					aria-busy={loadingNextPage}
+				>
+					{loadingNextPage && (
+						<span className="gallery-pagination__status" role="status">
+							Loading more photos…
+						</span>
+					)}
 				</div>
 			)}
 
