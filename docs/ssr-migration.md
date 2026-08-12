@@ -30,20 +30,21 @@ unchanged directories without opening their image contents. Restarting during
 a build resumes the same scoped generation; publication occurs only after
 every expected photo in that scope is staged.
 
-## First-generation CPU warning
+## First-generation CPU compatibility
 
-On a fresh `generator_state` volume, the generator scans every imported image
-before it can publish its first manifest. Sharp's bundled libvips may repeat
-this warning during that work:
+The generator image sets `VIPS_NOVECTOR=1` before Sharp starts. The production
+host's exposed CPU feature set does not satisfy the SIMD baseline compiled into
+Sharp's bundled libvips/Highway library, so disabling libvips vector dispatch
+prevents this warning and keeps the fallback path explicit:
 
 ```text
 Warn at targets.cc:761: CPU supports 0x6000000000004000, software requires 0x4000000000005000
 ```
 
-This comes from Google's Highway SIMD runtime dispatch used by the native image
-stack. It means the host CPU does not provide the compiled baseline feature
-set; the library falls back to a supported target. It is noisy, not a
-generation failure. Do not restart the generator because of this warning.
+This costs some SIMD acceleration but avoids repeated native-runtime noise and
+is safer for the current Fedora CoreOS host than compiling or deploying a CPU-
+specific image. Do not remove the override unless the replacement host's CPU
+feature set has been verified against the Sharp/libvips build.
 
 Confirm progress from `/state/generator-state.json`. Completion requires
 `published: true`, `manifestReady: true`, and no `lastError`; the Compose health

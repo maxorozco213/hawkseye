@@ -15,7 +15,8 @@ RUN corepack enable \
     && corepack prepare "pnpm@9.12.0" --activate
 
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    VIPS_NOVECTOR=1
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json pnpm-lock.yaml tsconfig.json ./

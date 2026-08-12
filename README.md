@@ -168,6 +168,11 @@ Production pulls immutable images by default. Use `./scripts/prod-docker-up.sh -
 only for an explicit local production-image build. Put image variables in the
 root `.env` for manual deployment; CI passes digest values directly.
 
+Generator logs are structured JSON. The default `info` level reports startup,
+targeted scopes, scan/generation progress, publication, and failures. Set
+`GENERATOR_LOG_LEVEL=debug` in `.env` for per-photo scan, media, and staging
+events, then recreate the generator container.
+
 ## Migration and rollback
 
 The embedded Postgres migrations add source paths, original and thumbnail

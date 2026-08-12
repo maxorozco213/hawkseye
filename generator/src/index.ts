@@ -1,9 +1,11 @@
 import chokidar from 'chokidar'
 import { relative, sep } from 'node:path'
 import { configFromEnvironment, PhotoGenerator } from './generator.js'
+import { createLogger, errorFields } from './logger.js'
 import { directoryPath } from './scanner.js'
 
 const config = configFromEnvironment()
+const logger = createLogger(config.logLevel)
 const generator = new PhotoGenerator(config)
 const stateRelativePath = relative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
 let running = false
@@ -22,10 +24,11 @@ async function run() {
   const directories = queuedDirectories.size > 0 ? [...queuedDirectories] : undefined
   queuedDirectories.clear()
   try {
+    logger.debug('reconcile-trigger', { directories: directories ?? [] })
     const result = await generator.reconcile(directories)
-    console.log(JSON.stringify({ event: 'reconcile-complete', ...result }))
+    logger.info('reconcile-complete', result)
   } catch (error) {
-    console.error('photo generator reconciliation failed:', error)
+    logger.error('reconcile-run-failed', errorFields(error))
   } finally {
     running = false
     if (queued) schedule(0)
@@ -43,6 +46,13 @@ function schedule(delay: number, directory?: string) {
 }
 
 async function main() {
+  logger.info('generator-start', {
+    imageDirectory: config.imageDirectory,
+    stateDirectory: config.stateDirectory,
+    thumbnailVersion: config.thumbnailVersion,
+    debounceMilliseconds: config.debounceMilliseconds,
+    logLevel: config.logLevel,
+  })
   const watcher = chokidar.watch(config.imageDirectory, {
     ignoreInitial: true,
     atomic: true,
@@ -59,14 +69,16 @@ async function main() {
     const directory = event.endsWith('Dir')
       ? changedRelativePath
       : directoryPath(changedRelativePath)
+    logger.debug('source-change', { event, path: changedRelativePath, directory: directory || '.' })
     schedule(config.debounceMilliseconds, directory || '.')
   })
+  logger.info('watcher-ready', { imageDirectory: config.imageDirectory })
   process.once('SIGINT', () => { stopping = true; void watcher.close().then(() => process.exit(0)) })
   process.once('SIGTERM', () => { stopping = true; void watcher.close().then(() => process.exit(0)) })
   await run()
 }
 
 void main().catch((error) => {
-  console.error(error)
+  logger.error('generator-fatal', errorFields(error))
   process.exitCode = 1
 })
