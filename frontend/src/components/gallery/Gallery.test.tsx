@@ -98,6 +98,32 @@ describe('Gallery', () => {
       expect(document.body).not.toHaveClass('lightbox-open')
    })
 
+   it('keeps the open photo selected when more photos are appended', async () => {
+      const user = userEvent.setup()
+      const { rerender } = render(<Gallery images={images} />)
+
+      await user.click(screen.getByRole('button', { name: 'View First photo' }))
+      expect(screen.getByRole('dialog')).toHaveTextContent('/one.jpg')
+
+      rerender(
+         <Gallery
+            images={[
+               ...images,
+               {
+                  src: '/three.jpg',
+                  thumbSrc: '/three-thumb.jpg',
+                  alt: 'Third photo',
+                  width: 800,
+                  height: 600,
+               },
+            ]}
+         />
+      )
+
+      expect(screen.getByRole('dialog')).toHaveTextContent('1 / 3')
+      expect(screen.getByRole('dialog')).toHaveTextContent('/one.jpg')
+   })
+
    it('loads the next page when the pagination sentinel enters view', async () => {
       fetchNextGalleryPage.mockResolvedValue({
          images: [

@@ -54,11 +54,22 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 	const paginationRef = useRef<HTMLDivElement | null>(null);
 	const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
-	// Reset visible images and close lightbox if the source data changes
+	const previousImagesRef = useRef(images);
+	// Sync source data without losing an open photo when pagination appends items.
 	useEffect(() => {
+		const previousImages = previousImagesRef.current;
 		setVisibleImages(images);
 		setNextPageURL(initialNextPageURL);
-		setLightboxIndex(null);
+		setLightboxIndex((current) => {
+			if (current === null) return null;
+
+			const selectedImage = previousImages[current];
+			const nextIndex = selectedImage
+				? images.findIndex((image) => image.src === selectedImage.src)
+				: -1;
+			return nextIndex >= 0 ? nextIndex : null;
+		});
+		previousImagesRef.current = images;
 	}, [images, initialNextPageURL]);
 
 	// Apply scroll locking after the lightbox render, outside the click event's critical path.
