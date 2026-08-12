@@ -54,8 +54,31 @@ const images: GalleryImage[] = [
    },
 ]
 
+let triggerIntersection = (_isIntersecting = true) => {}
+
 describe('Gallery', () => {
-   beforeEach(() => fetchNextGalleryPage.mockReset())
+   beforeEach(() => {
+      fetchNextGalleryPage.mockReset()
+      class MockIntersectionObserver {
+         observe = vi.fn()
+         disconnect = vi.fn()
+         unobserve = vi.fn()
+         takeRecords = vi.fn(() => [])
+         root = null
+         rootMargin = ''
+         thresholds: number[] = []
+
+         constructor(callback: IntersectionObserverCallback) {
+            triggerIntersection = (isIntersecting = true) => {
+               callback(
+                  [{ isIntersecting } as IntersectionObserverEntry],
+                  {} as IntersectionObserver
+               )
+            }
+         }
+      }
+      vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+   })
 
    it('opens from the keyboard, navigates, and closes', async () => {
       const user = userEvent.setup()
@@ -75,7 +98,7 @@ describe('Gallery', () => {
       expect(document.body).not.toHaveClass('lightbox-open')
    })
 
-   it('loads the next page from the backend and appends it', async () => {
+   it('loads the next page when the pagination sentinel enters view', async () => {
       fetchNextGalleryPage.mockResolvedValue({
          images: [
             {
@@ -89,10 +112,14 @@ describe('Gallery', () => {
          ],
          nextPageURL: undefined,
       })
-      const user = userEvent.setup()
       render(<Gallery images={images} nextPageURL="/api/photos?page=2" />)
 
-      await user.click(screen.getByRole('button', { name: 'Load more photos' }))
+      expect(
+         screen.queryByRole('button', { name: 'Load more photos' })
+      ).not.toBeInTheDocument()
+      triggerIntersection(false)
+      expect(fetchNextGalleryPage).not.toHaveBeenCalled()
+      triggerIntersection()
 
       await waitFor(() => expect(screen.getByAltText('Third photo')).toBeInTheDocument())
       expect(fetchNextGalleryPage).toHaveBeenCalledWith('/api/photos?page=2')
