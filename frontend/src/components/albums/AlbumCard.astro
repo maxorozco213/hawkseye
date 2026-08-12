@@ -4,22 +4,13 @@ import { albumCoverURL } from 'lib/photoImages'
 interface Props {
    slug: string
    title: string
-   description?: string
    date?: Date
    cover?: string
    photoCount?: number
    priority?: boolean
 }
 
-const {
-   slug,
-   title,
-   description,
-   date,
-   cover,
-   photoCount,
-   priority = false,
-} = Astro.props
+const { slug, title, date, cover, photoCount, priority = false } = Astro.props
 
 const formattedDate = date
    ? new Intl.DateTimeFormat('en-US', {
@@ -62,7 +53,6 @@ const coverURL = albumCoverURL({ path: slug, title, coverKey: cover })
                </span>
             )
          }
-         {description && <span>{' '}{description}</span>}
       </p>
    </div>
 </a>
