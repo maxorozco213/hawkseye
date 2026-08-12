@@ -69,6 +69,8 @@ services:
       GENERATOR_STATE_DIRECTORY: /state
       SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
       THUMBNAIL_VERSION: ${THUMBNAIL_VERSION:-sharp-webp-v1}
+      GENERATOR_LOG_LEVEL: ${GENERATOR_LOG_LEVEL:-info}
+      VIPS_NOVECTOR: "1"
     depends_on:
       backend:
         condition: service_healthy

@@ -33,6 +33,7 @@ generation is published.
 - Docker Engine with the Compose plugin
 - A directory of supported images; `./imports` is the default
 - Node.js 22 and Go 1.22 only for local checks outside Docker
+- `rsync` and SSH for the optional production import sync
 - A Cloudflare Tunnel token for production
 
 Create an ignored `.env` in the repository root:
@@ -48,6 +49,17 @@ GARAGE_RPC_SECRET=replace-with-a-64-character-hex-secret
 GARAGE_ADMIN_TOKEN=replace-me
 GARAGE_METRICS_TOKEN=replace-me
 CLOUDFLARE_TUNNEL_TOKEN=replace-me
+```
+
+For manual production deployment, also set the three immutable image
+references and the host path mounted into the generator:
+
+```dotenv
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend@sha256:...
+PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/maxorozco213/photo-portfolio-generator@sha256:...
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha256:...
+PHOTO_IMPORT_DIRECTORY=/var/home/deploy-user/photo-portfolio/imports
+GENERATOR_LOG_LEVEL=info
 ```
 
 ## Development
@@ -72,6 +84,41 @@ Useful logs:
 ```bash
 docker compose logs -f backend generator
 ```
+
+The generator emits structured JSON. `info` reports lifecycle, targeted scope,
+scan/generation progress, publication, and failures. Set
+`GENERATOR_LOG_LEVEL=debug` for per-photo scan, media, and staging events.
+
+## Syncing photos to production
+
+Create the local-only sync config and edit its paths:
+
+```bash
+cp scripts/photo-sync.conf.example scripts/photo-sync.conf
+$EDITOR scripts/photo-sync.conf
+```
+
+Preview changes, then sync over SSH:
+
+```bash
+./scripts/photo-sync.sh --dry-run
+./scripts/photo-sync.sh
+```
+
+`EXCLUDED_DIRECTORIES` contains paths relative to the source directory. The
+normal sync never deletes remote files. Use `--delete` only when the local
+directory should remove matching files from the production import directory;
+excluded directories remain protected:
+
+```bash
+./scripts/photo-sync.sh --delete
+```
+
+The sync script transfers source files and, only with `--delete`, removes
+non-excluded remote files. The production generator watches the remote import
+directory, compares its metadata manifest, and then performs a targeted
+reconciliation for changed directories. The ignored operator config is
+intentionally not committed; only the example config belongs in Git.
 
 ## Import format
 
@@ -111,6 +158,12 @@ fingerprint preserves an existing original and thumbnail key when a photo
 moves. Changed media is uploaded under a generation staging key and old
 objects are deleted only after publication.
 
+The generator stores this source-of-truth state in the `generator_state` volume.
+Startup first compares directory names, file names, sizes, timestamps, and
+metadata. Sharp opens image contents only for divergent directories. A fresh
+state volume performs a full initial reconciliation; a restart with unchanged
+input skips image reads, uploads, and thumbnail generation.
+
 ## Production
 
 ```bash
@@ -120,17 +173,19 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha
 ./scripts/prod-docker-up.sh
 ```
 
-Production runs the Astro `frontend`, Go `backend`, Sharp `generator`,
-Postgres, Garage, and Cloudflare Tunnel. The frontend is an Astro Node SSR
-image; there is no static generation, Nginx publication, or `static_site`
-volume. The frontend can render the existing active catalog immediately while
-the generator reconciles the import directory.
+Production runs Nginx (`frontend`) in front of the Astro Node SSR service
+(`astro`), Go API (`backend`), Sharp generator, Postgres, Garage, and
+Cloudflare Tunnel. Cloudflare reaches Nginx at `frontend:4321`; Nginx proxies
+HTML requests to Astro at `astro:4321`. There is no static generation,
+photo bundle, or `static_site` volume. Astro renders the existing active
+catalog immediately while the generator reconciles the import directory.
 
 Production Compose includes Fedora/SELinux volume labels because production
 runs on Fedora CoreOS. Local Fedora development keeps its separate
 `docker-compose.fedora.yml` override.
 
-The deployment wrapper supports immutable images supplied by CI:
+The deployment wrapper supports immutable images supplied by CI or a manual
+environment:
 
 ```bash
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/example/backend@sha256:... \
@@ -139,9 +194,20 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
 ./scripts/prod-docker-up.sh --pull
 ```
 
-Production pulls immutable images by default. Use `./scripts/prod-docker-up.sh --build`
-only for an explicit local production-image build. Put image variables in the
-root `.env` for manual deployment; CI passes digest values directly.
+Production pulls the configured images by default. They are immutable only
+when the variables use `@sha256:` references; a tag such as `latest` remains
+mutable. Use `./scripts/prod-docker-up.sh --build` only for an explicit local
+production-image build. `--pull` reads image variables from the root `.env` or
+environment and pulls them; `--build` uses local backend, generator, and Astro
+image tags while still pulling the Nginx image. The production image variables
+refer to the Astro `astro` service; the
+public `frontend` service is the fixed Nginx proxy.
+
+The GitHub Actions `Build, publish, and deploy containers` workflow is manual
+and must run from `master`. It builds backend, generator, and Astro images,
+publishes commit tags to GHCR, obtains their digests, and deploys the exact
+repository revision and digests over Tailscale SSH. It does not run the
+migration smoke test.
 
 ## Migration and rollback
 
@@ -151,16 +217,25 @@ and staged generation tables without rewriting existing Garage keys. Existing
 catalog rows remain readable while the first background generation fills in
 missing thumbnail state.
 
-To roll back during migration, stop the generator and deploy the previous
-backend image/checkout. The active Postgres catalog and existing Garage
-originals remain usable by the old static deployment path while the staged
-generation tables are ignored. Keep the database and Garage volumes intact.
-The previous active catalog remains valid during rollback. Rollback means
-restoring the prior repository revision and its deployment images, not
-deleting data volumes.
+To roll back, deploy the previous repository revision together with its
+matching backend, generator, and Astro image digests. Stop or disable the
+generator first if its source state is suspect. The previous active Postgres
+catalog and Garage objects remain selected until a generation is published;
+there is no static deployment path to restore. Keep `auth_db_data`,
+`garage_data`, and `generator_state` intact. Rollback means restoring the
+previous revision and images, not deleting data volumes.
 
 See [docs/ssr-migration.md](docs/ssr-migration.md) for the cutover checklist,
 restart guarantees, and removal notes.
+
+Other project documentation:
+
+- [backend/README.md](backend/README.md) — Go API routes, authentication,
+  media resolution, migrations, and backend checks.
+- [docs/design-issues.md](docs/design-issues.md) — ownership and consistency
+  boundaries.
+- [docs/ssr-migration.md](docs/ssr-migration.md) — deployment, photo sync,
+  restart, logging, rollback, and cutover runbook.
 
 ## Verification
 
@@ -181,11 +256,12 @@ pnpm run typecheck
 pnpm test
 ```
 
-CI also builds the Astro frontend, backend, and generator container paths. The restart test
-asserts that an unchanged library performs no second original upload or
-thumbnail generation. The persistent Compose migration smoke test additionally
-checks authentication, SSR/media serving, restart reuse, moves, replacements,
-and deletion.
+CI runs backend tests/builds, generator typecheck/tests, and Astro lint,
+typecheck, tests, and SSR build. The generator restart tests assert that an
+unchanged library performs no second original upload or thumbnail generation.
+Run `./scripts/test-ssr-migration.sh` manually for the persistent Compose
+integration check; it additionally covers authentication, SSR/media serving,
+restart reuse, moves, replacements, and deletion.
 
 ## Access and media routes
 

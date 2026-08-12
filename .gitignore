@@ -32,6 +32,8 @@ pnpm-debug.log*
 # content
 photos/
 imports/
+scripts/photo-sync.conf
+scripts/photo-sync.sh
 
 # garage
 secret_file.txt

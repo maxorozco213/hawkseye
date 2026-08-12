@@ -44,13 +44,14 @@ compose config --quiet
 
 if [[ "$pull_images" -eq 1 ]]; then
   echo "Pulling production images..."
-  compose pull backend generator frontend
+  compose pull backend generator frontend astro
 else
+  compose pull frontend
   echo "Building production images..."
-  compose build backend generator frontend
+  compose build backend generator astro
 fi
 
-echo "Starting Postgres, Garage, Go API, and Astro SSR frontend..."
+echo "Starting Postgres, Garage, Go API, Nginx, and Astro SSR frontend..."
 compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 
 echo "Starting the generator in the background..."
@@ -59,7 +60,7 @@ compose up -d --no-build --no-deps --force-recreate generator
 echo "Starting the tunnel..."
 compose up -d --no-build --remove-orphans cloudflared
 
-for service in backend frontend generator cloudflared; do
+for service in backend frontend astro generator cloudflared; do
   container=$(compose ps -q "$service")
   if [[ -z "$container" || "$(docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
@@ -69,5 +70,5 @@ for service in backend frontend generator cloudflared; do
   fi
 done
 
-compose ps frontend backend generator cloudflared
-echo "Deployment verified: Astro SSR frontend, Go API, and Sharp generator are running."
+compose ps frontend astro backend generator cloudflared
+echo "Deployment verified: Nginx, Astro SSR frontend, Go API, and Sharp generator are running."

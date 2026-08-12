@@ -1,3 +1,5 @@
+import type { GeneratorLogLevel } from './logger.js'
+
 export type MetadataValue = string | string[]
 
 export interface PhotoSidecar {
@@ -155,4 +157,5 @@ export interface GeneratorConfig {
   sitePassword: string
   thumbnailVersion: string
   debounceMilliseconds: number
+  logLevel?: GeneratorLogLevel
 }

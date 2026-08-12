@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient } from './backend-client.js'
+import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
 import {
   directoryPath,
   directorySignature,
@@ -197,8 +198,10 @@ export class PhotoGenerator {
   private readonly client: BackendClient
   private readonly stateFile: string
   private readonly ignoredDirectories: ReadonlySet<string>
+  private readonly logger: GeneratorLogger
 
   constructor(private readonly config: GeneratorConfig) {
+    this.logger = createLogger(config.logLevel ?? 'info')
     this.client = new BackendClient(config)
     this.stateFile = statePath(config)
     const stateRelativePath = pathRelative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
@@ -213,11 +216,22 @@ export class PhotoGenerator {
     }
     await mkdir(this.config.stateDirectory, { recursive: true })
     const state = await loadState(this.stateFile)
+    this.logger.info('reconcile-start', {
+      mode: targetDirectories ? 'targeted' : 'automatic',
+      requestedDirectories: targetDirectories ?? [],
+      knownPhotos: Object.keys(state.photos).length,
+      manifestReady: state.manifestReady,
+    })
     const scopes = targetDirectories
       ? collapseTargets(targetDirectories.map(normalizeTarget))
       : await this.detectDivergence(state)
 
+    this.logger.info('reconcile-scopes', { scopes })
     if (scopes.length === 0) {
+      this.logger.info('reconcile-skip', {
+        reason: 'no-divergence',
+        photos: Object.keys(state.photos).length,
+      })
       return { changed: false, photos: Object.keys(state.photos).length }
     }
 
@@ -236,10 +250,18 @@ export class PhotoGenerator {
     try {
       for (const plan of plans) {
         activePlan = plan
+        this.logger.info('generation-start', {
+          scopePath: plan.scopePath,
+          generationID: plan.generationID,
+          directories: plan.snapshots.size,
+          photos: plan.photos.length,
+          fingerprint: plan.fingerprint,
+        })
         await this.client.beginGeneration(plan.generationID, plan.fingerprint, plan.photos.length, plan.scopePath)
         this.markPlanBuilding(state, plan)
         await saveState(this.stateFile, state)
 
+        let stagedPhotos = 0
         for (const photo of plan.photos) {
           await this.reconcileMedia(photo, state)
           await this.client.stagePhoto(plan.generationID, photo.id, photoPayload(photo))
@@ -252,14 +274,39 @@ export class PhotoGenerator {
           // An interrupted run can therefore resume from the same generation
           // and object keys without rebuilding unrelated directories.
           await saveState(this.stateFile, state)
+          stagedPhotos += 1
+          if (stagedPhotos === 1 || stagedPhotos === plan.photos.length || stagedPhotos % 25 === 0) {
+            this.logger.info('generation-progress', {
+              scopePath: plan.scopePath,
+              generationID: plan.generationID,
+              completed: stagedPhotos,
+              total: plan.photos.length,
+            })
+          }
+          this.logger.debug('photo-staged', {
+            scopePath: plan.scopePath,
+            generationID: plan.generationID,
+            sourcePath: photo.sourceRelativePath,
+            photoID: photo.id,
+          })
         }
 
         const albumPaths = new Set(plan.photos.flatMap((photo) => photo.albums))
         for (const path of [...albumPaths].sort()) {
           await this.client.stageAlbum(plan.generationID, path, albumPayload(plan.photos, path))
         }
+        this.logger.info('albums-staged', {
+          scopePath: plan.scopePath,
+          generationID: plan.generationID,
+          albums: albumPaths.size,
+        })
 
         await this.client.publish(plan.generationID, featuredSelectors)
+        this.logger.info('generation-published', {
+          scopePath: plan.scopePath,
+          generationID: plan.generationID,
+          photos: plan.photos.length,
+        })
         this.finalizePlan(state, plan)
         await saveState(this.stateFile, state)
       }
@@ -282,8 +329,12 @@ export class PhotoGenerator {
       try {
         await this.removeStaleObjects(oldRecords, [...desired.values()])
       } catch (error) {
-        console.warn('could not remove stale photo objects:', error)
+        this.logger.error('stale-object-cleanup-failed', errorFields(error))
       }
+      this.logger.info('reconcile-published', {
+        photos: desired.size,
+        generationID: plans.at(-1)?.generationID,
+      })
       return {
         changed: true,
         photos: desired.size,
@@ -298,6 +349,11 @@ export class PhotoGenerator {
       }
       await saveState(this.stateFile, state)
       if (activePlan) await this.client.fail(activePlan.generationID, error)
+      this.logger.error('reconcile-failed', {
+        scopePath: activePlan?.scopePath,
+        generationID: activePlan?.generationID,
+        ...errorFields(error),
+      })
       throw error
     }
   }
@@ -305,6 +361,11 @@ export class PhotoGenerator {
   private async detectDivergence(state: GeneratorState) {
     if (!state.manifestReady) return ['']
     const snapshots = await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+    this.logger.debug('directory-scan-complete', {
+      directories: snapshots.size,
+      files: [...snapshots.values()].reduce((total, snapshot) => total + Object.keys(snapshot.files).length, 0),
+      images: [...snapshots.values()].reduce((total, snapshot) => total + snapshot.images.length, 0),
+    })
     const targets: string[] = []
 
     for (const [directory, snapshot] of snapshots) {
@@ -366,6 +427,13 @@ export class PhotoGenerator {
       const imagePaths = [...snapshots.values()]
         .flatMap((snapshot) => snapshot.images)
         .sort((left, right) => left.localeCompare(right))
+      this.logger.info('scope-scan-start', {
+        scopePath,
+        directories: snapshots.size,
+        images: imagePaths.length,
+        catalogPhotos: catalog.length,
+      })
+      let scannedPhotos = 0
       const photos = await mapWithConcurrency(imagePaths, maxConcurrentPhotoScans, async (sourcePath) => {
         const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
         const sourceCatalog = catalogBySource.get(sourceRelativePath)
@@ -400,7 +468,28 @@ export class PhotoGenerator {
             photo.needsThumbnail = false
           }
         }
+        scannedPhotos += 1
+        if (scannedPhotos === 1 || scannedPhotos === imagePaths.length || scannedPhotos % 25 === 0) {
+          this.logger.info('photo-scan-progress', {
+            scopePath,
+            completed: scannedPhotos,
+            total: imagePaths.length,
+          })
+        }
+        this.logger.debug('photo-scanned', {
+          scopePath,
+          sourcePath: sourceRelativePath,
+          photoID: photo.id,
+          fingerprint: photo.sourceFingerprint,
+          needsOriginalUpload: photo.needsOriginalUpload,
+          needsThumbnail: photo.needsThumbnail,
+        })
         return photo
+      })
+
+      this.logger.info('scope-scan-complete', {
+        scopePath,
+        images: photos.length,
       })
 
       plans.push({
@@ -514,24 +603,41 @@ export class PhotoGenerator {
 
   private async reconcileMedia(photo: DiscoveredPhoto, state: GeneratorState) {
     const previous = state.photos[photo.sourceRelativePath]
+    let originalAction = 'reused'
     if (photo.needsOriginalUpload) {
       if (!(await this.client.headOriginal(photo.originalKey))) {
         await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+        originalAction = 'uploaded'
+      } else {
+        originalAction = 'already-present'
       }
     } else if (!(previous?.originalUploaded ?? false) && !(await this.client.headOriginal(photo.originalKey))) {
       await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+      originalAction = 'uploaded'
+    } else if (!(previous?.originalUploaded ?? false)) {
+      originalAction = 'already-present'
     }
 
     const thumbnailKnown = previous?.thumbnailUploaded && previous.thumbnailKey === photo.thumbnailKey && previous.thumbnailVersion === photo.thumbnailVersion
+    let thumbnailAction = 'reused'
     if (photo.needsThumbnail || !thumbnailKnown) {
-      if (await this.client.headThumbnail(photo.thumbnailKey)) return
-      const thumbnail = await sharp(photo.sourcePath)
-        .rotate()
-        .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 86 })
-        .toBuffer()
-      await this.client.uploadThumbnail(photo.thumbnailKey, thumbnail)
+      if (await this.client.headThumbnail(photo.thumbnailKey)) {
+        thumbnailAction = 'already-present'
+      } else {
+        const thumbnail = await sharp(photo.sourcePath)
+          .rotate()
+          .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 86 })
+          .toBuffer()
+        await this.client.uploadThumbnail(photo.thumbnailKey, thumbnail)
+        thumbnailAction = 'generated-and-uploaded'
+      }
     }
+    this.logger.debug('media-reconciled', {
+      sourcePath: photo.sourceRelativePath,
+      original: originalAction,
+      thumbnail: thumbnailAction,
+    })
   }
 
   private async removeStaleObjects(oldRecords: Array<CatalogPhoto | GeneratorPhotoState>, current: GeneratorPhotoState[]) {
@@ -566,5 +672,6 @@ export function configFromEnvironment(environment: NodeJS.ProcessEnv = process.e
     sitePassword,
     thumbnailVersion: environment.THUMBNAIL_VERSION?.trim() || 'sharp-webp-v1',
     debounceMilliseconds: Number(environment.GENERATOR_DEBOUNCE_MS || 2000),
+    logLevel: parseLogLevel(environment.GENERATOR_LOG_LEVEL),
   }
 }

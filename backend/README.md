@@ -1,25 +1,38 @@
 # Photo Portfolio Backend
 
-The Go backend is the private catalog and media runtime behind the Astro SSR
-frontend. It owns access control, Postgres catalog queries, generation
+The Go backend is the private API, catalog, and media runtime behind the Astro
+SSR frontend. It owns access control, Postgres catalog queries, generation
 publication, paginated JSON, and Garage streaming. It renders only the access
-login form; portfolio page HTML is rendered by Astro.
+login form; portfolio page HTML and browser JavaScript remain in Astro.
 
 ## Routes
 
 - `GET /healthz` — dependency health check.
 - `GET /access/login`, `POST /access/login`, `POST /access/logout` — shared
   password gate.
+- `GET /access/check` — authenticated access probe.
 - `GET /api/v1/portfolio/home`, `/api/v1/portfolio/albums`,
   `/api/v1/portfolio/albums/{path...}`, and `/api/v1/portfolio/search` — Astro
-  page-data endpoints. The short `GET /api/photos` endpoint handles browser
-  pagination.
+  page-data endpoints. They accept `page` and `pageSize`; search also accepts
+  `q`. The short `GET /api/photos` endpoint handles browser pagination and
+  accepts `album`, `q`, `page`, and `pageSize`.
 - `GET|HEAD /media/original/{key...}` and `/media/thumbnail/{key...}` —
-  authenticated catalog-resolved Garage media with ETags.
-- `GET /api/v1/photos` and legacy `/api/v1/photos/{key...}` — compatibility
-  API and original reads.
+  authenticated catalog-resolved Garage media with ETags and private immutable
+  cache headers. The URL key is validated and resolved through Postgres before
+  Garage is opened; it is not a filesystem path.
+- `POST /api/v1/signup`, `POST /api/v1/login`, and `GET /api/v1/profile` —
+  legacy token API retained for existing clients.
+- `GET /api/v1/photos`, `PUT /api/v1/photos/index`, `POST /api/v1/photos`, and
+  `PUT|HEAD|GET|DELETE /api/v1/photos/{key...}` — compatibility photo API and
+  original reads. The current generator uses `/private/v1/*` instead.
 - `/private/v1/*` — generator-only catalog, object, and generation endpoints;
-  protected by the same private password header on the Compose network.
+  protected by `X-Portfolio-Password` on the Compose network. These endpoints
+  stage scoped generations and publish them atomically; they are not browser
+  APIs.
+
+Every route except `/healthz` and `/access/*` requires either the signed
+`portfolio_access` cookie or the `X-Portfolio-Password` header. The cookie is
+HTTP-only, secure behind HTTPS, and valid for 30 days.
 
 ## Configuration
 
@@ -30,9 +43,10 @@ Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
 `GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`).
 
 Migrations are embedded in the binary and run when Postgres connects. The
-generation-aware schema preserves existing `storage_key` values while adding
-source paths, immutable media keys, fingerprints, dimensions, and staged
-generation state.
+generation-aware schema preserves existing Garage `storage_key` values while
+adding source paths, immutable media keys, fingerprints, dimensions, stable
+photo identities, directory state, and staged generation state. A failed
+generation leaves the previously published catalog active.
 
 ## Local checks
 
@@ -44,4 +58,5 @@ go build ./...
 
 The backend image has no portfolio template or static-asset bundle. Astro
 builds its SSR server separately, and photo bytes are resolved only through
-the authenticated media routes.
+the authenticated catalog-backed media routes. The backend does not run Astro,
+perform static generation, or read the import directory.

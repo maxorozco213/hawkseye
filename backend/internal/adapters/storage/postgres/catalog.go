@@ -82,7 +82,8 @@ func (r *Repository) ListAlbumPhotos(ctx context.Context, path string) ([]models
 		SELECT 1 FROM photo_albums pa
 		JOIN albums album ON album.id = pa.album_id
 		WHERE pa.photo_id = p.id AND album.path = $1
-	)`, []any{path})
+	) AND p.source_path LIKE $1 || '/%'
+	AND POSITION('/' IN SUBSTRING(p.source_path FROM LENGTH($1) + 2)) = 0`, []any{path})
 }
 
 func (r *Repository) ListAlbumPhotosPage(ctx context.Context, path string, limit, offset int) ([]models.CatalogPhoto, error) {
@@ -90,7 +91,8 @@ func (r *Repository) ListAlbumPhotosPage(ctx context.Context, path string, limit
 		SELECT 1 FROM photo_albums pa
 		JOIN albums album ON album.id = pa.album_id
 		WHERE pa.photo_id = p.id AND album.path = $1
-	)`, []any{path}, limit, offset)
+	) AND p.source_path LIKE $1 || '/%'
+	AND POSITION('/' IN SUBSTRING(p.source_path FROM LENGTH($1) + 2)) = 0`, []any{path}, limit, offset)
 }
 
 func (r *Repository) SiteSettings(ctx context.Context) (models.SiteSettings, error) {
