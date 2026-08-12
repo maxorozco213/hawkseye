@@ -2,8 +2,8 @@
 import ChildAlbumSection from '../../components/albums/ChildAlbumSection.astro'
 import { SearchableGallery } from '../../components/gallery/SearchableGallery'
 import Layout from '../../layouts/Layout.astro'
-import { fetchPortfolio } from '../../lib/portfolioServer'
 import { galleryImage } from '../../lib/photoImages'
+import { fetchPortfolio } from '../../lib/portfolioServer'
 import type { AlbumPage } from '../../lib/portfolioTypes'
 
 const albumPath = Astro.params.slug ?? ''
@@ -19,11 +19,15 @@ if (response.status === 404) {
    })
 }
 if (!response.ok) throw new Error(`portfolio album: ${response.status}`)
-const page = await response.json() as AlbumPage
+const page = (await response.json()) as AlbumPage
 const galleryImages = (page.photos ?? []).map(galleryImage)
 
 const formattedDate = page.album.date
-   ? new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(page.album.date))
+   ? new Intl.DateTimeFormat('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+     }).format(new Date(page.album.date))
    : ''
 ---
 
@@ -42,12 +46,14 @@ const formattedDate = page.album.date
 
       <nav class="album-breadcrumb container" aria-label="Album path">
          <a href="/albums/">Albums</a>
-         {page.breadcrumbs.map((ancestor) => (
-            <>
-               <span aria-hidden="true">/</span>
-               <a href={`/albums/${ancestor.path}/`}>{ancestor.title}</a>
-            </>
-         ))}
+         {
+            page.breadcrumbs.map((ancestor) => (
+               <>
+                  <span aria-hidden="true">/</span>
+                  <a href={`/albums/${ancestor.path}/`}>{ancestor.title}</a>
+               </>
+            ))
+         }
          <span aria-hidden="true">/</span>
          <span aria-current="page">{page.album.title}</span>
       </nav>
@@ -55,25 +61,31 @@ const formattedDate = page.album.date
       <header class="page-header">
          <h1 class="page-header__title">{page.album.title}</h1>
          <p class="page-header__description">
-            {formattedDate && <time datetime={page.album.date}>{formattedDate}</time>}
-            {page.album.description && <span> · {page.album.description}</span>}
+            {
+               formattedDate && (
+                  <time datetime={page.album.date}>{formattedDate}</time>
+               )
+            }
+            {(<span> {page.album.description}</span>)}
          </p>
       </header>
 
       {page.children.length > 0 && <ChildAlbumSection albums={page.children} />}
 
-      {galleryImages.length > 0 ? (
-         <SearchableGallery
-            images={galleryImages}
-            resultsHeading="Photos"
-            nextPageURL={page.nextPage}
-            client:load
-         />
-      ) : (
-         <div class="empty-state">
-            <p>No photos in this album.</p>
-         </div>
-      )}
+      {
+         galleryImages.length > 0 ? (
+            <SearchableGallery
+               images={galleryImages}
+               resultsHeading="Photos"
+               nextPageURL={page.nextPage}
+               client:load
+            />
+         ) : (
+            <div class="empty-state">
+               <p>No photos in this album.</p>
+            </div>
+         )
+      }
    </main>
 </Layout>
 
