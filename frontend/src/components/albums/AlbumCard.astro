@@ -10,14 +10,7 @@ interface Props {
    priority?: boolean
 }
 
-const {
-   slug,
-   title,
-   date,
-   cover,
-   photoCount,
-   priority = false,
-} = Astro.props
+const { slug, title, date, cover, photoCount, priority = false } = Astro.props
 
 const formattedDate = date
    ? new Intl.DateTimeFormat('en-US', {
