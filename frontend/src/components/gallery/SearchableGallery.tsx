@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+   useCallback,
+   useEffect,
+   useMemo,
+   useRef,
+   useState,
+   type ReactNode,
+} from 'react'
 import { Gallery, type GalleryImage } from './Gallery'
 import { fetchNextGalleryPage } from 'lib/photoImages'
 import './SearchableGallery.css'
@@ -48,6 +55,7 @@ export function SearchableGallery({
    const [loadedImages, setLoadedImages] = useState(images)
    const [nextPageURL, setNextPageURL] = useState(initialNextPageURL)
    const [loadingNextPage, setLoadingNextPage] = useState(false)
+   const paginationRef = useRef<HTMLDivElement | null>(null)
    useEffect(() => {
       setLoadedImages(images)
       setNextPageURL(initialNextPageURL)
@@ -69,7 +77,7 @@ export function SearchableGallery({
    }, [loadedImages, query])
    const showResults = showResultsInitially || query.trim().length > 0
 
-   async function loadNextPage() {
+   const loadNextPage = useCallback(async () => {
       if (!nextPageURL || loadingNextPage) return
       setLoadingNextPage(true)
       try {
@@ -79,7 +87,30 @@ export function SearchableGallery({
       } finally {
          setLoadingNextPage(false)
       }
-   }
+   }, [loadingNextPage, nextPageURL])
+
+   useEffect(() => {
+      const sentinel = paginationRef.current
+      if (
+         !sentinel ||
+         !nextPageURL ||
+         typeof IntersectionObserver === 'undefined'
+      ) {
+         return
+      }
+
+      const observer = new IntersectionObserver(
+         (entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+               void loadNextPage()
+            }
+         },
+         { rootMargin: '0px 0px 640px 0px' }
+      )
+
+      observer.observe(sentinel)
+      return () => observer.disconnect()
+   }, [loadNextPage, nextPageURL])
 
    return (
       <section className="photo-browser" aria-label="Search photos">
@@ -112,10 +143,17 @@ export function SearchableGallery({
                   <>
                      <Gallery images={visibleImages} />
                      {nextPageURL && (
-                        <div className="gallery-pagination">
-                           <button type="button" className="gallery-pagination__button" onClick={loadNextPage} disabled={loadingNextPage}>
-                              {loadingNextPage ? 'Loading…' : 'Load more photos'}
-                           </button>
+                        <div
+                           ref={paginationRef}
+                           className="gallery-pagination"
+                           aria-live="polite"
+                           aria-busy={loadingNextPage}
+                        >
+                           {loadingNextPage && (
+                              <span className="gallery-pagination__status" role="status">
+                                 Loading more photos…
+                              </span>
+                           )}
                         </div>
                      )}
                   </>

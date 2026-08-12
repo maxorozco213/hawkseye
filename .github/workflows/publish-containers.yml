@@ -91,7 +91,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=generator
 
   build_frontend:
-    name: Build and publish Astro frontend
+    name: Build and publish frontend
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:

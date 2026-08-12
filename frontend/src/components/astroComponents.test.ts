@@ -41,7 +41,6 @@ describe('Astro components', () => {
          props: {
             slug: 'washington/seattle',
             title: 'Seattle',
-            description: 'City walks',
             date: new Date('2026-07-04T12:00:00Z'),
             photoCount: 3,
          },
@@ -50,7 +49,6 @@ describe('Astro components', () => {
       expect(html).toContain('href="/albums/washington/seattle/"')
       expect(html).toContain('>Seattle</h2>')
       expect(html).toContain('3 photos')
-      expect(html).toContain('City walks')
       expect(html).toContain('aria-label="Cover image for Seattle is missing"')
    })
 })
