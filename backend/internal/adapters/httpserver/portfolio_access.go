@@ -2,15 +2,11 @@ package httpserver
 
 import (
 	"context"
-	"path"
-	"regexp"
 	"strings"
 
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
 )
-
-var nonAlbumSlugCharacter = regexp.MustCompile(`[^a-z0-9]+`)
 
 func scopedPrincipal(rPrincipal accessPrincipal, ok bool) (accessPrincipal, bool) {
 	return rPrincipal, ok && !rPrincipal.unrestricted
@@ -37,37 +33,34 @@ func (p accessPrincipal) canNavigateAlbum(albumPath string) bool {
 }
 
 func (p accessPrincipal) permitsPhoto(photo models.CatalogPhoto) bool {
-	return p.permitsAlbum(filesystemAlbumPath(photo.SourcePath))
+	albumPath := photo.FilesystemAlbum
+	if albumPath == "" {
+		albumPath = models.FilesystemAlbumPath(photo.SourcePath)
+	}
+	return p.permitsAlbum(albumPath)
 }
 
 func (p accessPrincipal) permitsMedia(media models.Media) bool {
-	return media.Featured || p.permitsAlbum(filesystemAlbumPath(media.SourcePath))
+	albumPath := media.AlbumPath
+	if albumPath == "" {
+		albumPath = models.FilesystemAlbumPath(media.SourcePath)
+	}
+	return media.Featured || p.permitsAlbum(albumPath)
 }
 
 func filesystemAlbumPath(sourcePath string) string {
-	hierarchy := filesystemAlbumHierarchy(sourcePath)
-	if len(hierarchy) == 0 {
-		return ""
-	}
-	return hierarchy[len(hierarchy)-1]
+	return models.FilesystemAlbumPath(sourcePath)
 }
 
 func filesystemAlbumHierarchy(sourcePath string) []string {
-	directory := path.Dir(strings.TrimPrefix(sourcePath, "/"))
-	if directory == "." || directory == "/" || directory == "" {
+	albumPath := models.FilesystemAlbumPath(sourcePath)
+	if albumPath == "" {
 		return []string{}
 	}
-	parts := strings.Split(strings.Trim(directory, "/"), "/")
+	parts := strings.Split(albumPath, "/")
 	hierarchy := make([]string, 0, len(parts))
-	slugs := make([]string, 0, len(parts))
-	for _, part := range parts {
-		slug := nonAlbumSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(part)), "-")
-		slug = strings.Trim(slug, "-")
-		if slug == "" {
-			slug = "untitled"
-		}
-		slugs = append(slugs, slug)
-		hierarchy = append(hierarchy, strings.Join(slugs, "/"))
+	for index := range parts {
+		hierarchy = append(hierarchy, strings.Join(parts[:index+1], "/"))
 	}
 	return hierarchy
 }

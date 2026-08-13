@@ -299,6 +299,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 
 	for _, entry := range staged {
 		photo := entry.photo
+		filesystemAlbum := models.FilesystemAlbumPath(photo.SourcePath)
 		// A changed photo keeps its source path but receives a generation-scoped
 		// object key. Remove the old active row inside the publication
 		// transaction so the legacy source_path uniqueness constraint cannot
@@ -312,14 +313,15 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 		var photoRowID int64
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO photos (
-				storage_key, source_path, original_key, thumbnail_key, source_fingerprint,
+				storage_key, source_path, filesystem_album_path, original_key, thumbnail_key, source_fingerprint,
 				generation_id, thumbnail_version, photo_id, title, alt_text, description,
 				captured_at, location, content_type, byte_size, width, height, metadata
-			) VALUES ($1, $2, $1, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''),
-				NULLIF($11, '')::TIMESTAMPTZ, NULLIF($12, ''), $13, $14, $15, $16, $17)
+			) VALUES ($1, $2, $3, $1, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''),
+				NULLIF($12, '')::TIMESTAMPTZ, NULLIF($13, ''), $14, $15, $16, $17, $18)
 			ON CONFLICT (original_key) DO UPDATE SET
 				storage_key = EXCLUDED.storage_key,
 				source_path = EXCLUDED.source_path,
+				filesystem_album_path = EXCLUDED.filesystem_album_path,
 				thumbnail_key = EXCLUDED.thumbnail_key,
 				source_fingerprint = EXCLUDED.source_fingerprint,
 				generation_id = EXCLUDED.generation_id,
@@ -337,7 +339,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 				metadata = EXCLUDED.metadata,
 				updated_at = NOW()
 			RETURNING id
-		`, photo.OriginalKey, photo.SourcePath, photo.ThumbnailKey, photo.Fingerprint, id,
+		`, photo.OriginalKey, photo.SourcePath, filesystemAlbum, photo.ThumbnailKey, photo.Fingerprint, id,
 			photo.ThumbnailVersion, photo.ID, photo.Title, photo.Alt, photo.Description, formatTime(entry.capturedAt),
 			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
 			entry.metadata,

@@ -192,7 +192,7 @@ func (r *Repository) LookupMedia(ctx context.Context, kind, key string) (models.
 	var contentType string
 	var fingerprint, thumbnailVersion string
 	query := `
-		SELECT original_key, thumbnail_key, source_path,
+		SELECT original_key, thumbnail_key, source_path, filesystem_album_path,
 			COALESCE((SELECT (value -> 'photos') ? p.source_path FROM site_settings WHERE name = 'featured'), FALSE),
 			content_type, byte_size, COALESCE(width, 0), COALESCE(height, 0),
 			source_fingerprint, thumbnail_version
@@ -204,7 +204,7 @@ func (r *Repository) LookupMedia(ctx context.Context, kind, key string) (models.
 		query += "(original_key = $1 OR storage_key = $1)"
 	}
 	if err := r.db.QueryRowContext(ctx, query, key).Scan(
-		&originalKey, &thumbnailKey, &media.SourcePath, &media.Featured,
+		&originalKey, &thumbnailKey, &media.SourcePath, &media.AlbumPath, &media.Featured,
 		&contentType, &media.Size, &media.Width, &media.Height, &fingerprint, &thumbnailVersion,
 	); err != nil {
 		if err == sql.ErrNoRows {

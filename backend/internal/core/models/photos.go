@@ -2,10 +2,14 @@ package models
 
 import (
 	"errors"
+	"path"
+	"regexp"
+	"strings"
 	"time"
 )
 
 var ErrNotFound = errors.New("not found")
+var nonAlbumSlugCharacter = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Photo struct {
 	Key         string `json:"key"`
@@ -19,6 +23,7 @@ type CatalogPhoto struct {
 	ID               int64    `json:"id,omitempty"`
 	Key              string   `json:"key"`
 	SourcePath       string   `json:"sourcePath,omitempty"`
+	FilesystemAlbum  string   `json:"-"`
 	OriginalKey      string   `json:"originalKey,omitempty"`
 	ThumbnailKey     string   `json:"thumbnailKey,omitempty"`
 	Fingerprint      string   `json:"fingerprint,omitempty"`
@@ -77,12 +82,30 @@ type Media struct {
 	OriginalKey  string
 	ThumbnailKey string
 	SourcePath   string
+	AlbumPath    string
 	Featured     bool
 	ContentType  string
 	Size         int64
 	Width        int
 	Height       int
 	ETag         string
+}
+
+func FilesystemAlbumPath(sourcePath string) string {
+	directory := path.Dir(strings.TrimPrefix(sourcePath, "/"))
+	if directory == "." || directory == "/" || directory == "" {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(directory, "/"), "/")
+	for index, part := range parts {
+		slug := nonAlbumSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(part)), "-")
+		slug = strings.Trim(slug, "-")
+		if slug == "" {
+			slug = "untitled"
+		}
+		parts[index] = slug
+	}
+	return strings.Join(parts, "/")
 }
 
 type Generation struct {

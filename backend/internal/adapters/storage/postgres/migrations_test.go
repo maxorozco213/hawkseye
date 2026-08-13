@@ -20,9 +20,22 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
+	}
+}
+
+func TestFilesystemAlbumMigrationBackfillsAndIndexesPhotos(t *testing.T) {
+	contents, err := migrationFiles.ReadFile("migrations/0006_photo_filesystem_album.sql")
+	if err != nil {
+		t.Fatalf("read filesystem album migration: %v", err)
+	}
+	schema := string(contents)
+	for _, required := range []string{"filesystem_album_path", "a.source = 'filesystem'", "ORDER BY a.depth DESC", "photos_filesystem_album_path_idx"} {
+		if !strings.Contains(schema, required) {
+			t.Errorf("filesystem album migration does not contain %q", required)
+		}
 	}
 }
 
