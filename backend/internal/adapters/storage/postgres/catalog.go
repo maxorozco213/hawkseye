@@ -30,6 +30,71 @@ func (r *Repository) ListAlbumChildren(ctx context.Context, path string) ([]mode
 	return r.listAlbums(ctx, "parent.path = $1", []any{path})
 }
 
+func (r *Repository) ListScopedAlbums(ctx context.Context, albumPaths []string) ([]models.CatalogAlbum, error) {
+	permissions, err := json.Marshal(albumPaths)
+	if err != nil {
+		return nil, fmt.Errorf("encode scoped albums: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		WITH permitted(path) AS (
+			SELECT jsonb_array_elements_text($1::jsonb)
+		)
+		SELECT
+			a.id, a.path, a.title, COALESCE(parent.path, ''),
+			CASE WHEN exact.path IS NOT NULL THEN COALESCE(a.description, '') ELSE '' END,
+			CASE WHEN exact.path IS NOT NULL THEN a.date ELSE NULL END,
+			CASE WHEN exact.path IS NOT NULL THEN a.end_date ELSE NULL END,
+			CASE WHEN exact.path IS NOT NULL THEN COALESCE(a.location, '') ELSE '' END,
+			CASE WHEN exact.path IS NOT NULL AND EXISTS (
+				SELECT 1 FROM photos cover
+				WHERE cover.filesystem_album_path IN (SELECT path FROM permitted)
+					AND (cover.thumbnail_key = a.cover_key OR cover.original_key = a.cover_key OR cover.storage_key = a.cover_key)
+			) THEN COALESCE(a.cover_key, '') ELSE '' END,
+			a.depth,
+			CASE WHEN exact.path IS NOT NULL THEN a.featured ELSE FALSE END,
+			COALESCE(a.source, 'filesystem'),
+			CASE WHEN exact.path IS NOT NULL THEN a.tags ELSE '[]'::jsonb END,
+			CASE WHEN exact.path IS NOT NULL THEN (
+				SELECT COUNT(*) FROM photos p WHERE p.filesystem_album_path = a.path
+			) ELSE 0 END
+		FROM albums a
+		LEFT JOIN albums parent ON parent.id = a.parent_id
+		LEFT JOIN permitted exact ON exact.path = a.path
+		WHERE exact.path IS NOT NULL OR EXISTS (
+			SELECT 1 FROM permitted child WHERE child.path LIKE a.path || '/%'
+		)
+		ORDER BY a.depth, LOWER(a.title), a.path
+	`, string(permissions))
+	if err != nil {
+		return nil, fmt.Errorf("list scoped albums: %w", err)
+	}
+	defer rows.Close()
+
+	albums := make([]models.CatalogAlbum, 0)
+	for rows.Next() {
+		var album models.CatalogAlbum
+		var date, endDate sql.NullTime
+		var tags []byte
+		if err := rows.Scan(
+			&album.ID, &album.Path, &album.Title, &album.Parent, &album.Description,
+			&date, &endDate, &album.Location, &album.CoverKey, &album.Depth,
+			&album.Featured, &album.Source, &tags, &album.PhotoCount,
+		); err != nil {
+			return nil, fmt.Errorf("scan scoped album: %w", err)
+		}
+		album.Date = formatTime(date)
+		album.EndDate = formatTime(endDate)
+		if err := json.Unmarshal(tags, &album.Tags); err != nil {
+			return nil, fmt.Errorf("decode tags for scoped album %s: %w", album.Path, err)
+		}
+		albums = append(albums, album)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate scoped albums: %w", err)
+	}
+	return albums, nil
+}
+
 func (r *Repository) listAlbums(ctx context.Context, where string, args []any) ([]models.CatalogAlbum, error) {
 	query := `
 		SELECT
@@ -162,7 +227,50 @@ func (r *Repository) SearchPhotosPage(ctx context.Context, query string, limit, 
 	return r.listPhotosPage(ctx, where, args, limit, offset)
 }
 
+func (r *Repository) ListScopedPhotosPage(ctx context.Context, albums []string, limit, offset int) ([]models.CatalogPhoto, error) {
+	where, args, err := scopedPhotoFilter(albums)
+	if err != nil {
+		return nil, err
+	}
+	return r.listPhotosPage(ctx, where, args, limit, offset)
+}
+
+func (r *Repository) ListScopedAlbumPhotosPage(ctx context.Context, albums []string, albumPath string, limit, offset int) ([]models.CatalogPhoto, error) {
+	where, args, err := scopedPhotoFilter(albums)
+	if err != nil {
+		return nil, err
+	}
+	where += " AND p.filesystem_album_path = $2"
+	args = append(args, albumPath)
+	return r.listPhotosPage(ctx, where, args, limit, offset)
+}
+
+func (r *Repository) SearchScopedPhotosPage(ctx context.Context, albums []string, query string, limit, offset int) ([]models.CatalogPhoto, error) {
+	where, args, err := scopedPhotoFilter(albums)
+	if err != nil {
+		return nil, err
+	}
+	searchWhere, searchArgs := searchPhotoFilterAt(query, len(args))
+	if searchWhere != "" {
+		where += " AND " + searchWhere
+		args = append(args, searchArgs...)
+	}
+	return r.listPhotosPage(ctx, where, args, limit, offset)
+}
+
+func scopedPhotoFilter(albums []string) (string, []any, error) {
+	permissions, err := json.Marshal(albums)
+	if err != nil {
+		return "", nil, fmt.Errorf("encode scoped photo albums: %w", err)
+	}
+	return "p.filesystem_album_path IN (SELECT jsonb_array_elements_text($1::jsonb))", []any{string(permissions)}, nil
+}
+
 func searchPhotoFilter(query string) (string, []any) {
+	return searchPhotoFilterAt(query, 0)
+}
+
+func searchPhotoFilterAt(query string, parameterOffset int) (string, []any) {
 	terms := strings.Fields(strings.ToLower(query))
 	if len(terms) == 0 {
 		return "", nil
@@ -170,7 +278,7 @@ func searchPhotoFilter(query string) (string, []any) {
 	conditions := make([]string, 0, len(terms))
 	args := make([]any, 0, len(terms))
 	for index, term := range terms {
-		parameter := fmt.Sprintf("$%d", index+1)
+		parameter := fmt.Sprintf("$%d", parameterOffset+index+1)
 		conditions = append(conditions, fmt.Sprintf(`(
 			LOWER(COALESCE(p.title, '')) LIKE %s OR
 			LOWER(COALESCE(p.alt_text, '')) LIKE %s OR

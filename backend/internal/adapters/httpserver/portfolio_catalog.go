@@ -21,6 +21,9 @@ func (emptyPortfolioCatalog) ListPhotos(context.Context) ([]models.CatalogPhoto,
 func (emptyPortfolioCatalog) ListAlbums(context.Context) ([]models.CatalogAlbum, error) {
 	return []models.CatalogAlbum{}, nil
 }
+func (emptyPortfolioCatalog) ListScopedAlbums(context.Context, []string) ([]models.CatalogAlbum, error) {
+	return []models.CatalogAlbum{}, nil
+}
 func (emptyPortfolioCatalog) FindAlbum(context.Context, string) (models.CatalogAlbum, error) {
 	return models.CatalogAlbum{}, models.ErrNotFound
 }
@@ -34,6 +37,15 @@ func (emptyPortfolioCatalog) ListFeaturedPhotos(context.Context) ([]models.Catal
 	return []models.CatalogPhoto{}, nil
 }
 func (emptyPortfolioCatalog) SearchPhotos(context.Context, string) ([]models.CatalogPhoto, error) {
+	return []models.CatalogPhoto{}, nil
+}
+func (emptyPortfolioCatalog) ListScopedPhotosPage(context.Context, []string, int, int) ([]models.CatalogPhoto, error) {
+	return []models.CatalogPhoto{}, nil
+}
+func (emptyPortfolioCatalog) ListScopedAlbumPhotosPage(context.Context, []string, string, int, int) ([]models.CatalogPhoto, error) {
+	return []models.CatalogPhoto{}, nil
+}
+func (emptyPortfolioCatalog) SearchScopedPhotosPage(context.Context, []string, string, int, int) ([]models.CatalogPhoto, error) {
 	return []models.CatalogPhoto{}, nil
 }
 func (emptyPortfolioCatalog) SiteSettings(context.Context) (models.SiteSettings, error) {
