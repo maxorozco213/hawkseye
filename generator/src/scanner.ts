@@ -32,8 +32,6 @@ const knownSidecarFields = new Set([
   'type',
   'tags',
   'albums',
-  // Deprecated selection metadata is intentionally ignored. Featured photos
-  // are configured in featured.json instead.
   'featured',
   'metadata',
 ])
@@ -134,9 +132,8 @@ export function sidecarCandidates(sourcePath: string): string[] {
   ]
 }
 
-async function readSidecar(root: string, sourcePath: string): Promise<PhotoSidecar> {
+async function readSidecar(sourcePath: string): Promise<PhotoSidecar> {
   for (const candidate of sidecarCandidates(sourcePath)) {
-    if (candidate === join(root, 'featured.json')) continue
     if (!existsSync(candidate)) continue
     try {
       return JSON.parse(await readFile(candidate, 'utf8')) as PhotoSidecar
@@ -198,25 +195,22 @@ function metadataValues(sidecar: PhotoSidecar): Record<string, string[]> {
   return result
 }
 
-function fingerprintSidecar(sidecar: PhotoSidecar): PhotoSidecar {
-  const { featured: _featured, ...metadata } = sidecar as PhotoSidecar & { featured?: unknown }
-  return metadata
-}
-
 function albumRefs(root: string, sourcePath: string, sidecar: PhotoSidecar): AlbumRef[] {
   const relative = relativePath(root, sourcePath)
   const directoryParts = relative.split('/').slice(0, -1)
   const refs: AlbumRef[] = []
-  directoryParts.forEach((part, index) => {
-    const parts = directoryParts.slice(0, index + 1)
-    refs.push({
-      path: parts.map(slugify).join('/'),
-      title: titleFromName(part),
-      parent: index ? parts.slice(0, -1).map(slugify).join('/') : undefined,
-      depth: index,
-      source: 'filesystem',
+  if (directoryParts[0] !== 'featured') {
+    directoryParts.forEach((part, index) => {
+      const parts = directoryParts.slice(0, index + 1)
+      refs.push({
+        path: parts.map(slugify).join('/'),
+        title: titleFromName(part),
+        parent: index ? parts.slice(0, -1).map(slugify).join('/') : undefined,
+        depth: index,
+        source: 'filesystem',
+      })
     })
-  })
+  }
   for (const explicit of cleanList(sidecar.albums)) {
     refs.push({ path: slugify(explicit), title: titleFromName(explicit), depth: 0, source: 'tag' })
   }
@@ -227,7 +221,7 @@ export async function sourceFingerprint(sourcePath: string, sidecar: PhotoSideca
   const hash = createHash('sha256')
   hash.update(await readFile(sourcePath))
   hash.update('\0')
-  hash.update(JSON.stringify(fingerprintSidecar(sidecar)))
+  hash.update(JSON.stringify(sidecar))
   return hash.digest('hex')
 }
 
@@ -241,7 +235,7 @@ export async function scanPhoto(
   assetCandidates?: ReadonlyMap<string, GeneratorPhotoState>,
 ): Promise<DiscoveredPhoto> {
   const sourceRelativePath = relativePath(root, sourcePath)
-  const sidecar = await readSidecar(root, sourcePath)
+  const sidecar = await readSidecar(sourcePath)
   const image = sharp(sourcePath)
   const details = await stat(sourcePath)
   const metadata = await image.metadata()
@@ -287,6 +281,7 @@ export async function scanPhoto(
     tags: cleanList(sidecar.tags),
     albums: refs.map((entry) => entry.path),
     albumRefs: refs,
+    featured: sidecar.featured === true || sourceRelativePath.split('/')[0] === 'featured',
     metadata: metadataValues(sidecar),
     contentType: contentType(format),
     size: details.size,

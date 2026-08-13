@@ -20,7 +20,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
 	}
@@ -46,22 +46,6 @@ func TestGenerationMigrationDefinesDurableCatalogState(t *testing.T) {
 		if !strings.Contains(schema, name) {
 			t.Errorf("generation migration does not define %s", name)
 		}
-	}
-}
-
-func TestConfigOnlyFeaturedMigrationDropsPhotoFlagsOnly(t *testing.T) {
-	contents, err := migrationFiles.ReadFile("migrations/0005_config_only_featured_photos.sql")
-	if err != nil {
-		t.Fatalf("read config-only featured migration: %v", err)
-	}
-	schema := string(contents)
-	for _, table := range []string{"photos", "generation_photos"} {
-		if !strings.Contains(schema, "ALTER TABLE "+table+" DROP COLUMN featured") {
-			t.Errorf("migration does not drop featured from %s", table)
-		}
-	}
-	if strings.Contains(schema, "ALTER TABLE albums DROP COLUMN featured") {
-		t.Fatal("migration must retain album featured metadata")
 	}
 }
 

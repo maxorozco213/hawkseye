@@ -98,12 +98,11 @@ echo "Building the Astro frontend, backend, and Sharp generator images..."
 compose build frontend backend generator
 
 echo "Creating an isolated image import..."
-mkdir "$import_directory/albums"
+mkdir "$import_directory/featured"
 compose run --rm --no-deps --volume "$fixture_directory:/output" generator \
   node --input-type=module -e \
   'import sharp from "sharp"; await sharp({ create: { width: 80, height: 60, channels: 3, background: "#336699" } }).jpeg().toFile("/output/photo.jpg")'
-mv "$fixture_directory/photo.jpg" "$import_directory/albums/photo.jpg"
-printf '["albums/photo.jpg"]\n' > "$import_directory/featured.json"
+mv "$fixture_directory/photo.jpg" "$import_directory/featured/photo.jpg"
 
 echo "Starting Postgres, Garage, Go, and Astro..."
 compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
@@ -141,7 +140,7 @@ after_restart=$(catalog_json)
 
 echo "Testing a move without re-uploading the asset..."
 mkdir "$import_directory/moved"
-mv "$import_directory/albums/photo.jpg" "$import_directory/moved/photo.jpg"
+mv "$import_directory/featured/photo.jpg" "$import_directory/moved/photo.jpg"
 wait_for "the moved photo" catalog_source_is moved/photo.jpg
 moved_catalog=$(catalog_json)
 [[ "$(first_photo_field originalKey <<<"$moved_catalog")" == "$before_original" ]]

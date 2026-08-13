@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -131,23 +132,47 @@ func (r *Repository) ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPh
 	if err != nil {
 		return nil, err
 	}
-	bySourcePath := make(map[string]models.CatalogPhoto, len(photos))
-	for _, photo := range photos {
-		bySourcePath[photo.SourcePath] = photo
+	if len(settings.FeaturedPhotos) == 0 {
+		featured := make([]models.CatalogPhoto, 0)
+		for _, photo := range photos {
+			if photo.Featured {
+				featured = append(featured, photo)
+			}
+		}
+		return featured, nil
 	}
-	result := make([]models.CatalogPhoto, 0, len(settings.FeaturedPhotos))
-	seen := make(map[string]struct{}, len(settings.FeaturedPhotos))
-	for _, sourcePath := range settings.FeaturedPhotos {
-		if sourcePath == "" {
-			continue
+
+	ranks := make(map[string]int, len(settings.FeaturedPhotos))
+	for rank, selector := range settings.FeaturedPhotos {
+		selector = strings.TrimSpace(selector)
+		if selector != "" {
+			ranks[selector] = rank
 		}
-		if _, ok := seen[sourcePath]; ok {
-			continue
+	}
+	type rankedPhoto struct {
+		photo models.CatalogPhoto
+		rank  int
+	}
+	ranked := make([]rankedPhoto, 0, len(photos))
+	for _, photo := range photos {
+		selectors := []string{
+			photo.PhotoID,
+			photo.SourcePath,
+			photo.OriginalKey,
+			photo.Key,
+			strings.TrimPrefix(photo.OriginalKey, "library/"),
 		}
-		seen[sourcePath] = struct{}{}
-		if photo, ok := bySourcePath[sourcePath]; ok {
-			result = append(result, photo)
+		for _, selector := range selectors {
+			if rank, ok := ranks[selector]; ok {
+				ranked = append(ranked, rankedPhoto{photo: photo, rank: rank})
+				break
+			}
 		}
+	}
+	sort.SliceStable(ranked, func(left, right int) bool { return ranked[left].rank < ranked[right].rank })
+	result := make([]models.CatalogPhoto, 0, len(ranked))
+	for _, entry := range ranked {
+		result = append(result, entry.photo)
 	}
 	return result, nil
 }

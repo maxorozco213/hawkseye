@@ -29,9 +29,9 @@ export async function loadState(path: string): Promise<GeneratorState> {
       return {
         ...emptyState(),
         ...value,
-        photos: cleanPhotoStates(value.photos),
-        assets: cleanPhotoStates(value.assets),
-        directories: cleanDirectoryStates(value.directories),
+        photos: value.photos,
+        assets: value.assets,
+        directories: value.directories,
         syncs: value.syncs ?? {},
         manifestReady: value.manifestReady ?? false,
       }
@@ -61,8 +61,8 @@ function migrateLegacyState(value: LegacyGeneratorState): GeneratorState {
   state.generationId = value.generationId
   state.generationFingerprint = value.generationFingerprint
   state.published = value.published ?? false
-  state.photos = cleanPhotoStates(value.photos ?? {})
-  state.assets = cleanPhotoStates(value.assets ?? {})
+  state.photos = value.photos ?? {}
+  state.assets = value.assets ?? {}
   for (const [sourcePath, photo] of Object.entries(state.photos)) {
     const directory = sourcePath.includes('/') ? sourcePath.slice(0, sourcePath.lastIndexOf('/')) : ''
     const existing = state.directories[directory] ?? {
@@ -77,24 +77,6 @@ function migrateLegacyState(value: LegacyGeneratorState): GeneratorState {
     state.directories[directory] = existing
   }
   return state
-}
-
-function cleanPhotoState(photo: GeneratorPhotoState): GeneratorPhotoState {
-  const { featured: _featured, ...clean } = photo as GeneratorPhotoState & { featured?: unknown }
-  return clean
-}
-
-function cleanPhotoStates(photos: Record<string, GeneratorPhotoState>): Record<string, GeneratorPhotoState> {
-  return Object.fromEntries(Object.entries(photos).map(([path, photo]) => [path, cleanPhotoState(photo)]))
-}
-
-function cleanDirectoryStates(
-  directories: Record<string, GeneratorDirectoryState>,
-): Record<string, GeneratorDirectoryState> {
-  return Object.fromEntries(Object.entries(directories).map(([path, directory]) => [path, {
-    ...directory,
-    photos: cleanPhotoStates(directory.photos),
-  }]))
 }
 
 export async function saveState(path: string, state: GeneratorState) {

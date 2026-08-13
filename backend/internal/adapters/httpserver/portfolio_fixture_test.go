@@ -8,9 +8,8 @@ import (
 )
 
 type portfolioCatalogFixture struct {
-	photos   []models.CatalogPhoto
-	albums   []models.CatalogAlbum
-	settings models.SiteSettings
+	photos []models.CatalogPhoto
+	albums []models.CatalogAlbum
 }
 
 func (f portfolioCatalogFixture) IndexPhotos(context.Context, models.PhotoIndex) error { return nil }
@@ -57,13 +56,9 @@ func (f portfolioCatalogFixture) ListAlbumPhotos(_ context.Context, path string)
 	return photos, nil
 }
 func (f portfolioCatalogFixture) ListFeaturedPhotos(_ context.Context) ([]models.CatalogPhoto, error) {
-	bySourcePath := make(map[string]models.CatalogPhoto, len(f.photos))
+	photos := []models.CatalogPhoto{}
 	for _, photo := range f.photos {
-		bySourcePath[photo.SourcePath] = photo
-	}
-	photos := make([]models.CatalogPhoto, 0, len(f.settings.FeaturedPhotos))
-	for _, sourcePath := range f.settings.FeaturedPhotos {
-		if photo, ok := bySourcePath[sourcePath]; ok {
+		if photo.Featured {
 			photos = append(photos, photo)
 		}
 	}
@@ -79,11 +74,7 @@ func (f portfolioCatalogFixture) SearchPhotos(_ context.Context, query string) (
 	}
 	return photos, nil
 }
-
 func (f portfolioCatalogFixture) SiteSettings(context.Context) (models.SiteSettings, error) {
-	if f.settings.FeaturedTitle != "" || f.settings.FeaturedSubtitle != "" || f.settings.FeaturedPhotos != nil {
-		return f.settings, nil
-	}
 	return models.SiteSettings{FeaturedTitle: "Selected work", FeaturedSubtitle: "Recent photographs."}, nil
 }
 func (f portfolioCatalogFixture) LookupMedia(context.Context, string, string) (models.Media, error) {

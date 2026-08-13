@@ -33,6 +33,7 @@ type CatalogPhoto struct {
 	Location         string   `json:"location,omitempty"`
 	ContentType      string   `json:"contentType"`
 	Size             int64    `json:"size"`
+	Featured         bool     `json:"featured"`
 	Tags             []string `json:"tags"`
 	Albums           []string `json:"albums"`
 	Metadata         Metadata `json:"metadata"`
@@ -111,6 +112,7 @@ type GenerationPhoto struct {
 	Location         string   `json:"location,omitempty"`
 	ContentType      string   `json:"contentType"`
 	Size             int64    `json:"size"`
+	Featured         bool     `json:"featured"`
 	Tags             []string `json:"tags"`
 	Albums           []string `json:"albums"`
 	Metadata         Metadata `json:"metadata"`

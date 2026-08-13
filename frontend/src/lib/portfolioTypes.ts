@@ -15,6 +15,7 @@ export interface CatalogPhoto {
    location?: string
    contentType?: string
    size?: number
+   featured?: boolean
    tags?: string[]
    albums?: string[]
    metadata?: Record<string, string[]>

@@ -10,6 +10,7 @@ export interface PhotoSidecar {
   type?: string
   tags?: string[]
   albums?: string[]
+  featured?: boolean
   metadata?: Record<string, MetadataValue>
   [key: string]: unknown
 }
@@ -35,6 +36,7 @@ export interface DiscoveredPhoto {
   tags: string[]
   albums: string[]
   albumRefs: AlbumRef[]
+  featured: boolean
   metadata: Record<string, MetadataValue>
   contentType: string
   size: number
@@ -64,6 +66,7 @@ export interface GeneratorPhotoState {
   thumbnailUploaded: boolean
   fileSize?: number
   modifiedAtMs?: number
+  featured?: boolean
 }
 
 export interface GeneratorDirectoryState {
@@ -88,7 +91,6 @@ export interface GeneratorSyncState {
 export interface GeneratorState {
   version: 2
   libraryFingerprint: string
-  selectionConfigFingerprint?: string
   generationId?: string
   generationFingerprint?: string
   published: boolean
@@ -110,6 +112,7 @@ export interface CatalogPhoto {
   width?: number
   height?: number
   thumbnailVersion?: string
+  featured?: boolean
   size?: number
   key: string
 }
@@ -129,6 +132,7 @@ export interface GenerationPhotoPayload {
   type?: string
   contentType: string
   size: number
+  featured: boolean
   tags: string[]
   albums: string[]
   metadata: Record<string, string[]>
