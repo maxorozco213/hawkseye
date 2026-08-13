@@ -94,4 +94,32 @@ describe('Lightbox', () => {
       fireEvent.error(screen.getByAltText('Second photo'))
       expect(onClose).toHaveBeenCalledOnce()
    })
+
+   it('navigates with horizontal swipes', () => {
+      const onNext = vi.fn()
+      render(
+         <Lightbox
+            images={images}
+            currentIndex={0}
+            getThumbnailElement={() => null}
+            onClose={vi.fn()}
+            onNext={onNext}
+            onPrev={vi.fn()}
+         />
+      )
+
+      const content = document.querySelector('.lightbox__content')
+      expect(content).not.toBeNull()
+      if (!content) return
+
+      fireEvent.touchStart(content, {
+         touches: [{ clientX: 240, clientY: 300 }],
+      })
+      fireEvent.touchMove(content, {
+         touches: [{ clientX: 140, clientY: 300 }],
+      })
+      fireEvent.touchEnd(content)
+
+      expect(onNext).toHaveBeenCalledOnce()
+   })
 })

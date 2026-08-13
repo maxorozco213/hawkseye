@@ -562,6 +562,12 @@ p {
   right: max(var(--space-sm), env(safe-area-inset-right));
 }
 
+@media (max-width: 767px) {
+  .lightbox__nav {
+    display: none;
+  }
+}
+
 @media (min-width: 768px) {
   .lightbox__nav {
     width: 56px;
