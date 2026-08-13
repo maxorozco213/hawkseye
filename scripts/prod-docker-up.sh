@@ -21,17 +21,41 @@ if [[ "$#" -gt 1 ]]; then
   exit 2
 fi
 
-if ! docker compose version >/dev/null 2>&1; then
+docker_via_sudo=0
+
+run_docker() {
+  if [[ "$docker_via_sudo" -eq 1 ]]; then
+    local forwarded_env=()
+    if [[ -v PHOTO_PORTFOLIO_BACKEND_IMAGE ]]; then
+      forwarded_env+=("PHOTO_PORTFOLIO_BACKEND_IMAGE=$PHOTO_PORTFOLIO_BACKEND_IMAGE")
+    fi
+    if [[ -v PHOTO_PORTFOLIO_GENERATOR_IMAGE ]]; then
+      forwarded_env+=("PHOTO_PORTFOLIO_GENERATOR_IMAGE=$PHOTO_PORTFOLIO_GENERATOR_IMAGE")
+    fi
+    if [[ -v PHOTO_PORTFOLIO_FRONTEND_IMAGE ]]; then
+      forwarded_env+=("PHOTO_PORTFOLIO_FRONTEND_IMAGE=$PHOTO_PORTFOLIO_FRONTEND_IMAGE")
+    fi
+    sudo -n env "${forwarded_env[@]}" docker "$@"
+    return
+  fi
+
+  docker "$@"
+}
+
+if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  docker_via_sudo=1
+fi
+if ! run_docker compose version >/dev/null 2>&1; then
   echo "Docker with the Compose plugin is required" >&2
   exit 1
 fi
-if ! docker info >/dev/null 2>&1; then
-  echo "The current user cannot access the Docker daemon" >&2
+if ! run_docker info >/dev/null 2>&1; then
+  echo "The current user cannot access the Docker daemon directly or through passwordless sudo" >&2
   exit 1
 fi
 
 compose() {
-  docker compose -f docker-compose.prod.yml "$@" </dev/null
+  run_docker compose -f docker-compose.prod.yml "$@" </dev/null
 }
 
 if [[ "$pull_images" -eq 0 ]]; then
@@ -62,7 +86,7 @@ compose up -d --no-build --remove-orphans cloudflared
 
 for service in backend frontend astro generator cloudflared; do
   container=$(compose ps -q "$service")
-  if [[ -z "$container" || "$(docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
+  if [[ -z "$container" || "$(run_docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
     compose ps >&2 || true
     compose logs --no-color --tail 100 "$service" >&2 || true
