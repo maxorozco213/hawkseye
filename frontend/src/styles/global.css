@@ -250,6 +250,16 @@ p {
   padding: 0;
 }
 
+.gallery.gallery--positioned {
+  position: relative;
+  column-count: initial;
+}
+
+.gallery--positioned .gallery-item {
+  position: absolute;
+  margin-bottom: 0;
+}
+
 /* Keep the masonry gallery visible on phones. */
 @media (max-width: 639px) {
   .gallery-wrapper {
@@ -560,6 +570,12 @@ p {
 
 .lightbox__nav--next {
   right: max(var(--space-sm), env(safe-area-inset-right));
+}
+
+@media (max-width: 767px) {
+  .lightbox__nav {
+    display: none;
+  }
 }
 
 @media (min-width: 768px) {
