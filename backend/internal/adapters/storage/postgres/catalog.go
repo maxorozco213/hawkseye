@@ -82,6 +82,10 @@ func (r *Repository) ListAlbumPhotos(ctx context.Context, path string) ([]models
 		SELECT 1 FROM photo_albums pa
 		JOIN albums album ON album.id = pa.album_id
 		WHERE pa.photo_id = p.id AND album.path = $1
+	) AND NOT EXISTS (
+		SELECT 1 FROM photo_albums child_pa
+		JOIN albums child ON child.id = child_pa.album_id
+		WHERE child_pa.photo_id = p.id AND child.path LIKE $1 || '/%'
 	)`, []any{path})
 }
 
@@ -90,6 +94,10 @@ func (r *Repository) ListAlbumPhotosPage(ctx context.Context, path string, limit
 		SELECT 1 FROM photo_albums pa
 		JOIN albums album ON album.id = pa.album_id
 		WHERE pa.photo_id = p.id AND album.path = $1
+	) AND NOT EXISTS (
+		SELECT 1 FROM photo_albums child_pa
+		JOIN albums child ON child.id = child_pa.album_id
+		WHERE child_pa.photo_id = p.id AND child.path LIKE $1 || '/%'
 	)`, []any{path}, limit, offset)
 }
 

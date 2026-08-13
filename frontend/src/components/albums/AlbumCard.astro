@@ -4,55 +4,55 @@ import { albumCoverURL } from 'lib/photoImages'
 interface Props {
    slug: string
    title: string
-   description?: string
    date?: Date
    cover?: string
    photoCount?: number
    priority?: boolean
 }
 
-const {
-   slug,
-   title,
-   description,
-   date,
-   cover,
-   photoCount,
-   priority = false,
-} = Astro.props
+const { slug, title, date, cover, photoCount, priority = false } = Astro.props
 
 const formattedDate = date
-   ? new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long' }).format(date)
+   ? new Intl.DateTimeFormat('en-US', {
+        year: 'numeric',
+        month: 'long',
+     }).format(date)
    : ''
 const coverURL = albumCoverURL({ path: slug, title, coverKey: cover })
 ---
 
 <a href={`/albums/${slug}/`} class="album-card">
-   {coverURL ? (
-      <img
-         src={coverURL}
-         alt={`Cover image for ${title}`}
-         class="album-card__image"
-         width="1600"
-         height="1067"
-         loading={priority ? 'eager' : 'lazy'}
-         fetchpriority={priority ? 'high' : 'auto'}
-         decoding="async"
-      />
-   ) : (
-      <div
-         class="album-card__image album-card__image--placeholder"
-         aria-label={`Cover image for ${title} is missing`}
-      />
-   )}
+   {
+      coverURL ? (
+         <img
+            src={coverURL}
+            alt={`Cover image for ${title}`}
+            class="album-card__image"
+            width="1600"
+            height="1067"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchpriority={priority ? 'high' : 'auto'}
+            decoding="async"
+         />
+      ) : (
+         <div
+            class="album-card__image album-card__image--placeholder"
+            aria-label={`Cover image for ${title} is missing`}
+         />
+      )
+   }
    <div class="album-card__overlay">
       <h2 class="album-card__title">{title}</h2>
       <p class="album-card__meta">
          {formattedDate}
-         {typeof photoCount === 'number' && (
-            <span> · {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</span>
-         )}
-         {description && <span> · {description}</span>}
+         {
+            typeof photoCount === 'number' && (
+               <span>
+                  {' '}
+                  {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
+               </span>
+            )
+         }
       </p>
    </div>
 </a>
