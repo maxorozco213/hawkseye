@@ -70,7 +70,7 @@ func (r *Repository) ListGenerationPhotos(ctx context.Context, id string) ([]mod
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT photo_id, source_path, original_key, thumbnail_key, source_fingerprint,
 			width, height, thumbnail_version, title, alt_text, COALESCE(description, ''),
-			captured_at, COALESCE(location, ''), content_type, byte_size, featured,
+			captured_at, COALESCE(location, ''), content_type, byte_size,
 			metadata, tags, album_paths, status, COALESCE(error, '')
 		FROM generation_photos WHERE generation_id = $1 ORDER BY source_path
 	`, id)
@@ -88,7 +88,7 @@ func (r *Repository) ListGenerationPhotos(ctx context.Context, id string) ([]mod
 			&photo.ID, &photo.SourcePath, &photo.OriginalKey, &photo.ThumbnailKey,
 			&photo.Fingerprint, &photo.Width, &photo.Height, &photo.ThumbnailVersion,
 			&photo.Title, &photo.Alt, &photo.Description, &capturedAt, &photo.Location,
-			&photo.ContentType, &photo.Size, &photo.Featured, &metadata, &tags, &albums,
+			&photo.ContentType, &photo.Size, &metadata, &tags, &albums,
 			&photo.Status, &photo.Error,
 		); err != nil {
 			return nil, fmt.Errorf("scan generation photo: %w", err)
@@ -132,11 +132,11 @@ func (r *Repository) UpsertGenerationPhoto(ctx context.Context, generationID str
 		INSERT INTO generation_photos (
 			generation_id, photo_id, source_path, original_key, thumbnail_key,
 			source_fingerprint, width, height, thumbnail_version, title, alt_text,
-			description, captured_at, location, content_type, byte_size, featured,
+			description, captured_at, location, content_type, byte_size,
 			metadata, tags, album_paths, status, error
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''),
-			NULLIF($13, '')::TIMESTAMPTZ, NULLIF($14, ''), $15, $16, $17, $18, $19,
-			$20, $21, NULLIF($22, ''))
+			NULLIF($13, '')::TIMESTAMPTZ, NULLIF($14, ''), $15, $16, $17, $18,
+			$19, $20, NULLIF($21, ''))
 		ON CONFLICT (generation_id, photo_id) DO UPDATE SET
 			source_path = EXCLUDED.source_path,
 			original_key = EXCLUDED.original_key,
@@ -152,7 +152,6 @@ func (r *Repository) UpsertGenerationPhoto(ctx context.Context, generationID str
 			location = EXCLUDED.location,
 			content_type = EXCLUDED.content_type,
 			byte_size = EXCLUDED.byte_size,
-			featured = EXCLUDED.featured,
 			metadata = EXCLUDED.metadata,
 			tags = EXCLUDED.tags,
 			album_paths = EXCLUDED.album_paths,
@@ -162,7 +161,7 @@ func (r *Repository) UpsertGenerationPhoto(ctx context.Context, generationID str
 	`, generationID, photo.ID, photo.SourcePath, photo.OriginalKey, photo.ThumbnailKey,
 		photo.Fingerprint, photo.Width, photo.Height, photo.ThumbnailVersion, photo.Title,
 		photo.Alt, photo.Description, photo.CapturedAt, photo.Location, photo.ContentType,
-		photo.Size, photo.Featured, metadata, tags, albums, status, photo.Error)
+		photo.Size, metadata, tags, albums, status, photo.Error)
 	if err != nil {
 		return fmt.Errorf("stage generation photo %s: %w", photo.ID, err)
 	}
@@ -265,7 +264,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT photo_id, source_path, original_key, thumbnail_key, source_fingerprint,
 			width, height, thumbnail_version, title, alt_text, COALESCE(description, ''), captured_at,
-			COALESCE(location, ''), content_type, byte_size, featured, metadata, tags, album_paths
+			COALESCE(location, ''), content_type, byte_size, metadata, tags, album_paths
 		FROM generation_photos WHERE generation_id = $1 ORDER BY source_path
 	`, id)
 	if err != nil {
@@ -285,7 +284,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 			&entry.photo.Height, &entry.photo.ThumbnailVersion, &entry.photo.Title,
 			&entry.photo.Alt, &entry.photo.Description, &entry.capturedAt,
 			&entry.photo.Location, &entry.photo.ContentType, &entry.photo.Size,
-			&entry.photo.Featured, &entry.metadata, &entry.tags, &entry.albums,
+			&entry.metadata, &entry.tags, &entry.albums,
 		); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan staged photo: %w", err)
@@ -315,9 +314,9 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 			INSERT INTO photos (
 				storage_key, source_path, original_key, thumbnail_key, source_fingerprint,
 				generation_id, thumbnail_version, photo_id, title, alt_text, description,
-				captured_at, location, content_type, byte_size, width, height, featured, metadata
+				captured_at, location, content_type, byte_size, width, height, metadata
 			) VALUES ($1, $2, $1, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''),
-				NULLIF($11, '')::TIMESTAMPTZ, NULLIF($12, ''), $13, $14, $15, $16, $17, $18)
+				NULLIF($11, '')::TIMESTAMPTZ, NULLIF($12, ''), $13, $14, $15, $16, $17)
 			ON CONFLICT (original_key) DO UPDATE SET
 				storage_key = EXCLUDED.storage_key,
 				source_path = EXCLUDED.source_path,
@@ -335,14 +334,13 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 				byte_size = EXCLUDED.byte_size,
 				width = EXCLUDED.width,
 				height = EXCLUDED.height,
-				featured = EXCLUDED.featured,
 				metadata = EXCLUDED.metadata,
 				updated_at = NOW()
 			RETURNING id
 		`, photo.OriginalKey, photo.SourcePath, photo.ThumbnailKey, photo.Fingerprint, id,
 			photo.ThumbnailVersion, photo.ID, photo.Title, photo.Alt, photo.Description, formatTime(entry.capturedAt),
 			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
-			photo.Featured, entry.metadata,
+			entry.metadata,
 		).Scan(&photoRowID); err != nil {
 			return fmt.Errorf("publish photo %s: %w", photo.ID, err)
 		}

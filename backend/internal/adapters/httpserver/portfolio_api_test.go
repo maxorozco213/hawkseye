@@ -113,6 +113,55 @@ func TestPortfolioAPIHomeReturnsAnArrayWhenThereAreNoFeaturedPhotos(t *testing.T
 	}
 }
 
+func TestPortfolioAPIHomeUsesConfiguredSourcePathOrder(t *testing.T) {
+	catalog := &portfolioCatalogFixture{
+		photos: []models.CatalogPhoto{
+			{SourcePath: "Walla Walla, WA/20250510-DSC09872.jpg", Alt: "Walla Walla"},
+			{SourcePath: "portraits/person.jpg", Alt: "Portrait"},
+		},
+		settings: models.SiteSettings{
+			FeaturedTitle:    "Featured",
+			FeaturedSubtitle: "Selected work",
+			FeaturedPhotos:   []string{"portraits/person.jpg", "Walla Walla, WA/20250510-DSC09872.jpg"},
+		},
+	}
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/home", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Photos []models.CatalogPhoto `json:"photos"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Photos) != 2 || payload.Photos[0].SourcePath != "portraits/person.jpg" || payload.Photos[1].SourcePath != "Walla Walla, WA/20250510-DSC09872.jpg" {
+		t.Fatalf("photos = %#v, want configured source-path order", payload.Photos)
+	}
+}
+
+func TestPortfolioAPIHomeDoesNotInferPhotosFromAnEmptyConfiguration(t *testing.T) {
+	catalog := &portfolioCatalogFixture{
+		photos: []models.CatalogPhoto{{SourcePath: "legacy/photo.jpg", Alt: "Legacy"}},
+		settings: models.SiteSettings{
+			FeaturedTitle:    "Featured",
+			FeaturedSubtitle: "Selected work",
+			FeaturedPhotos:   []string{},
+		},
+	}
+	photos, err := catalog.ListFeaturedPhotos(context.Background())
+	if err != nil {
+		t.Fatalf("list featured photos: %v", err)
+	}
+	if len(photos) != 0 {
+		t.Fatalf("photos = %#v, want an empty configured selection", photos)
+	}
+}
+
 func TestPortfolioAPIAlbumPageLinksBrowserPaginationToShortEndpoint(t *testing.T) {
 	catalog := &pagedPortfolioCatalogFixture{portfolioCatalogFixture: portfolioCatalogFixture{
 		photos: []models.CatalogPhoto{

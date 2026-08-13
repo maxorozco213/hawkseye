@@ -122,15 +122,26 @@ intentionally not committed; only the example config belongs in Git.
 
 ## Import format
 
-Folders become hierarchical albums. The reserved top-level `featured/` folder
-marks photos for the home page without creating an album.
+Folders become hierarchical albums, including a folder named `featured`. The
+home page selection is the ordered list in the local-only `featured.json` file
+at the import root:
 
 ```text
 imports/
-├── featured/hero.jpg
+├── featured.json
 ├── street/night-market.jpg
 └── portraits/person.jpg
 ```
+
+```json
+[
+  "street/night-market.jpg",
+  "portraits/person.jpg"
+]
+```
+
+Entries are source-relative image paths. Invalid or missing entries are skipped
+and logged; a missing or malformed file publishes an empty home selection.
 
 Supported extensions are JPG/JPEG, PNG, WebP, AVIF, and GIF. Sharp validates
 the actual format, decodes the pixels, records dimensions, and creates a
@@ -146,7 +157,6 @@ bounded 1600px WebP thumbnail. A sidecar can be named `photo.jpg.json` or
   "type": "street",
   "tags": ["night", "city"],
   "albums": ["after-dark"],
-  "featured": true,
   "metadata": {"camera": "Fujifilm X-T5"}
 }
 ```
@@ -219,11 +229,13 @@ missing thumbnail state.
 
 To roll back, deploy the previous repository revision together with its
 matching backend, generator, and Astro image digests. Stop or disable the
-generator first if its source state is suspect. The previous active Postgres
-catalog and Garage objects remain selected until a generation is published;
-there is no static deployment path to restore. Keep `auth_db_data`,
-`garage_data`, and `generator_state` intact. Rollback means restoring the
-previous revision and images, not deleting data volumes.
+generator first if its source state is suspect. Migration `0005` removes only
+the obsolete photo-level selection columns; catalog rows, site settings, and
+album metadata remain. Before running older binaries, manually re-add
+`featured BOOLEAN NOT NULL DEFAULT FALSE` to both `photos` and
+`generation_photos`; historical selections are not restored. Keep
+`auth_db_data`, `garage_data`, and `generator_state` intact. Rollback means
+restoring the previous revision and images, not deleting data volumes.
 
 See [docs/ssr-migration.md](docs/ssr-migration.md) for the cutover checklist,
 restart guarantees, and removal notes.
