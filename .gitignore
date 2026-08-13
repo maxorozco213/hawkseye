@@ -32,6 +32,7 @@ pnpm-debug.log*
 # content
 photos/
 imports/
+frontend/src/content/
 scripts/photo-sync.conf
 scripts/photo-sync.sh
 
@@ -47,3 +48,5 @@ authservice
 
 photo-config.sh
 photo.sh
+
+*.old

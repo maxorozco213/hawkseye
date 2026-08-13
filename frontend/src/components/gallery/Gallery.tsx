@@ -38,6 +38,7 @@ interface GalleryLayout {
 }
 
 const MAX_GALLERY_COLUMN_WIDTH = 360;
+const MIN_GALLERY_COLUMN_WIDTH = 220;
 
 export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
@@ -97,7 +98,6 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 			(parseFloat(wrapperStyles.paddingRight) || 0);
 		const availableWidth = Math.max(0, wrapper.clientWidth - horizontalPadding);
 		const gap = parseFloat(galleryStyles.columnGap) || 0;
-		const preferredColumnWidth = parseFloat(galleryStyles.columnWidth) || 220;
 		const isMobile =
 			window.matchMedia?.('(max-width: 639px)').matches ??
 			window.innerWidth <= 639;
@@ -106,7 +106,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 			: Math.max(
 					1,
 					Math.floor(
-						(availableWidth + gap) / (preferredColumnWidth + gap)
+						(availableWidth + gap) / (MIN_GALLERY_COLUMN_WIDTH + gap)
 					)
 			  );
 		const columnCount = Math.min(

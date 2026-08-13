@@ -13,6 +13,10 @@ generator_image=$4
 frontend_image=$5
 repository_url=git@github.com:maxorozco213/photo-portfolio.git
 deploy_user=$(id -un)
+if [ "$deploy_user" != "core" ]; then
+  echo "Production deployment must run as core, found: $deploy_user" >&2
+  exit 2
+fi
 deploy_home=$(getent passwd "$deploy_user" | cut -d: -f6)
 if [ -z "$deploy_home" ]; then
   echo "Could not determine the home directory for $deploy_user" >&2
@@ -31,17 +35,15 @@ if [ "${#source_revision}" -ne 40 ]; then
   exit 2
 fi
 
-# The checkout may be root-owned. Run Git with sudo, but use the deployment
-# account's explicit key for the GitHub connection.
-# Trust only this explicitly supplied checkout; do not disable Git's ownership
-# check globally.
+# Git and Docker both run as the deployment account. Trust only this explicitly
+# supplied checkout; do not disable Git's ownership check globally.
 git_checkout() {
-  sudo -n env "GIT_SSH_COMMAND=$git_ssh_command" \
+  env "GIT_SSH_COMMAND=$git_ssh_command" \
     git -c "safe.directory=$deploy_path" -C "$deploy_path" "$@" \
     </dev/null
 }
 
-if ! sudo -n test -d "$deploy_path/.git"; then
+if ! test -d "$deploy_path/.git"; then
   echo "Deployment path is not a Git checkout: $deploy_path" >&2
   exit 2
 fi
@@ -61,7 +63,7 @@ echo "Fetching master from $repository_url..."
 git_checkout fetch --no-tags "$repository_url" master
 git_checkout merge --ff-only "$source_revision"
 
-if ! sudo -n test -f "$deploy_path/docker-compose.prod.yml"; then
+if ! test -f "$deploy_path/docker-compose.prod.yml"; then
   echo "docker-compose.prod.yml is missing from $deploy_path" >&2
   exit 2
 fi
@@ -74,13 +76,13 @@ if [ "$actual_revision" != "$source_revision" ]; then
 fi
 
 production_script=$deploy_path/scripts/prod-docker-up.sh
-if ! sudo -n test -x "$production_script"; then
+if ! test -x "$production_script"; then
   echo "Production deploy script is missing or not executable: $production_script" >&2
   exit 2
 fi
 
 echo "Deploying source revision $source_revision..."
-sudo -n env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
+env "PHOTO_PORTFOLIO_BACKEND_IMAGE=$backend_image" \
   "PHOTO_PORTFOLIO_GENERATOR_IMAGE=$generator_image" \
   "PHOTO_PORTFOLIO_FRONTEND_IMAGE=$frontend_image" \
   "$production_script" --pull \
