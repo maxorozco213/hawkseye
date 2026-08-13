@@ -31,23 +31,14 @@ func (p accessPrincipal) canNavigateAlbum(albumPath string) bool {
 }
 
 func (p accessPrincipal) permitsPhoto(photo models.CatalogPhoto) bool {
-	albumPath := photo.FilesystemAlbum
-	if albumPath == "" {
-		albumPath = models.FilesystemAlbumPath(photo.SourcePath)
-	}
-	return p.permitsAlbum(albumPath)
+	return p.permitsAlbum(photo.FilesystemAlbumPath)
 }
 
 func (p accessPrincipal) permitsMedia(media models.Media) bool {
-	albumPath := media.AlbumPath
-	if albumPath == "" {
-		albumPath = models.FilesystemAlbumPath(media.SourcePath)
-	}
-	return media.Featured || p.permitsAlbum(albumPath)
+	return media.Featured || p.permitsAlbum(media.AlbumPath)
 }
 
-func filesystemAlbumHierarchy(sourcePath string) []string {
-	albumPath := models.FilesystemAlbumPath(sourcePath)
+func albumHierarchy(albumPath string) []string {
 	if albumPath == "" {
 		return []string{}
 	}
@@ -70,7 +61,7 @@ func sanitizeScopedPhotos(photos []models.CatalogPhoto, principal accessPrincipa
 func sanitizeScopedPhoto(photo models.CatalogPhoto, principal accessPrincipal) models.CatalogPhoto {
 	visibleAlbums := make([]string, 0)
 	if principal.permitsPhoto(photo) {
-		for _, album := range filesystemAlbumHierarchy(photo.SourcePath) {
+		for _, album := range albumHierarchy(photo.FilesystemAlbumPath) {
 			if principal.canNavigateAlbum(album) {
 				visibleAlbums = append(visibleAlbums, album)
 			}

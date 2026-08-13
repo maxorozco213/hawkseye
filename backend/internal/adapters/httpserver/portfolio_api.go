@@ -65,12 +65,7 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		var albums []models.CatalogAlbum
 		var err error
 		if principal, scoped := scopedPrincipal(requestPrincipal(r)); scoped {
-			scopedCatalog, ok := catalog.(interfaces.ScopedPortfolioCatalog)
-			if !ok {
-				writePortfolioAPIError(w, logger, errors.New("scoped portfolio catalog unavailable"))
-				return
-			}
-			albums, err = scopedCatalog.ListScopedAlbums(r.Context(), principal.albumPaths())
+			albums, err = catalog.ListScopedAlbums(r.Context(), principal.albumPaths())
 		} else {
 			albums, err = catalog.ListAlbums(r.Context())
 		}
@@ -122,12 +117,7 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		var album models.CatalogAlbum
 		var children, allAlbums []models.CatalogAlbum
 		if scoped {
-			scopedCatalog, ok := catalog.(interfaces.ScopedPortfolioCatalog)
-			if !ok {
-				writePortfolioAPIError(w, logger, errors.New("scoped portfolio catalog unavailable"))
-				return
-			}
-			allAlbums, err = scopedCatalog.ListScopedAlbums(r.Context(), principal.albumPaths())
+			allAlbums, err = catalog.ListScopedAlbums(r.Context(), principal.albumPaths())
 			if err != nil {
 				writePortfolioAPIError(w, logger, err)
 				return
@@ -289,20 +279,16 @@ func loadPhotoPage(r *http.Request, catalog interfaces.PortfolioCatalog, album, 
 	hasMore := false
 	principal, scoped := scopedPrincipal(requestPrincipal(r))
 	if scoped {
-		scopedCatalog, ok := catalog.(interfaces.ScopedPortfolioCatalog)
-		if !ok {
-			return portfolioPageResponse{}, errors.New("scoped portfolio catalog unavailable")
-		}
 		albums := principal.albumPaths()
 		switch {
 		case album != "" && !principal.permitsAlbum(album):
 			photos = []models.CatalogPhoto{}
 		case album != "":
-			photos, err = scopedCatalog.ListScopedAlbumPhotosPage(r.Context(), albums, album, limit, offset)
+			photos, err = catalog.ListScopedAlbumPhotosPage(r.Context(), albums, album, limit, offset)
 		case query != "":
-			photos, err = scopedCatalog.SearchScopedPhotosPage(r.Context(), albums, query, limit, offset)
+			photos, err = catalog.SearchScopedPhotosPage(r.Context(), albums, query, limit, offset)
 		default:
-			photos, err = scopedCatalog.ListScopedPhotosPage(r.Context(), albums, limit, offset)
+			photos, err = catalog.ListScopedPhotosPage(r.Context(), albums, limit, offset)
 		}
 		if err == nil {
 			photos = sanitizeScopedPhotos(photos, principal)

@@ -51,7 +51,7 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list scoped page: %v", err)
 	}
-	if len(photos) != 1 || photos[0].FilesystemAlbum != "clients/smith" {
+	if len(photos) != 1 || photos[0].FilesystemAlbumPath != "clients/smith" {
 		t.Fatalf("scoped page = %#v", photos)
 	}
 

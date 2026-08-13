@@ -96,6 +96,7 @@ func (f portfolioCatalogFixture) ListFeaturedPhotos(_ context.Context) ([]models
 	photos := make([]models.CatalogPhoto, 0, len(f.settings.FeaturedPhotos))
 	for _, sourcePath := range f.settings.FeaturedPhotos {
 		if photo, ok := bySourcePath[sourcePath]; ok {
+			photo.FilesystemAlbumPath = models.FilesystemAlbumPath(photo.SourcePath)
 			photos = append(photos, photo)
 		}
 	}
@@ -143,6 +144,7 @@ func fixturePrincipal(albums []string) accessPrincipal {
 func filterFixturePhotos(photos []models.CatalogPhoto, principal accessPrincipal) []models.CatalogPhoto {
 	filtered := make([]models.CatalogPhoto, 0, len(photos))
 	for _, photo := range photos {
+		photo.FilesystemAlbumPath = models.FilesystemAlbumPath(photo.SourcePath)
 		if principal.permitsPhoto(photo) {
 			filtered = append(filtered, photo)
 		}

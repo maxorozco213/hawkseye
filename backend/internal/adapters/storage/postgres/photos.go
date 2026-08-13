@@ -294,7 +294,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 		var capturedAt sql.NullTime
 		var metadata, tags, albums []byte
 		if err := rows.Scan(
-			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.FilesystemAlbum, &photo.OriginalKey,
+			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.FilesystemAlbumPath, &photo.OriginalKey,
 			&photo.ThumbnailKey, &photo.Fingerprint, &photo.GenerationID, &photo.ThumbnailVersion,
 			&photo.Title, &photo.Alt, &photo.Description, &capturedAt, &photo.Location,
 			&photo.ContentType, &photo.Size, &photo.Width, &photo.Height, &metadata,

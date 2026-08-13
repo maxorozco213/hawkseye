@@ -84,9 +84,9 @@ func TestScopedMediaRequiresAlbumPermissionUnlessFeatured(t *testing.T) {
 		media      models.Media
 		wantStatus int
 	}{
-		{name: "granted album", media: models.Media{SourcePath: "Clients/Smith/photo.jpg", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusOK},
-		{name: "other album", media: models.Media{SourcePath: "Private/photo.jpg", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusNotFound},
-		{name: "featured exception", media: models.Media{SourcePath: "Private/photo.jpg", ThumbnailKey: "thumb.webp", Featured: true}, wantStatus: http.StatusOK},
+		{name: "granted album", media: models.Media{AlbumPath: "clients/smith", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusOK},
+		{name: "other album", media: models.Media{AlbumPath: "private", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusNotFound},
+		{name: "featured exception", media: models.Media{AlbumPath: "private", ThumbnailKey: "thumb.webp", Featured: true}, wantStatus: http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

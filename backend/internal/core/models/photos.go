@@ -20,31 +20,31 @@ type Photo struct {
 }
 
 type CatalogPhoto struct {
-	ID               int64    `json:"id,omitempty"`
-	Key              string   `json:"key"`
-	SourcePath       string   `json:"sourcePath,omitempty"`
-	FilesystemAlbum  string   `json:"-"`
-	OriginalKey      string   `json:"originalKey,omitempty"`
-	ThumbnailKey     string   `json:"thumbnailKey,omitempty"`
-	Fingerprint      string   `json:"fingerprint,omitempty"`
-	GenerationID     string   `json:"generationId,omitempty"`
-	Width            int      `json:"width,omitempty"`
-	Height           int      `json:"height,omitempty"`
-	ThumbnailVersion string   `json:"thumbnailVersion,omitempty"`
-	Title            string   `json:"title"`
-	Alt              string   `json:"alt"`
-	Description      string   `json:"description,omitempty"`
-	CapturedAt       string   `json:"capturedAt,omitempty"`
-	Location         string   `json:"location,omitempty"`
-	ContentType      string   `json:"contentType"`
-	Size             int64    `json:"size"`
-	Tags             []string `json:"tags"`
-	Albums           []string `json:"albums"`
-	Metadata         Metadata `json:"metadata"`
-	Likes            int      `json:"likes"`
-	URL              string   `json:"url,omitempty"`
-	ThumbnailURL     string   `json:"thumbnailUrl,omitempty"`
-	PhotoID          string   `json:"photoId,omitempty"`
+	ID                  int64    `json:"id,omitempty"`
+	Key                 string   `json:"key"`
+	SourcePath          string   `json:"sourcePath,omitempty"`
+	FilesystemAlbumPath string   `json:"-"`
+	OriginalKey         string   `json:"originalKey,omitempty"`
+	ThumbnailKey        string   `json:"thumbnailKey,omitempty"`
+	Fingerprint         string   `json:"fingerprint,omitempty"`
+	GenerationID        string   `json:"generationId,omitempty"`
+	Width               int      `json:"width,omitempty"`
+	Height              int      `json:"height,omitempty"`
+	ThumbnailVersion    string   `json:"thumbnailVersion,omitempty"`
+	Title               string   `json:"title"`
+	Alt                 string   `json:"alt"`
+	Description         string   `json:"description,omitempty"`
+	CapturedAt          string   `json:"capturedAt,omitempty"`
+	Location            string   `json:"location,omitempty"`
+	ContentType         string   `json:"contentType"`
+	Size                int64    `json:"size"`
+	Tags                []string `json:"tags"`
+	Albums              []string `json:"albums"`
+	Metadata            Metadata `json:"metadata"`
+	Likes               int      `json:"likes"`
+	URL                 string   `json:"url,omitempty"`
+	ThumbnailURL        string   `json:"thumbnailUrl,omitempty"`
+	PhotoID             string   `json:"photoId,omitempty"`
 }
 
 type CatalogAlbum struct {
@@ -81,7 +81,6 @@ type SiteSettings struct {
 type Media struct {
 	OriginalKey  string
 	ThumbnailKey string
-	SourcePath   string
 	AlbumPath    string
 	Featured     bool
 	ContentType  string
