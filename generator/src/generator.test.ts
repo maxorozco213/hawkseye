@@ -22,6 +22,8 @@ interface BackendFixture {
   objects: Set<string>
   generationScopes: string[]
   publishedSources: string[][]
+  publishedFeaturedPaths: string[][]
+  publishedAlbums: string[][]
   get catalog(): CatalogPhoto[]
   failNextPhotoStage: boolean
   url: string
@@ -45,7 +47,6 @@ function catalogPhoto(photoID: string, payload: Record<string, unknown>): Catalo
     width: numberValue(payload, 'width'),
     height: numberValue(payload, 'height'),
     size: numberValue(payload, 'size'),
-    featured: payload.featured === true,
   }
 }
 
@@ -62,8 +63,11 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
   const stagedPhotos = new Map<string, CatalogPhoto>()
   const generationScopes: string[] = []
   const publishedSources: string[][] = []
+  const publishedFeaturedPaths: string[][] = []
+  const publishedAlbums: string[][] = []
   let activeGenerationScope = ''
   let failNextPhotoStage = false
+  let stagedAlbums = new Set<string>()
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
@@ -115,6 +119,7 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
         activeGenerationScope = String(payload.scopePath || '')
         generationScopes.push(activeGenerationScope)
         stagedPhotos.clear()
+        stagedAlbums = new Set()
         response.statusCode = 202
         response.end()
         return
@@ -133,11 +138,13 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
         return
       }
       if (request.method === 'PUT' && action === 'albums') {
+        stagedAlbums.add(segments.slice(5).join('/'))
         response.statusCode = 204
         response.end()
         return
       }
       if (request.method === 'POST' && action === 'publish') {
+        const payload = JSON.parse(Buffer.concat(chunks).toString()) as { photos?: unknown }
         const inScope = (sourcePath: string) => activeGenerationScope === ''
           ? true
           : activeGenerationScope === '.'
@@ -147,6 +154,10 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
           ? [...stagedPhotos.values()]
           : [...catalog.filter((photo) => !inScope(photo.sourcePath || '')), ...stagedPhotos.values()]
         publishedSources.push([...stagedPhotos.values()].map((photo) => photo.sourcePath || '').sort())
+        publishedFeaturedPaths.push(Array.isArray(payload.photos)
+          ? payload.photos.filter((entry): entry is string => typeof entry === 'string')
+          : [])
+        publishedAlbums.push([...stagedAlbums].sort())
         counters.publications += 1
         response.statusCode = 204
         response.end()
@@ -171,6 +182,8 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     objects,
     generationScopes,
     publishedSources,
+    publishedFeaturedPaths,
+    publishedAlbums,
     get catalog() { return catalog },
     get failNextPhotoStage() { return failNextPhotoStage },
     set failNextPhotoStage(value: boolean) { failNextPhotoStage = value },
@@ -203,6 +216,75 @@ async function fixture() {
 }
 
 describe('PhotoGenerator', () => {
+  it('publishes ordered configured paths and skips invalid neighboring entries', async () => {
+    const { backend, config, directory } = await fixture()
+    await mkdir(join(directory, 'Walla Walla, WA'))
+    await mkdir(join(directory, 'portraits'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#663399' } })
+      .jpeg().toFile(join(directory, 'Walla Walla, WA', '20250510-DSC09872.jpg'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#996633' } })
+      .jpeg().toFile(join(directory, 'portraits', 'person.jpg'))
+    await writeFile(join(directory, 'featured.json'), '[]\n')
+    await new PhotoGenerator(config).reconcile()
+    const originalUploads = backend.counters.originalUploads
+    const thumbnailUploads = backend.counters.thumbnailUploads
+
+    await writeFile(join(directory, 'featured.json'), JSON.stringify([
+      'Walla Walla, WA/20250510-DSC09872.jpg',
+      '',
+      42,
+      'portraits/person.jpg',
+      'Walla Walla, WA/20250510-DSC09872.jpg',
+      '../outside.jpg',
+      '/absolute.jpg',
+      'notes.txt',
+      'missing.jpg',
+      'portraits\\person.jpg',
+    ]))
+
+    const result = await new PhotoGenerator(config).reconcile()
+
+    expect(result.changed).toBe(true)
+    expect(backend.publishedFeaturedPaths.at(-1)).toEqual([
+      'Walla Walla, WA/20250510-DSC09872.jpg',
+      'portraits/person.jpg',
+    ])
+    expect(backend.counters.originalUploads).toBe(originalUploads)
+    expect(backend.counters.thumbnailUploads).toBe(thumbnailUploads)
+    expect(backend.catalog.filter((photo) => photo.sourcePath === 'portraits/person.jpg')).toHaveLength(1)
+  })
+
+  it('treats a featured directory as an ordinary album and ignores sidecar flags', async () => {
+    const { backend, config, directory, imagePath } = await fixture()
+    await mkdir(join(directory, 'featured'))
+    await sharp({ create: { width: 90, height: 60, channels: 3, background: '#663399' } })
+      .jpeg().toFile(join(directory, 'featured', 'photo.jpg'))
+    await writeFile(join(directory, 'featured.json'), '[]\n')
+    await writeFile(`${imagePath}.json`, '{"featured":true}\n')
+
+    const withoutLegacyFlag = await sourceFingerprint(imagePath, {})
+    const withLegacyFlag = await sourceFingerprint(imagePath, { featured: true })
+    await new PhotoGenerator(config).reconcile()
+
+    expect(withLegacyFlag).toBe(withoutLegacyFlag)
+    expect(backend.publishedFeaturedPaths.at(-1)).toEqual([])
+    expect(backend.publishedAlbums.at(-1)).toContain('featured')
+    expect(backend.catalog.some((photo) => photo.sourcePath === 'featured/photo.jpg')).toBe(true)
+  })
+
+  it('publishes an empty selection for malformed config without failing the catalog', async () => {
+    const { backend, config, directory } = await fixture()
+    await writeFile(join(directory, 'featured.json'), '[]\n')
+    await new PhotoGenerator(config).reconcile()
+
+    await writeFile(join(directory, 'featured.json'), '{not json\n')
+    const result = await new PhotoGenerator(config).reconcile()
+
+    expect(result.changed).toBe(true)
+    expect(backend.publishedFeaturedPaths.at(-1)).toEqual([])
+    expect(backend.catalog).toHaveLength(1)
+  })
+
   it('preserves a legacy original key while generating its missing thumbnail', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'portfolio-generator-legacy-'))
     await sharp({ create: { width: 80, height: 60, channels: 3, background: '#336699' } })

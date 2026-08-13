@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient } from './backend-client.js'
+import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
 import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
 import {
   directoryPath,
@@ -74,7 +75,6 @@ function catalogState(photo: CatalogPhoto, fingerprint: string, sourcePath: stri
     originalUploaded: true,
     thumbnailUploaded: Boolean(photo.thumbnailKey),
     fileSize: photo.size || 0,
-    featured: photo.featured === true,
   }
 }
 
@@ -102,7 +102,6 @@ function photoPayload(photo: DiscoveredPhoto) {
     type: photo.type,
     contentType: photo.contentType,
     size: photo.size,
-    featured: photo.featured,
     tags: photo.tags,
     albums: photo.albums,
     metadata: metadataArrays(photo.metadata),
@@ -190,7 +189,6 @@ function photoState(photo: DiscoveredPhoto): GeneratorPhotoState {
     thumbnailUploaded: true,
     fileSize: photo.size,
     modifiedAtMs: photo.modifiedAtMs,
-    featured: photo.featured,
   }
 }
 
@@ -216,18 +214,29 @@ export class PhotoGenerator {
     }
     await mkdir(this.config.stateDirectory, { recursive: true })
     const state = await loadState(this.stateFile)
+    const featuredConfig = await readFeaturedConfig(this.config.imageDirectory, this.logger)
+    const configuredFeaturedPaths = featuredConfig.paths
     this.logger.info('reconcile-start', {
       mode: targetDirectories ? 'targeted' : 'automatic',
       requestedDirectories: targetDirectories ?? [],
       knownPhotos: Object.keys(state.photos).length,
       manifestReady: state.manifestReady,
     })
-    const scopes = targetDirectories
+    let scopes = targetDirectories
       ? collapseTargets(targetDirectories.map(normalizeTarget))
       : await this.detectDivergence(state)
+    if (!targetDirectories && scopes.length === 0 && state.selectionConfigFingerprint !== featuredConfig.fingerprint) {
+      scopes = ['']
+    }
 
     this.logger.info('reconcile-scopes', { scopes })
     if (scopes.length === 0) {
+      selectKnownFeaturedPaths(
+        configuredFeaturedPaths,
+        new Set(Object.keys(state.photos)),
+        this.config.imageDirectory,
+        this.logger,
+      )
       this.logger.info('reconcile-skip', {
         reason: 'no-divergence',
         photos: Object.keys(state.photos).length,
@@ -238,7 +247,12 @@ export class PhotoGenerator {
     const previousStatePhotos = Object.values(state.photos)
     const plans = await this.buildPlans(scopes, state)
     const desired = this.desiredPhotos(state, plans)
-    const featuredSelectors = [...desired.values()].filter((photo) => photo.featured).map((photo) => photo.id)
+    const featuredPaths = selectKnownFeaturedPaths(
+      configuredFeaturedPaths,
+      new Set(desired.keys()),
+      this.config.imageDirectory,
+      this.logger,
+    )
     const oldRecords = [
       ...previousStatePhotos,
       ...plans.flatMap((plan) => plan.catalog),
@@ -301,7 +315,7 @@ export class PhotoGenerator {
           albums: albumPaths.size,
         })
 
-        await this.client.publish(plan.generationID, featuredSelectors)
+        await this.client.publish(plan.generationID, featuredPaths)
         this.logger.info('generation-published', {
           scopePath: plan.scopePath,
           generationID: plan.generationID,
@@ -316,6 +330,7 @@ export class PhotoGenerator {
         if (!state.assets[fingerprint]) state.assets[fingerprint] = photo
       }
       state.libraryFingerprint = stateFingerprint([...desired.values()])
+      state.selectionConfigFingerprint = featuredConfig.fingerprint
       state.generationId = plans.at(-1)?.generationID
       state.generationFingerprint = plans.at(-1)?.fingerprint
       state.published = true

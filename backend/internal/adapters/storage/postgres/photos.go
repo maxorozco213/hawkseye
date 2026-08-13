@@ -118,9 +118,9 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 			INSERT INTO photos (
 				storage_key, source_path, original_key, thumbnail_key, source_fingerprint,
 				generation_id, thumbnail_version, photo_id, title, alt_text, description,
-				captured_at, location, content_type, byte_size, width, height, featured, metadata
+				captured_at, location, content_type, byte_size, width, height, metadata
 			) VALUES ($1, $2, $1, $3, $4, 'legacy', $5, $6, $7, $8, NULLIF($9, ''),
-				NULLIF($10, '')::TIMESTAMPTZ, NULLIF($11, ''), $12, $13, $14, $15, $16, $17)
+				NULLIF($10, '')::TIMESTAMPTZ, NULLIF($11, ''), $12, $13, $14, $15, $16)
 			ON CONFLICT (storage_key) DO UPDATE SET
 				source_path = EXCLUDED.source_path,
 				original_key = EXCLUDED.original_key,
@@ -137,14 +137,13 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				byte_size = EXCLUDED.byte_size,
 				width = EXCLUDED.width,
 				height = EXCLUDED.height,
-				featured = EXCLUDED.featured,
 				metadata = EXCLUDED.metadata,
 				updated_at = NOW()
 			RETURNING id
 		`, originalKey, sourcePath, thumbnailKey, photo.Fingerprint, photo.ThumbnailVersion,
 			photoIdentity, photo.Title, photo.Alt, photo.Description, photo.CapturedAt,
 			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
-			photo.Featured, metadata,
+			metadata,
 		).Scan(&photoRowID); err != nil {
 			return fmt.Errorf("index photo %s: %w", originalKey, err)
 		}
@@ -266,7 +265,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 			p.thumbnail_key, p.source_fingerprint, p.generation_id, p.thumbnail_version,
 			p.title, p.alt_text, COALESCE(p.description, ''), p.captured_at,
 			COALESCE(p.location, ''), p.content_type, p.byte_size,
-			COALESCE(p.width, 0), COALESCE(p.height, 0), p.featured, p.metadata,
+			COALESCE(p.width, 0), COALESCE(p.height, 0), p.metadata,
 			COALESCE((SELECT JSON_AGG(t.name ORDER BY t.name) FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id), '[]'::JSON),
 			COALESCE((SELECT JSON_AGG(a.path ORDER BY pa.position, a.path) FROM photo_albums pa JOIN albums a ON a.id = pa.album_id WHERE pa.photo_id = p.id), '[]'::JSON),
 			(SELECT COUNT(*) FROM photo_likes pl WHERE pl.photo_id = p.id)
@@ -296,8 +295,8 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.OriginalKey,
 			&photo.ThumbnailKey, &photo.Fingerprint, &photo.GenerationID, &photo.ThumbnailVersion,
 			&photo.Title, &photo.Alt, &photo.Description, &capturedAt, &photo.Location,
-			&photo.ContentType, &photo.Size, &photo.Width, &photo.Height, &photo.Featured,
-			&metadata, &tags, &albums, &photo.Likes,
+			&photo.ContentType, &photo.Size, &photo.Width, &photo.Height, &metadata,
+			&tags, &albums, &photo.Likes,
 		); err != nil {
 			return nil, fmt.Errorf("scan photo: %w", err)
 		}
