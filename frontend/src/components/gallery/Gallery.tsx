@@ -81,7 +81,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 		document.body.classList.remove('lightbox-open');
 	}, []);
 
-	// Keep the masonry block no wider than the number of columns its content
+	// Keep the gallery block no wider than the number of columns its content
 	// needs, so a small gallery is centered like the album grid and grows from
 	// the middle as more photos are added.
 	const updateGalleryLayout = useCallback(() => {
