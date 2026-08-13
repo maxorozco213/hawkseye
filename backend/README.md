@@ -49,6 +49,10 @@ optional `/config/album-access.json` file. Create it on the host with mode
 `0640`, owned by the deployment user's group; the repository ignores this file
 and does not provide a tracked copy:
 
+```bash
+install -d -m 0750 config
+```
+
 ```json
 {
   "grants": [
@@ -59,6 +63,10 @@ and does not provide a tracked copy:
     }
   ]
 }
+```
+
+```bash
+chmod 0640 config/album-access.json
 ```
 
 Each album path grants only that exact filesystem album. Restart the backend

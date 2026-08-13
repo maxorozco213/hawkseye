@@ -173,7 +173,7 @@ func scopedPortfolioFixture() *portfolioCatalogFixture {
 		},
 		albums: []models.CatalogAlbum{
 			{Path: "clients", Title: "Clients", Description: "All clients", CoverKey: "thumbs/parent.webp", PhotoCount: 5},
-			{Path: "clients/smith", Parent: "clients", Title: "Smith", CoverKey: "thumbs/client.webp", PhotoCount: 3},
+			{Path: "clients/smith", Parent: "clients", Title: "Smith", CoverKey: "thumbs/client.webp", PhotoCount: 1},
 			{Path: "clients/smith/nested", Parent: "clients/smith", Title: "Nested", CoverKey: "thumbs/nested.webp", PhotoCount: 1},
 			{Path: "clients/jones", Parent: "clients", Title: "Jones", CoverKey: "thumbs/jones.webp", PhotoCount: 1},
 			{Path: "private", Title: "Private", CoverKey: "thumbs/sidecar.webp", PhotoCount: 1},

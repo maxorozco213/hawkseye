@@ -81,7 +81,7 @@ func (p accessPrincipal) albumPaths() []string {
 	return paths
 }
 
-func newAccessControl(password string, configs ...AccessConfig) (accessControl, error) {
+func newAccessControl(password string, config AccessConfig) (accessControl, error) {
 	ownerPrincipal := accessPrincipal{name: "owner", unrestricted: true}
 	owner := newAccessCredential(password, "photo-portfolio-access-v1", ownerPrincipal)
 	access := accessControl{
@@ -89,10 +89,7 @@ func newAccessControl(password string, configs ...AccessConfig) (accessControl, 
 		credentials: []accessCredential{owner},
 		cookies:     map[string]accessPrincipal{owner.cookieValue: ownerPrincipal},
 	}
-	if len(configs) == 0 {
-		return access, nil
-	}
-	for _, grant := range configs[0].Grants {
+	for _, grant := range config.Grants {
 		if owner.passwordMatches(grant.Password) {
 			return accessControl{}, fmt.Errorf("album access grant %q duplicates SITE_PASSWORD", grant.Name)
 		}
@@ -242,9 +239,13 @@ func scopedPortfolioRoute(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	return strings.HasPrefix(r.URL.Path, "/api/v1/portfolio/") ||
+	return r.URL.Path == "/api/v1/portfolio/home" ||
+		r.URL.Path == "/api/v1/portfolio/albums" ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/portfolio/albums/") ||
+		r.URL.Path == "/api/v1/portfolio/search" ||
 		r.URL.Path == "/api/photos" ||
-		strings.HasPrefix(r.URL.Path, "/media/")
+		strings.HasPrefix(r.URL.Path, "/media/original/") ||
+		strings.HasPrefix(r.URL.Path, "/media/thumbnail/")
 }
 
 func requestPrincipal(r *http.Request) (accessPrincipal, bool) {

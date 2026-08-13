@@ -9,7 +9,7 @@ import (
 )
 
 func TestAccessControlLoginAndProtection(t *testing.T) {
-	access, err := newAccessControl("correct horse battery staple")
+	access, err := newAccessControl("correct horse battery staple", AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestAccessControlLoginAndProtection(t *testing.T) {
 }
 
 func TestAccessControlRejectsWrongPassword(t *testing.T) {
-	access, err := newAccessControl("right")
+	access, err := newAccessControl("right", AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 }
 
 func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
-	access, err := newAccessControl("secret")
+	access, err := newAccessControl("secret", AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 }
 
 func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
-	access, err := newAccessControl("secret")
+	access, err := newAccessControl("secret", AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
 	configured.register(configuredMux)
 	cookie := loginCookie(t, configured.protect(configuredMux), "client-secret")
 
-	restarted, err := newAccessControl("owner-secret")
+	restarted, err := newAccessControl("owner-secret", AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +211,36 @@ func TestAccessControlRejectsOwnerPasswordInGrant(t *testing.T) {
 	}}})
 	if err == nil {
 		t.Fatal("expected duplicate SITE_PASSWORD error")
+	}
+}
+
+func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
+	allowed := []string{
+		"/api/v1/portfolio/home",
+		"/api/v1/portfolio/albums",
+		"/api/v1/portfolio/albums/clients/smith",
+		"/api/v1/portfolio/search",
+		"/api/photos",
+		"/media/original/photo.jpg",
+		"/media/thumbnail/photo.webp",
+	}
+	for _, target := range allowed {
+		if !scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil)) {
+			t.Errorf("GET %s should allow scoped access", target)
+		}
+	}
+	denied := []string{
+		"/api/v1/portfolio/admin",
+		"/media/admin/photo.jpg",
+		"/private/v1/catalog/photos",
+	}
+	for _, target := range denied {
+		if scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil)) {
+			t.Errorf("GET %s should deny scoped access", target)
+		}
+	}
+	if scopedPortfolioRoute(httptest.NewRequest(http.MethodPost, "/api/v1/portfolio/albums", nil)) {
+		t.Error("POST portfolio route should deny scoped access")
 	}
 }
 

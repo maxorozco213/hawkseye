@@ -20,31 +20,14 @@ func (f portfolioCatalogFixture) ListPhotos(context.Context) ([]models.CatalogPh
 func (f portfolioCatalogFixture) ListAlbums(context.Context) ([]models.CatalogAlbum, error) {
 	return f.albums, nil
 }
-func (f portfolioCatalogFixture) ListScopedAlbums(ctx context.Context, albums []string) ([]models.CatalogAlbum, error) {
+func (f portfolioCatalogFixture) ListScopedAlbums(_ context.Context, albums []string) ([]models.CatalogAlbum, error) {
 	principal := fixturePrincipal(albums)
-	photoCounts := make(map[string]int)
-	coverKeys := make(map[string]struct{})
-	for _, photo := range f.photos {
-		albumPath := models.FilesystemAlbumPath(photo.SourcePath)
-		if !principal.permitsAlbum(albumPath) {
-			continue
-		}
-		photoCounts[albumPath]++
-		for _, key := range []string{photo.Key, photo.OriginalKey, photo.ThumbnailKey} {
-			coverKeys[key] = struct{}{}
-		}
-	}
 	visible := make([]models.CatalogAlbum, 0, len(f.albums))
 	for _, album := range f.albums {
 		if !principal.canNavigateAlbum(album.Path) {
 			continue
 		}
-		if principal.permitsAlbum(album.Path) {
-			album.PhotoCount = photoCounts[album.Path]
-			if _, ok := coverKeys[album.CoverKey]; !ok {
-				album.CoverKey = ""
-			}
-		} else {
+		if !principal.permitsAlbum(album.Path) {
 			album.Description, album.Date, album.EndDate, album.Location, album.CoverKey = "", "", "", "", ""
 			album.PhotoCount, album.Featured, album.Tags = 0, false, nil
 		}
