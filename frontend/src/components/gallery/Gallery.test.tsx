@@ -149,6 +149,11 @@ describe('Gallery', () => {
 
       await waitFor(() => expect(screen.getByAltText('Third photo')).toBeInTheDocument())
       expect(fetchNextGalleryPage).toHaveBeenCalledWith('/api/photos?page=2')
+      expect(
+         screen
+            .getAllByRole('button')
+            .map((button) => button.getAttribute('aria-label'))
+      ).toEqual(['View First photo', 'View Second photo', 'View Third photo'])
    })
 
    it('removes thumbnails that fail to load', () => {
