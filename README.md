@@ -277,9 +277,17 @@ restart reuse, moves, replacements, and deletion.
 
 ## Access and media routes
 
-All routes except `/healthz` and `/access/*` require the signed access cookie
-or `X-Portfolio-Password`. Astro portfolio pages are `/`, `/albums/`, nested
-`/albums/.../`, and the legacy `/search` redirect. Go serves the catalog API at
+All routes except `/healthz` and `/access/*` require authentication.
+`SITE_PASSWORD` provides unrestricted owner and generator access through its
+signed cookie or the `X-Portfolio-Password` header. Optional scoped passwords
+live only in the ignored host file `config/album-access.json`; create the
+directory and file manually using the schema documented in `backend/README.md`.
+Each listed path grants one exact filesystem album, while parents remain
+visible only for navigation and children require their own grants. Every
+authenticated visitor can view and open the complete featured selection.
+
+Astro portfolio pages are `/`, `/albums/`, nested `/albums/.../`, and the
+legacy `/search` redirect. Go serves the filtered catalog API at
 `/api/v1/portfolio/*`, browser pagination at `/api/photos`, and authenticated,
 cacheable `/media/original/...` and `/media/thumbnail/...` routes; object keys
 are resolved through Postgres before Garage is opened.

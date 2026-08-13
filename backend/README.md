@@ -30,9 +30,13 @@ login form; portfolio page HTML and browser JavaScript remain in Astro.
   stage scoped generations and publish them atomically; they are not browser
   APIs.
 
-Every route except `/healthz` and `/access/*` requires either the signed
-`portfolio_access` cookie or the `X-Portfolio-Password` header. The cookie is
-HTTP-only, secure behind HTTPS, and valid for 30 days.
+Every route except `/healthz` and `/access/*` requires authentication. The
+`SITE_PASSWORD` cookie and `X-Portfolio-Password` header retain unrestricted
+operator access. Passwords from `album-access.json` receive an HTTP-only,
+30-day cookie that can read only portfolio pages, pagination, and authorized
+media. Album grants are exact: parent albums are navigation-only and child
+albums must be listed separately. All authenticated visitors can view the
+complete featured gallery and open its original media.
 
 ## Configuration
 

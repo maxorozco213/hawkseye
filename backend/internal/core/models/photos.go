@@ -76,6 +76,8 @@ type SiteSettings struct {
 type Media struct {
 	OriginalKey  string
 	ThumbnailKey string
+	SourcePath   string
+	Featured     bool
 	ContentType  string
 	Size         int64
 	Width        int

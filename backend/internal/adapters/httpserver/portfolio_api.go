@@ -37,6 +37,10 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			writePortfolioAPIError(w, logger, err)
 			return
 		}
+		if principal, scoped := scopedPrincipal(requestPrincipal(r)); scoped {
+			photos = sanitizeScopedPhotos(photos, principal)
+			settings.FeaturedPhotos = []string{}
+		}
 		page, err := pageParams(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -62,6 +66,13 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		if err != nil {
 			writePortfolioAPIError(w, logger, err)
 			return
+		}
+		if principal, scoped := scopedPrincipal(requestPrincipal(r)); scoped {
+			albums, err = filterScopedAlbums(r.Context(), catalog, albums, principal)
+			if err != nil {
+				writePortfolioAPIError(w, logger, err)
+				return
+			}
 		}
 		rootAlbums := make([]models.CatalogAlbum, 0, len(albums))
 		for _, album := range albums {
@@ -99,6 +110,11 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			http.NotFound(w, r)
 			return
 		}
+		principal, scoped := scopedPrincipal(requestPrincipal(r))
+		if scoped && !principal.canNavigateAlbum(albumPath) {
+			http.NotFound(w, r)
+			return
+		}
 		album, err := catalog.FindAlbum(r.Context(), albumPath)
 		if err != nil {
 			if errors.Is(err, models.ErrNotFound) {
@@ -117,6 +133,22 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		if err != nil {
 			writePortfolioAPIError(w, logger, err)
 			return
+		}
+		if scoped {
+			allAlbums, err = filterScopedAlbums(r.Context(), catalog, allAlbums, principal)
+			if err != nil {
+				writePortfolioAPIError(w, logger, err)
+				return
+			}
+			children = children[:0]
+			for _, candidate := range allAlbums {
+				if candidate.Path == albumPath {
+					album = candidate
+				}
+				if candidate.Parent == albumPath {
+					children = append(children, candidate)
+				}
+			}
 		}
 		ancestors, parentValue := albumAncestors(allAlbums, albumPath)
 		var parent *models.CatalogAlbum
@@ -238,7 +270,24 @@ func loadPhotoPage(r *http.Request, catalog interfaces.PortfolioCatalog, album, 
 	var photos []models.CatalogPhoto
 	var err error
 	hasMore := false
-	if paged, ok := catalog.(interfaces.PagedPortfolioCatalog); ok {
+	principal, scoped := scopedPrincipal(requestPrincipal(r))
+	if scoped {
+		switch {
+		case album != "" && !principal.permitsAlbum(album):
+			photos = []models.CatalogPhoto{}
+		case album != "":
+			photos, err = catalog.ListAlbumPhotos(r.Context(), album)
+		case query != "":
+			photos, err = catalog.SearchPhotos(r.Context(), query)
+		default:
+			photos, err = catalog.ListPhotos(r.Context())
+		}
+		if err == nil {
+			photos = filterScopedPhotos(photos, principal)
+			hasMore = offset+size < len(photos)
+			photos = slicePhotoPage(photos, page, size)
+		}
+	} else if paged, ok := catalog.(interfaces.PagedPortfolioCatalog); ok {
 		switch {
 		case album != "":
 			photos, err = paged.ListAlbumPhotosPage(r.Context(), album, limit, offset)
