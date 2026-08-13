@@ -17,8 +17,8 @@ func TestFilesystemAlbumPathMatchesGeneratorSlugs(t *testing.T) {
 		"photo.jpg":                              "",
 	}
 	for sourcePath, want := range tests {
-		if got := filesystemAlbumPath(sourcePath); got != want {
-			t.Errorf("filesystemAlbumPath(%q) = %q, want %q", sourcePath, got, want)
+		if got := models.FilesystemAlbumPath(sourcePath); got != want {
+			t.Errorf("FilesystemAlbumPath(%q) = %q, want %q", sourcePath, got, want)
 		}
 	}
 }
@@ -116,8 +116,8 @@ func TestScopedPaginationFiltersBeforeSlicing(t *testing.T) {
 	if len(page.Photos) != 1 || page.Photos[0].Title != "Second client" {
 		t.Fatalf("photos = %#v, want second permitted photo", page.Photos)
 	}
-	if catalog.lastLimit != 0 || catalog.lastOffset != 0 {
-		t.Fatalf("scoped request used database pagination: %d/%d", catalog.lastLimit, catalog.lastOffset)
+	if catalog.lastLimit != 2 || catalog.lastOffset != 1 {
+		t.Fatalf("scoped database page = limit %d offset %d, want limit 2 offset 1", catalog.lastLimit, catalog.lastOffset)
 	}
 }
 

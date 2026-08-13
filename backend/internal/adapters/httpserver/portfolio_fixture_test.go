@@ -21,7 +21,36 @@ func (f portfolioCatalogFixture) ListAlbums(context.Context) ([]models.CatalogAl
 	return f.albums, nil
 }
 func (f portfolioCatalogFixture) ListScopedAlbums(ctx context.Context, albums []string) ([]models.CatalogAlbum, error) {
-	return filterScopedAlbums(ctx, f, f.albums, fixturePrincipal(albums))
+	principal := fixturePrincipal(albums)
+	photoCounts := make(map[string]int)
+	coverKeys := make(map[string]struct{})
+	for _, photo := range f.photos {
+		albumPath := models.FilesystemAlbumPath(photo.SourcePath)
+		if !principal.permitsAlbum(albumPath) {
+			continue
+		}
+		photoCounts[albumPath]++
+		for _, key := range []string{photo.Key, photo.OriginalKey, photo.ThumbnailKey} {
+			coverKeys[key] = struct{}{}
+		}
+	}
+	visible := make([]models.CatalogAlbum, 0, len(f.albums))
+	for _, album := range f.albums {
+		if !principal.canNavigateAlbum(album.Path) {
+			continue
+		}
+		if principal.permitsAlbum(album.Path) {
+			album.PhotoCount = photoCounts[album.Path]
+			if _, ok := coverKeys[album.CoverKey]; !ok {
+				album.CoverKey = ""
+			}
+		} else {
+			album.Description, album.Date, album.EndDate, album.Location, album.CoverKey = "", "", "", "", ""
+			album.PhotoCount, album.Featured, album.Tags = 0, false, nil
+		}
+		visible = append(visible, album)
+	}
+	return visible, nil
 }
 func (f portfolioCatalogFixture) FindAlbum(_ context.Context, path string) (models.CatalogAlbum, error) {
 	for _, album := range f.albums {
@@ -84,7 +113,7 @@ func (f portfolioCatalogFixture) SearchPhotos(_ context.Context, query string) (
 }
 
 func (f portfolioCatalogFixture) ListScopedPhotosPage(_ context.Context, albums []string, limit, offset int) ([]models.CatalogPhoto, error) {
-	return photoPage(filterScopedPhotos(f.photos, fixturePrincipal(albums)), limit, offset), nil
+	return photoPage(filterFixturePhotos(f.photos, fixturePrincipal(albums)), limit, offset), nil
 }
 
 func (f portfolioCatalogFixture) ListScopedAlbumPhotosPage(ctx context.Context, albums []string, albumPath string, limit, offset int) ([]models.CatalogPhoto, error) {
@@ -92,7 +121,7 @@ func (f portfolioCatalogFixture) ListScopedAlbumPhotosPage(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	return photoPage(filterScopedPhotos(photos, fixturePrincipal(albums)), limit, offset), nil
+	return photoPage(filterFixturePhotos(photos, fixturePrincipal(albums)), limit, offset), nil
 }
 
 func (f portfolioCatalogFixture) SearchScopedPhotosPage(ctx context.Context, albums []string, query string, limit, offset int) ([]models.CatalogPhoto, error) {
@@ -100,7 +129,7 @@ func (f portfolioCatalogFixture) SearchScopedPhotosPage(ctx context.Context, alb
 	if err != nil {
 		return nil, err
 	}
-	return photoPage(filterScopedPhotos(photos, fixturePrincipal(albums)), limit, offset), nil
+	return photoPage(filterFixturePhotos(photos, fixturePrincipal(albums)), limit, offset), nil
 }
 
 func fixturePrincipal(albums []string) accessPrincipal {
@@ -109,6 +138,16 @@ func fixturePrincipal(albums []string) accessPrincipal {
 		allowed[album] = struct{}{}
 	}
 	return accessPrincipal{name: "fixture", albums: allowed}
+}
+
+func filterFixturePhotos(photos []models.CatalogPhoto, principal accessPrincipal) []models.CatalogPhoto {
+	filtered := make([]models.CatalogPhoto, 0, len(photos))
+	for _, photo := range photos {
+		if principal.permitsPhoto(photo) {
+			filtered = append(filtered, sanitizeScopedPhoto(photo, principal))
+		}
+	}
+	return filtered
 }
 
 func (f portfolioCatalogFixture) SiteSettings(context.Context) (models.SiteSettings, error) {

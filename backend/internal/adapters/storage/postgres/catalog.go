@@ -47,7 +47,7 @@ func (r *Repository) ListScopedAlbums(ctx context.Context, albumPaths []string) 
 			CASE WHEN exact.path IS NOT NULL THEN COALESCE(a.location, '') ELSE '' END,
 			CASE WHEN exact.path IS NOT NULL AND EXISTS (
 				SELECT 1 FROM photos cover
-				WHERE cover.filesystem_album_path IN (SELECT path FROM permitted)
+				WHERE cover.filesystem_album_path = a.path
 					AND (cover.thumbnail_key = a.cover_key OR cover.original_key = a.cover_key OR cover.storage_key = a.cover_key)
 			) THEN COALESCE(a.cover_key, '') ELSE '' END,
 			a.depth,

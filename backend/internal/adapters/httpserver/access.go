@@ -72,6 +72,15 @@ type accessPrincipal struct {
 
 type accessPrincipalContextKey struct{}
 
+func (p accessPrincipal) albumPaths() []string {
+	paths := make([]string, 0, len(p.albums))
+	for album := range p.albums {
+		paths = append(paths, album)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
 func newAccessControl(password string, configs ...AccessConfig) (accessControl, error) {
 	ownerPrincipal := accessPrincipal{name: "owner", unrestricted: true}
 	owner := newAccessCredential(password, "photo-portfolio-access-v1", ownerPrincipal)
