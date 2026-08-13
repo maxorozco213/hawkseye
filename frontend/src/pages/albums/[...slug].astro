@@ -63,12 +63,7 @@ const formattedDate = page.album.date
       <header class="page-header">
          <h1 class="page-header__title">{page.album.title}</h1>
          <p class="page-header__description">
-            {
-               formattedDate && (
-                  <time datetime={page.album.date}>{formattedDate}</time>
-               )
-            }
-            {(<span> {page.album.description}</span>)}
+            {formattedDate && <time datetime={page.album.date}>{formattedDate}</time>}
          </p>
       </header>
 
