@@ -77,5 +77,6 @@ func sanitizeScopedPhoto(photo models.CatalogPhoto, principal accessPrincipal) m
 		}
 	}
 	photo.Albums = visibleAlbums
+	photo.SourcePath = ""
 	return photo
 }

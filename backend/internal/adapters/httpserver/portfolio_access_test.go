@@ -141,6 +141,9 @@ func TestScopedHomeIncludesAllFeaturedWithoutAlbumMemberships(t *testing.T) {
 	if len(payload.Photos[0].Albums) != 0 {
 		t.Fatalf("out-of-scope featured albums = %#v, want hidden", payload.Photos[0].Albums)
 	}
+	if payload.Photos[0].SourcePath != "" {
+		t.Fatalf("out-of-scope featured source path = %q, want hidden", payload.Photos[0].SourcePath)
+	}
 	if payload.Settings.FeaturedPhotos == nil || len(payload.Settings.FeaturedPhotos) != 0 {
 		t.Fatalf("featured source paths = %#v, want hidden empty list", payload.Settings.FeaturedPhotos)
 	}

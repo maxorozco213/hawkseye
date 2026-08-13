@@ -144,7 +144,7 @@ func filterFixturePhotos(photos []models.CatalogPhoto, principal accessPrincipal
 	filtered := make([]models.CatalogPhoto, 0, len(photos))
 	for _, photo := range photos {
 		if principal.permitsPhoto(photo) {
-			filtered = append(filtered, sanitizeScopedPhoto(photo, principal))
+			filtered = append(filtered, photo)
 		}
 	}
 	return filtered
