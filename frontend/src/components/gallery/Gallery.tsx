@@ -37,8 +37,9 @@ interface GalleryLayout {
 	maxWidth: number;
 }
 
-const MAX_GALLERY_COLUMN_WIDTH = 360;
-const MIN_GALLERY_COLUMN_WIDTH = 220;
+const MOBILE_MAX_GALLERY_COLUMN_WIDTH = 360;
+const DESKTOP_MAX_GALLERY_COLUMN_WIDTH = 480;
+const MIN_GALLERY_COLUMN_WIDTH = 260;
 
 export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProps) {
 	const [visibleImages, setVisibleImages] = useState<GalleryImage[]>(images);
@@ -47,7 +48,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 	const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 	const [galleryLayout, setGalleryLayout] = useState<GalleryLayout | null>(
 		images.length === 1
-			? { columnCount: 1, maxWidth: MAX_GALLERY_COLUMN_WIDTH }
+			? { columnCount: 1, maxWidth: MOBILE_MAX_GALLERY_COLUMN_WIDTH }
 			: null
 	);
 	const galleryWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -98,6 +99,8 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 			(parseFloat(wrapperStyles.paddingRight) || 0);
 		const availableWidth = Math.max(0, wrapper.clientWidth - horizontalPadding);
 		const gap = parseFloat(galleryStyles.columnGap) || 0;
+		const preferredColumnWidth =
+			parseFloat(galleryStyles.columnWidth) || MIN_GALLERY_COLUMN_WIDTH;
 		const isMobile =
 			window.matchMedia?.('(max-width: 639px)').matches ??
 			window.innerWidth <= 639;
@@ -106,15 +109,18 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 			: Math.max(
 					1,
 					Math.floor(
-						(availableWidth + gap) / (MIN_GALLERY_COLUMN_WIDTH + gap)
+						(availableWidth + gap) / (preferredColumnWidth + gap)
 					)
 			  );
 		const columnCount = Math.min(
 			Math.max(visibleImages.length, 1),
 			maxColumns
 		);
+		const maxColumnWidth = isMobile
+			? MOBILE_MAX_GALLERY_COLUMN_WIDTH
+			: DESKTOP_MAX_GALLERY_COLUMN_WIDTH;
 		const maxWidth =
-			columnCount * MAX_GALLERY_COLUMN_WIDTH +
+			columnCount * maxColumnWidth +
 			Math.max(0, columnCount - 1) * gap;
 
 		setGalleryLayout((current) =>
