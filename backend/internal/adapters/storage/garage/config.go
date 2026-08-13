@@ -17,6 +17,7 @@ type Config struct {
 	GarageRegion    string
 	LogLevel        string
 	SitePassword    string
+	AlbumAccessFile string
 	ShutdownTimeout time.Duration
 }
 
@@ -36,6 +37,7 @@ func FromEnv() (Config, error) {
 		GarageRegion:    valueOrDefault("GARAGE_S3_REGION", "garage"),
 		LogLevel:        valueOrDefault("AUTH_LOG_LEVEL", "info"),
 		SitePassword:    os.Getenv("SITE_PASSWORD"),
+		AlbumAccessFile: valueOrDefault("ALBUM_ACCESS_CONFIG", "/config/album-access.json"),
 		ShutdownTimeout: shutdown,
 	}
 

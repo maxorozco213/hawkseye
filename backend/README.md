@@ -40,7 +40,25 @@ Required: `SITE_PASSWORD`, `GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`.
 
 Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
 `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`,
-`GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`).
+`GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`). The backend also reads the
+optional `/config/album-access.json` file. Create it on the host with mode
+`0600`; the repository ignores this file and does not provide a tracked copy:
+
+```json
+{
+  "grants": [
+    {
+      "name": "client-smith",
+      "password": "replace-me",
+      "albums": ["clients/smith", "events/launch"]
+    }
+  ]
+}
+```
+
+Each album path grants only that exact filesystem album. Restart the backend
+after changing grants. `SITE_PASSWORD` remains the unrestricted owner and
+generator credential.
 
 Migrations are embedded in the binary and run when Postgres connects. The
 generation-aware schema preserves existing Garage `storage_key` values while

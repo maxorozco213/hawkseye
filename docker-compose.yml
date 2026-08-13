@@ -28,6 +28,7 @@ services:
       AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
       AUTH_DATABASE_URL: postgres://${POSTGRES_USER:-photo_portfolio}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-photo_portfolio}?sslmode=disable
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
+      ALBUM_ACCESS_CONFIG: /config/album-access.json
       SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
       GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
@@ -51,6 +52,7 @@ services:
       start_period: 10s
     volumes:
       - ./backend:/app
+      - ./config:/config:ro
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 
