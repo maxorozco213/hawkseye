@@ -42,6 +42,8 @@ services:
   backend:
     image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:?Set PHOTO_PORTFOLIO_BACKEND_IMAGE in .env or the environment}
     restart: unless-stopped
+    group_add:
+      - "${HOST_GID:-1000}"
     build:
       context: ./backend
       dockerfile: Dockerfile

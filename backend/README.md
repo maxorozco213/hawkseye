@@ -46,7 +46,8 @@ Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
 `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`,
 `GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`). The backend also reads the
 optional `/config/album-access.json` file. Create it on the host with mode
-`0600`; the repository ignores this file and does not provide a tracked copy:
+`0640`, owned by the deployment user's group; the repository ignores this file
+and does not provide a tracked copy:
 
 ```json
 {
@@ -62,7 +63,9 @@ optional `/config/album-access.json` file. Create it on the host with mode
 
 Each album path grants only that exact filesystem album. Restart the backend
 after changing grants. `SITE_PASSWORD` remains the unrestricted owner and
-generator credential.
+generator credential. Production adds `${HOST_GID:-1000}` to the backend
+container so its non-root process can read the group-protected file; set
+`HOST_GID` when the deployment user's primary group uses another numeric ID.
 
 Migrations are embedded in the binary and run when Postgres connects. The
 generation-aware schema preserves existing Garage `storage_key` values while
