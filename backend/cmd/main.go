@@ -28,6 +28,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid configuration: %v", err)
 	}
+	accessConfig, err := httpserver.LoadAccessConfig(cfg.AlbumAccessFile)
+	if err != nil {
+		log.Fatalf("invalid album access configuration: %v", err)
+	}
 
 	rootLogger := logger.New(cfg.LogLevel)
 	rootLogger.Info("starting auth service", "http_port", cfg.HTTPPort)
@@ -44,7 +48,10 @@ func main() {
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
-	server := httpserver.New(cfg.HTTPPort, cfg.SitePassword, authService, photoService, rootLogger.With("component", "http"), dbRepo)
+	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, accessConfig, authService, photoService, rootLogger.With("component", "http"), dbRepo)
+	if err != nil {
+		log.Fatalf("configure access control: %v", err)
+	}
 
 	go func() {
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

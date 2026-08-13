@@ -1,11 +1,14 @@
 package httpserver
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"html/template"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -50,23 +53,72 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 </html>`))
 
 type accessControl struct {
-	passwordHash [sha256.Size]byte
-	cookieValue  string
+	owner       accessCredential
+	credentials []accessCredential
+	cookies     map[string]accessPrincipal
 }
 
-func newAccessControl(password string) accessControl {
+type accessCredential struct {
+	passwordHash [sha256.Size]byte
+	cookieValue  string
+	principal    accessPrincipal
+}
+
+type accessPrincipal struct {
+	name         string
+	unrestricted bool
+	albums       map[string]struct{}
+}
+
+type accessPrincipalContextKey struct{}
+
+func newAccessControl(password string, configs ...AccessConfig) (accessControl, error) {
+	ownerPrincipal := accessPrincipal{name: "owner", unrestricted: true}
+	owner := newAccessCredential(password, "photo-portfolio-access-v1", ownerPrincipal)
+	access := accessControl{
+		owner:       owner,
+		credentials: []accessCredential{owner},
+		cookies:     map[string]accessPrincipal{owner.cookieValue: ownerPrincipal},
+	}
+	if len(configs) == 0 {
+		return access, nil
+	}
+	for _, grant := range configs[0].Grants {
+		if owner.passwordMatches(grant.Password) {
+			return accessControl{}, fmt.Errorf("album access grant %q duplicates SITE_PASSWORD", grant.Name)
+		}
+		albums := make(map[string]struct{}, len(grant.Albums))
+		for _, album := range grant.Albums {
+			albums[album] = struct{}{}
+		}
+		principal := accessPrincipal{name: grant.Name, albums: albums}
+		messageAlbums := append([]string(nil), grant.Albums...)
+		sort.Strings(messageAlbums)
+		credential := newAccessCredential(
+			grant.Password,
+			"photo-portfolio-access-v2\x00"+grant.Name+"\x00"+strings.Join(messageAlbums, "\x00"),
+			principal,
+		)
+		access.credentials = append(access.credentials, credential)
+		access.cookies[credential.cookieValue] = principal
+	}
+	return access, nil
+}
+
+func newAccessCredential(password, message string, principal accessPrincipal) accessCredential {
 	passwordHash := sha256.Sum256([]byte(password))
 	signer := hmac.New(sha256.New, passwordHash[:])
-	_, _ = signer.Write([]byte("photo-portfolio-access-v1"))
-	return accessControl{
+	_, _ = signer.Write([]byte(message))
+	return accessCredential{
 		passwordHash: passwordHash,
 		cookieValue:  hex.EncodeToString(signer.Sum(nil)),
+		principal:    principal,
 	}
 }
 
 func (a accessControl) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /access/login", func(w http.ResponseWriter, r *http.Request) {
-		if a.authorized(r) {
+		if _, ok := a.authenticate(r); ok {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
@@ -79,14 +131,19 @@ func (a accessControl) register(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /access/login", func(w http.ResponseWriter, r *http.Request) {
 		setPrivateHeaders(w)
-		if err := r.ParseForm(); err != nil || !a.passwordMatches(r.FormValue("password")) {
+		if err := r.ParseForm(); err != nil {
+			http.Redirect(w, r, "/access/login?invalid=1", http.StatusSeeOther)
+			return
+		}
+		credential, ok := a.credentialForPassword(r.FormValue("password"))
+		if !ok {
 			http.Redirect(w, r, "/access/login?invalid=1", http.StatusSeeOther)
 			return
 		}
 
 		http.SetCookie(w, &http.Cookie{
 			Name:     accessCookieName,
-			Value:    a.cookieValue,
+			Value:    credential.cookieValue,
 			Path:     "/",
 			MaxAge:   int(accessCookieTTL.Seconds()),
 			Expires:  time.Now().Add(accessCookieTTL),
@@ -113,7 +170,7 @@ func (a accessControl) register(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /access/check", func(w http.ResponseWriter, r *http.Request) {
 		setPrivateHeaders(w)
-		if !a.authorized(r) {
+		if _, ok := a.authenticate(r); !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -127,27 +184,63 @@ func (a accessControl) protect(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !a.authorized(r) {
+		principal, ok := a.authenticate(r)
+		if !ok {
 			setPrivateHeaders(w)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if !principal.unrestricted && !scopedPortfolioRoute(r) {
+			setPrivateHeaders(w)
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Cache-Control", "private, no-cache")
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accessPrincipalContextKey{}, principal)))
 	})
 }
 
-func (a accessControl) authorized(r *http.Request) bool {
-	if a.passwordMatches(r.Header.Get("X-Portfolio-Password")) {
-		return true
+func (a accessControl) authenticate(r *http.Request) (accessPrincipal, bool) {
+	if a.owner.passwordMatches(r.Header.Get("X-Portfolio-Password")) {
+		return a.owner.principal, true
 	}
 	cookie, err := r.Cookie(accessCookieName)
-	return err == nil && hmac.Equal([]byte(cookie.Value), []byte(a.cookieValue))
+	if err != nil {
+		return accessPrincipal{}, false
+	}
+	principal, ok := a.cookies[cookie.Value]
+	return principal, ok
 }
 
-func (a accessControl) passwordMatches(password string) bool {
+func (a accessControl) credentialForPassword(password string) (accessCredential, bool) {
+	for _, credential := range a.credentials {
+		if credential.passwordMatches(password) {
+			return credential, true
+		}
+	}
+	return accessCredential{}, false
+}
+
+func (c accessCredential) passwordMatches(password string) bool {
+	if password == "" {
+		return false
+	}
 	providedHash := sha256.Sum256([]byte(password))
-	return hmac.Equal(providedHash[:], a.passwordHash[:])
+	return hmac.Equal(providedHash[:], c.passwordHash[:])
+}
+
+func scopedPortfolioRoute(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return strings.HasPrefix(r.URL.Path, "/api/v1/portfolio/") ||
+		r.URL.Path == "/api/photos" ||
+		strings.HasPrefix(r.URL.Path, "/media/")
+}
+
+func requestPrincipal(r *http.Request) (accessPrincipal, bool) {
+	principal, ok := r.Context().Value(accessPrincipalContextKey{}).(accessPrincipal)
+	return principal, ok
 }
 
 func requestIsHTTPS(r *http.Request) bool {

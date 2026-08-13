@@ -24,9 +24,12 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, sitePassword string, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) *http.Server {
+func New(port string, sitePassword string, accessConfig AccessConfig, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
 	mux := http.NewServeMux()
-	access := newAccessControl(sitePassword)
+	access, err := newAccessControl(sitePassword, accessConfig)
+	if err != nil {
+		return nil, err
+	}
 	access.register(mux)
 	portfolioCatalog := interfaces.PortfolioCatalog(newEmptyPortfolioCatalog())
 	if len(catalogs) > 0 && catalogs[0] != nil {
@@ -291,7 +294,7 @@ func New(port string, sitePassword string, authService interfaces.AuthService, p
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       60 * time.Second,
-	}
+	}, nil
 }
 
 func escapeObjectKey(key string) string {

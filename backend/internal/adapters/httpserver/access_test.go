@@ -9,7 +9,10 @@ import (
 )
 
 func TestAccessControlLoginAndProtection(t *testing.T) {
-	access := newAccessControl("correct horse battery staple")
+	access, err := newAccessControl("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	access.register(mux)
 	mux.HandleFunc("GET /private", func(w http.ResponseWriter, _ *http.Request) {
@@ -53,7 +56,10 @@ func TestAccessControlLoginAndProtection(t *testing.T) {
 }
 
 func TestAccessControlRejectsWrongPassword(t *testing.T) {
-	access := newAccessControl("right")
+	access, err := newAccessControl("right")
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	access.register(mux)
 
@@ -75,7 +81,10 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 }
 
 func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
-	access := newAccessControl("secret")
+	access, err := newAccessControl("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -101,7 +110,10 @@ func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 }
 
 func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
-	access := newAccessControl("secret")
+	access, err := newAccessControl("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	access.register(mux)
 
@@ -116,4 +128,105 @@ func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].Secure {
 		t.Fatalf("HTTPS login cookie = %#v, want Secure cookie", cookies)
 	}
+}
+
+func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
+	access, err := newAccessControl("owner-secret", AccessConfig{Grants: []AccessGrant{{
+		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	access.register(mux)
+	mux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := requestPrincipal(r)
+		if !ok || principal.name != "client" {
+			t.Fatalf("principal = %#v, %v", principal, ok)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := access.protect(mux)
+	cookie := loginCookie(t, handler, "client-secret")
+
+	portfolioRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	portfolioRequest.AddCookie(cookie)
+	portfolio := httptest.NewRecorder()
+	handler.ServeHTTP(portfolio, portfolioRequest)
+	if portfolio.Code != http.StatusOK {
+		t.Fatalf("portfolio status = %d, want 200", portfolio.Code)
+	}
+
+	operatorRequest := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/photos", nil)
+	operatorRequest.AddCookie(cookie)
+	operator := httptest.NewRecorder()
+	handler.ServeHTTP(operator, operatorRequest)
+	if operator.Code != http.StatusForbidden {
+		t.Fatalf("operator status = %d, want 403", operator.Code)
+	}
+
+	headerRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	headerRequest.Header.Set("X-Portfolio-Password", "client-secret")
+	headerResponse := httptest.NewRecorder()
+	handler.ServeHTTP(headerResponse, headerRequest)
+	if headerResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("scoped header status = %d, want 401", headerResponse.Code)
+	}
+}
+
+func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
+	configured, err := newAccessControl("owner-secret", AccessConfig{Grants: []AccessGrant{{
+		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuredMux := http.NewServeMux()
+	configured.register(configuredMux)
+	cookie := loginCookie(t, configured.protect(configuredMux), "client-secret")
+
+	restarted, err := newAccessControl("owner-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartedMux := http.NewServeMux()
+	restartedMux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	request.AddCookie(cookie)
+	response := httptest.NewRecorder()
+	restarted.protect(restartedMux).ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("removed grant status = %d, want 401", response.Code)
+	}
+}
+
+func TestAccessControlRejectsOwnerPasswordInGrant(t *testing.T) {
+	_, err := newAccessControl("same", AccessConfig{Grants: []AccessGrant{{
+		Name: "client", Password: "same", Albums: []string{"clients/smith"},
+	}}})
+	if err == nil {
+		t.Fatal("expected duplicate SITE_PASSWORD error")
+	}
+}
+
+func loginCookie(t *testing.T, handler http.Handler, password string) *http.Cookie {
+	t.Helper()
+	form := url.Values{"password": {password}}
+	request := httptest.NewRequest(http.MethodPost, "/access/login", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("login status = %d, want 303", response.Code)
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login cookies = %#v, want one", cookies)
+	}
+	return cookies[0]
 }
