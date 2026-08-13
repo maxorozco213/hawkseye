@@ -48,8 +48,15 @@ The manual [GitHub Actions workflow](../.github/workflows/publish-containers.yml
 must be dispatched from `master`. It builds and publishes backend, generator,
 and Astro images to GHCR, passes their digests plus the exact repository SHA to
 `scripts/remote-deploy.sh`, and deploys over Tailscale SSH. The remote checkout
-must be a clean `master` checkout. The workflow does not build static Astro
-output or bundle photos.
+must be a clean `master` checkout owned and writable by `core`; Git and Docker
+operations run as `core`, so the account must also have Docker daemon access.
+The workflow does not build static Astro output or bundle photos. For an
+existing checkout previously updated as `root`, repair ownership once before
+the next deployment:
+
+```bash
+sudo chown -R core:core /var/home/deploy-user/photo-portfolio
+```
 
 ## Syncing the import directory
 
