@@ -58,6 +58,15 @@ export default defineConfig({
    integrations: [react()],
    output: 'server',
    adapter: node({ mode: 'standalone' }),
+   security: {
+      checkOrigin: true,
+      allowedDomains: [
+         {
+            hostname: 'photos.bighawk.net',
+            protocol: 'https',
+         },
+      ],
+   },
   server: {
     port: 3000,
   },
