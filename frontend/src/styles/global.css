@@ -229,7 +229,7 @@ p {
 }
 
 /* --------------------------------------------------------------------------
-   Gallery (order-preserving responsive grid)
+   Gallery (Pinterest-style masonry layout)
    -------------------------------------------------------------------------- */
 .gallery-wrapper {
   width: 100%;
@@ -239,21 +239,18 @@ p {
 }
 
 .gallery {
-  display: grid;
-  grid-template-columns: repeat(
-    var(--gallery-column-count, auto-fit),
-    minmax(min(100%, 220px), 360px)
-  );
-  gap: clamp(12px, 1.25vw, 24px);
+  column-count: var(--gallery-column-count, auto);
+  column-width: clamp(260px, 22vw, 480px);
+  column-gap: clamp(12px, 1.25vw, 24px);
+  column-fill: balance;
   width: 100%;
   max-width: var(--gallery-max-width, none);
+  display: block;
   margin: 0 auto;
   padding: 0;
-  justify-content: center;
-  align-items: start;
 }
 
-/* Keep the two-column gallery visible on phones. */
+/* Keep the masonry gallery visible on phones. */
 @media (max-width: 639px) {
   .gallery-wrapper {
     padding: var(--space-sm) var(--space-md);
@@ -261,13 +258,14 @@ p {
 
   .gallery {
     --gallery-column-count: 2;
-    grid-template-columns: repeat(var(--gallery-column-count), minmax(0, 1fr));
-    gap: var(--space-sm);
+    column-width: auto;
+    column-gap: var(--space-sm);
   }
 }
 
 .gallery-item {
-  margin-bottom: 0;
+  break-inside: avoid;
+  margin-bottom: clamp(12px, 1.25vw, 24px);
   width: 100%;
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -283,6 +281,12 @@ p {
   color: inherit;
   outline: none;
   display: block;
+}
+
+@media (max-width: 639px) {
+  .gallery-item {
+    margin-bottom: var(--space-sm);
+  }
 }
 
 .gallery-pagination {
