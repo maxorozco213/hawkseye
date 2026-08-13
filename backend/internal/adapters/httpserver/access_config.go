@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -32,6 +33,9 @@ func LoadAccessConfig(filename string) (AccessConfig, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil {
 		return AccessConfig{}, fmt.Errorf("decode album access config: %w", err)
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return AccessConfig{}, errors.New("decode album access config: trailing content")
 	}
 	if err := validateAccessConfig(&config); err != nil {
 		return AccessConfig{}, err

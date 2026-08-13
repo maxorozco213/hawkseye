@@ -36,6 +36,7 @@ func TestLoadAccessConfigValidatesAndNormalizesGrants(t *testing.T) {
 func TestLoadAccessConfigRejectsInvalidGrants(t *testing.T) {
 	tests := map[string]string{
 		"unknown field":      `{"extra":true}`,
+		"trailing content":   `{"grants":[]} {}`,
 		"duplicate name":     `{"grants":[{"name":"guest","password":"one","albums":["a"]},{"name":"guest","password":"two","albums":["b"]}]}`,
 		"duplicate password": `{"grants":[{"name":"one","password":"same","albums":["a"]},{"name":"two","password":"same","albums":["b"]}]}`,
 		"empty password":     `{"grants":[{"name":"guest","password":"","albums":["a"]}]}`,
