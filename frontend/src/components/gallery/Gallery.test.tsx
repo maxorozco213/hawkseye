@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Gallery, type GalleryImage } from './Gallery'
+import {
+   calculateMasonryLayout,
+   Gallery,
+   type GalleryImage,
+} from './Gallery'
 
 const { fetchNextGalleryPage } = vi.hoisted(() => ({
    fetchNextGalleryPage: vi.fn(),
@@ -98,6 +102,29 @@ describe('Gallery', () => {
       expect(document.body).not.toHaveClass('lightbox-open')
    })
 
+   it('keeps existing masonry positions when photos are appended', () => {
+      const initialLayout = calculateMasonryLayout(images, 2, 600, 12)
+      const appendedLayout = calculateMasonryLayout(
+         [
+            ...images,
+            {
+               src: '/three.jpg',
+               thumbSrc: '/three-thumb.jpg',
+               alt: 'Third photo',
+               width: 1200,
+               height: 800,
+            },
+         ],
+         2,
+         600,
+         12
+      )
+
+      expect(appendedLayout.items.slice(0, images.length)).toEqual(
+         initialLayout.items
+      )
+   })
+
    it('keeps the open photo selected when more photos are appended', async () => {
       const user = userEvent.setup()
       const { rerender } = render(<Gallery images={images} />)
@@ -125,6 +152,7 @@ describe('Gallery', () => {
    })
 
    it('loads the next page when the pagination sentinel enters view', async () => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
       fetchNextGalleryPage.mockResolvedValue({
          images: [
             {
@@ -140,6 +168,15 @@ describe('Gallery', () => {
       })
       render(<Gallery images={images} nextPageURL="/api/photos?page=2" />)
 
+      await waitFor(() =>
+         expect(document.querySelector('.gallery')).toHaveClass(
+            'gallery--positioned'
+         )
+      )
+      const existingPositions = screen
+         .getAllByRole('button', { name: /View .* photo/ })
+         .map((button) => button.getAttribute('style'))
+
       expect(
          screen.queryByRole('button', { name: 'Load more photos' })
       ).not.toBeInTheDocument()
@@ -154,6 +191,12 @@ describe('Gallery', () => {
             .getAllByRole('button')
             .map((button) => button.getAttribute('aria-label'))
       ).toEqual(['View First photo', 'View Second photo', 'View Third photo'])
+      expect(
+         screen
+            .getAllByRole('button', { name: /View .* photo/ })
+            .slice(0, images.length)
+            .map((button) => button.getAttribute('style'))
+      ).toEqual(existingPositions)
    })
 
    it('removes thumbnails that fail to load', () => {

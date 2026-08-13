@@ -250,6 +250,16 @@ p {
   padding: 0;
 }
 
+.gallery.gallery--positioned {
+  position: relative;
+  column-count: initial;
+}
+
+.gallery--positioned .gallery-item {
+  position: absolute;
+  margin-bottom: 0;
+}
+
 /* Keep the masonry gallery visible on phones. */
 @media (max-width: 639px) {
   .gallery-wrapper {
