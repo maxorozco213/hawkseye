@@ -192,7 +192,14 @@ func (r *Repository) ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPh
 	if err != nil {
 		return nil, err
 	}
-	photos, err := r.ListPhotos(ctx)
+	featuredPaths, err := json.Marshal(settings.FeaturedPhotos)
+	if err != nil {
+		return nil, fmt.Errorf("encode featured photo paths: %w", err)
+	}
+	photos, err := r.listPhotos(ctx,
+		"p.source_path IN (SELECT jsonb_array_elements_text($1::jsonb))",
+		[]any{string(featuredPaths)},
+	)
 	if err != nil {
 		return nil, err
 	}
