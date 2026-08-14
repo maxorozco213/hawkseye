@@ -94,6 +94,12 @@ adding source paths, immutable media keys, fingerprints, dimensions, stable
 photo identities, directory state, and staged generation state. A failed
 generation leaves the previously published catalog active.
 
+The filesystem-album migration backfills existing photos and builds its lookup
+index transactionally. Its lock wait is capped at five seconds and its total
+execution at five minutes; exceeding either limit rolls the migration back.
+For unusually large catalogs, deploy during a quiet write window and retain a
+database backup. Normal portfolio reads can continue during the backfill.
+
 ## Local checks
 
 ```bash

@@ -32,7 +32,14 @@ func TestFilesystemAlbumMigrationBackfillsAndIndexesPhotos(t *testing.T) {
 		t.Fatalf("read filesystem album migration: %v", err)
 	}
 	schema := string(contents)
-	for _, required := range []string{"filesystem_album_path", "a.source = 'filesystem'", "ORDER BY a.depth DESC", "photos_filesystem_album_path_idx"} {
+	for _, required := range []string{
+		"lock_timeout = '5s'",
+		"statement_timeout = '5min'",
+		"filesystem_album_path",
+		"a.source = 'filesystem'",
+		"ORDER BY a.depth DESC",
+		"photos_filesystem_album_path_idx",
+	} {
 		if !strings.Contains(schema, required) {
 			t.Errorf("filesystem album migration does not contain %q", required)
 		}

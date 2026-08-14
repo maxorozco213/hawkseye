@@ -1,3 +1,8 @@
+-- Preserve existing catalogs while ensuring a busy database fails this
+-- migration cleanly instead of waiting indefinitely for schema or row locks.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '5min';
+
 ALTER TABLE photos
     ADD COLUMN filesystem_album_path TEXT NOT NULL DEFAULT '';
 
