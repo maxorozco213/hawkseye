@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -41,6 +42,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
     <p>Enter the password to continue.</p>
     {{if .Invalid}}<p class="error" role="alert">Incorrect password.</p>{{end}}
     <form method="post" action="/access/login">
+      {{if .ReturnTo}}<input type="hidden" name="return_to" value="{{.ReturnTo}}">{{end}}
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
       <button type="submit">Enter</button>
@@ -66,21 +68,37 @@ func newAccessControl(password string) accessControl {
 
 func (a accessControl) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /access/login", func(w http.ResponseWriter, r *http.Request) {
+		returnTo := validReturnTo(r.URL.Query().Get("return_to"))
 		if a.authorized(r) {
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.Redirect(w, r, returnDestination(returnTo), http.StatusSeeOther)
 			return
 		}
 
 		setPrivateHeaders(w)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-		_ = loginPage.Execute(w, struct{ Invalid bool }{Invalid: r.URL.Query().Get("invalid") == "1"})
+		_ = loginPage.Execute(w, struct {
+			Invalid  bool
+			ReturnTo string
+		}{
+			Invalid:  r.URL.Query().Get("invalid") == "1",
+			ReturnTo: returnTo,
+		})
 	})
 
 	mux.HandleFunc("POST /access/login", func(w http.ResponseWriter, r *http.Request) {
 		setPrivateHeaders(w)
-		if err := r.ParseForm(); err != nil || !a.passwordMatches(r.FormValue("password")) {
+		if err := r.ParseForm(); err != nil {
 			http.Redirect(w, r, "/access/login?invalid=1", http.StatusSeeOther)
+			return
+		}
+		returnTo := validReturnTo(r.FormValue("return_to"))
+		if !a.passwordMatches(r.FormValue("password")) {
+			query := url.Values{"invalid": {"1"}}
+			if returnTo != "" {
+				query.Set("return_to", returnTo)
+			}
+			http.Redirect(w, r, "/access/login?"+query.Encode(), http.StatusSeeOther)
 			return
 		}
 
@@ -94,7 +112,7 @@ func (a accessControl) register(mux *http.ServeMux) {
 			Secure:   requestIsHTTPS(r),
 			SameSite: http.SameSiteLaxMode,
 		})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, returnDestination(returnTo), http.StatusSeeOther)
 	})
 
 	mux.HandleFunc("POST /access/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -129,12 +147,44 @@ func (a accessControl) protect(next http.Handler) http.Handler {
 		}
 		if !a.authorized(r) {
 			setPrivateHeaders(w)
+			if isDirectMediaNavigation(r) {
+				query := url.Values{"return_to": {r.URL.RequestURI()}}
+				http.Redirect(w, r, "/access/login?"+query.Encode(), http.StatusSeeOther)
+				return
+			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-cache")
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isDirectMediaNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, "/media/") {
+		return false
+	}
+	return strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "document") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
+}
+
+func validReturnTo(candidate string) string {
+	candidate = strings.TrimSpace(candidate)
+	if !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") || strings.Contains(candidate, `\`) {
+		return ""
+	}
+	parsed, err := url.ParseRequestURI(candidate)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" {
+		return ""
+	}
+	return candidate
+}
+
+func returnDestination(returnTo string) string {
+	if returnTo == "" {
+		return "/"
+	}
+	return returnTo
 }
 
 func (a accessControl) authorized(r *http.Request) bool {
