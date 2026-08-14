@@ -81,9 +81,12 @@ func (p accessPrincipal) albumPaths() []string {
 	return paths
 }
 
-func newAccessControl(password string, config AccessConfig) (accessControl, error) {
+func newAccessControl(password, cookieSecret string, config AccessConfig) (accessControl, error) {
+	if len(cookieSecret) < 32 {
+		return accessControl{}, fmt.Errorf("access cookie secret must be at least 32 characters")
+	}
 	ownerPrincipal := accessPrincipal{name: "owner", unrestricted: true}
-	owner := newAccessCredential(password, "photo-portfolio-access-v1", ownerPrincipal)
+	owner := newAccessCredential(password, cookieSecret, "photo-portfolio-access-v1", ownerPrincipal)
 	access := accessControl{
 		owner:       owner,
 		credentials: []accessCredential{owner},
@@ -102,6 +105,7 @@ func newAccessControl(password string, config AccessConfig) (accessControl, erro
 		sort.Strings(messageAlbums)
 		credential := newAccessCredential(
 			grant.Password,
+			cookieSecret,
 			"photo-portfolio-access-v2\x00"+grant.Name+"\x00"+strings.Join(messageAlbums, "\x00"),
 			principal,
 		)
@@ -111,10 +115,11 @@ func newAccessControl(password string, config AccessConfig) (accessControl, erro
 	return access, nil
 }
 
-func newAccessCredential(password, message string, principal accessPrincipal) accessCredential {
+func newAccessCredential(password, cookieSecret, message string, principal accessPrincipal) accessCredential {
 	passwordHash := sha256.Sum256([]byte(password))
-	signer := hmac.New(sha256.New, passwordHash[:])
+	signer := hmac.New(sha256.New, []byte(cookieSecret))
 	_, _ = signer.Write([]byte(message))
+	_, _ = signer.Write(passwordHash[:])
 	return accessCredential{
 		passwordHash: passwordHash,
 		cookieValue:  hex.EncodeToString(signer.Sum(nil)),

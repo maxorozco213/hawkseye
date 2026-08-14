@@ -40,7 +40,10 @@ complete featured gallery and open its original media.
 
 ## Configuration
 
-Required: `SITE_PASSWORD`, `GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`.
+Required: `SITE_PASSWORD`, `ACCESS_COOKIE_SECRET` (at least 32 characters),
+`GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`. Generate the cookie secret once,
+store it with the deployment secrets, and keep it stable across restarts.
+Rotating it signs every browser out.
 
 Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
 `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`,

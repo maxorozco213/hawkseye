@@ -48,7 +48,7 @@ func main() {
 	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 
-	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, accessConfig, authService, photoService, rootLogger.With("component", "http"), dbRepo)
+	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, cfg.AccessCookieSecret, accessConfig, authService, photoService, rootLogger.With("component", "http"), dbRepo)
 	if err != nil {
 		log.Fatalf("configure access control: %v", err)
 	}

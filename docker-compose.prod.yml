@@ -53,6 +53,7 @@ services:
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
       ALBUM_ACCESS_CONFIG: /config/album-access.json
       SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in the deployment environment}
+      ACCESS_COOKIE_SECRET: ${ACCESS_COOKIE_SECRET:?Set ACCESS_COOKIE_SECRET in the deployment environment}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
       GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
       GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in the deployment environment}

@@ -24,9 +24,9 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, sitePassword string, accessConfig AccessConfig, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
+func New(port string, sitePassword string, cookieSecret string, accessConfig AccessConfig, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
 	mux := http.NewServeMux()
-	access, err := newAccessControl(sitePassword, accessConfig)
+	access, err := newAccessControl(sitePassword, cookieSecret, accessConfig)
 	if err != nil {
 		return nil, err
 	}

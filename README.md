@@ -282,6 +282,9 @@ All routes except `/healthz` and `/access/*` require authentication.
 signed cookie or the `X-Portfolio-Password` header. Optional scoped passwords
 live only in the ignored host file `config/album-access.json`; create the
 directory and file manually using the schema documented in `backend/README.md`.
+Browser cookies are signed with the independent, required
+`ACCESS_COOKIE_SECRET`; it must be at least 32 characters and remain stable
+across backend restarts.
 Each listed path grants one exact filesystem album, while parents remain
 visible only for navigation and children require their own grants. Every
 authenticated visitor can view and open the complete featured selection.

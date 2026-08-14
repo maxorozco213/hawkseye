@@ -8,8 +8,10 @@ import (
 	"testing"
 )
 
+const testCookieSecret = "0123456789abcdef0123456789abcdef"
+
 func TestAccessControlLoginAndProtection(t *testing.T) {
-	access, err := newAccessControl("correct horse battery staple", AccessConfig{})
+	access, err := newAccessControl("correct horse battery staple", testCookieSecret, AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestAccessControlLoginAndProtection(t *testing.T) {
 }
 
 func TestAccessControlRejectsWrongPassword(t *testing.T) {
-	access, err := newAccessControl("right", AccessConfig{})
+	access, err := newAccessControl("right", testCookieSecret, AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +83,7 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 }
 
 func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
-	access, err := newAccessControl("secret", AccessConfig{})
+	access, err := newAccessControl("secret", testCookieSecret, AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 }
 
 func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
-	access, err := newAccessControl("secret", AccessConfig{})
+	access, err := newAccessControl("secret", testCookieSecret, AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +133,7 @@ func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
 }
 
 func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
-	access, err := newAccessControl("owner-secret", AccessConfig{Grants: []AccessGrant{{
+	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
 		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
 	}}})
 	if err != nil {
@@ -178,7 +180,7 @@ func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
 }
 
 func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
-	configured, err := newAccessControl("owner-secret", AccessConfig{Grants: []AccessGrant{{
+	configured, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
 		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
 	}}})
 	if err != nil {
@@ -188,7 +190,7 @@ func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
 	configured.register(configuredMux)
 	cookie := loginCookie(t, configured.protect(configuredMux), "client-secret")
 
-	restarted, err := newAccessControl("owner-secret", AccessConfig{})
+	restarted, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,11 +208,31 @@ func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
 }
 
 func TestAccessControlRejectsOwnerPasswordInGrant(t *testing.T) {
-	_, err := newAccessControl("same", AccessConfig{Grants: []AccessGrant{{
+	_, err := newAccessControl("same", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
 		Name: "client", Password: "same", Albums: []string{"clients/smith"},
 	}}})
 	if err == nil {
 		t.Fatal("expected duplicate SITE_PASSWORD error")
+	}
+}
+
+func TestAccessCookieDependsOnIndependentSecret(t *testing.T) {
+	first, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := newAccessControl("owner-secret", "abcdef0123456789abcdef0123456789", AccessConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.owner.cookieValue == second.owner.cookieValue {
+		t.Fatal("cookie value must change when ACCESS_COOKIE_SECRET changes")
+	}
+}
+
+func TestAccessControlRejectsShortCookieSecret(t *testing.T) {
+	if _, err := newAccessControl("owner-secret", "too-short", AccessConfig{}); err == nil {
+		t.Fatal("expected short cookie secret error")
 	}
 }
 

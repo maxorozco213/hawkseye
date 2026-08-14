@@ -8,17 +8,18 @@ import (
 )
 
 type Config struct {
-	HTTPPort        string
-	DatabaseURL     string
-	GarageEndpoint  string
-	GarageAccessKey string
-	GarageSecretKey string
-	GarageBucket    string
-	GarageRegion    string
-	LogLevel        string
-	SitePassword    string
-	AlbumAccessFile string
-	ShutdownTimeout time.Duration
+	HTTPPort           string
+	DatabaseURL        string
+	GarageEndpoint     string
+	GarageAccessKey    string
+	GarageSecretKey    string
+	GarageBucket       string
+	GarageRegion       string
+	LogLevel           string
+	SitePassword       string
+	AccessCookieSecret string
+	AlbumAccessFile    string
+	ShutdownTimeout    time.Duration
 }
 
 func FromEnv() (Config, error) {
@@ -28,21 +29,25 @@ func FromEnv() (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPPort:        valueOrDefault("AUTH_HTTP_PORT", "4000"),
-		DatabaseURL:     valueOrDefault("AUTH_DATABASE_URL", "postgres://auth:auth@db:5432/auth?sslmode=disable"),
-		GarageEndpoint:  valueOrDefault("GARAGE_S3_ENDPOINT", "http://garage:3900"),
-		GarageAccessKey: os.Getenv("GARAGE_ACCESS_KEY"),
-		GarageSecretKey: os.Getenv("GARAGE_SECRET_KEY"),
-		GarageBucket:    valueOrDefault("GARAGE_BUCKET", "photos"),
-		GarageRegion:    valueOrDefault("GARAGE_S3_REGION", "garage"),
-		LogLevel:        valueOrDefault("AUTH_LOG_LEVEL", "info"),
-		SitePassword:    os.Getenv("SITE_PASSWORD"),
-		AlbumAccessFile: valueOrDefault("ALBUM_ACCESS_CONFIG", "/config/album-access.json"),
-		ShutdownTimeout: shutdown,
+		HTTPPort:           valueOrDefault("AUTH_HTTP_PORT", "4000"),
+		DatabaseURL:        valueOrDefault("AUTH_DATABASE_URL", "postgres://auth:auth@db:5432/auth?sslmode=disable"),
+		GarageEndpoint:     valueOrDefault("GARAGE_S3_ENDPOINT", "http://garage:3900"),
+		GarageAccessKey:    os.Getenv("GARAGE_ACCESS_KEY"),
+		GarageSecretKey:    os.Getenv("GARAGE_SECRET_KEY"),
+		GarageBucket:       valueOrDefault("GARAGE_BUCKET", "photos"),
+		GarageRegion:       valueOrDefault("GARAGE_S3_REGION", "garage"),
+		LogLevel:           valueOrDefault("AUTH_LOG_LEVEL", "info"),
+		SitePassword:       os.Getenv("SITE_PASSWORD"),
+		AccessCookieSecret: os.Getenv("ACCESS_COOKIE_SECRET"),
+		AlbumAccessFile:    valueOrDefault("ALBUM_ACCESS_CONFIG", "/config/album-access.json"),
+		ShutdownTimeout:    shutdown,
 	}
 
-	if cfg.GarageAccessKey == "" || cfg.GarageSecretKey == "" || cfg.SitePassword == "" {
-		return Config{}, fmt.Errorf("GARAGE_ACCESS_KEY, GARAGE_SECRET_KEY, and SITE_PASSWORD are required")
+	if cfg.GarageAccessKey == "" || cfg.GarageSecretKey == "" || cfg.SitePassword == "" || cfg.AccessCookieSecret == "" {
+		return Config{}, fmt.Errorf("GARAGE_ACCESS_KEY, GARAGE_SECRET_KEY, SITE_PASSWORD, and ACCESS_COOKIE_SECRET are required")
+	}
+	if len(cfg.AccessCookieSecret) < 32 {
+		return Config{}, fmt.Errorf("ACCESS_COOKIE_SECRET must be at least 32 characters")
 	}
 
 	return cfg, nil
