@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testCookieSecret = "0123456789abcdef0123456789abcdef"
@@ -79,6 +80,59 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 	}
 	if cookies := response.Result().Cookies(); len(cookies) != 0 {
 		t.Fatalf("wrong password set cookies: %#v", cookies)
+	}
+}
+
+func TestAccessControlRateLimitsRepeatedLogins(t *testing.T) {
+	access, err := newAccessControl("right", testCookieSecret, AccessConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	access.register(mux)
+	handler := access.protect(mux)
+
+	for attempt := 0; attempt < loginAttemptLimit; attempt++ {
+		response := performLogin(handler, "wrong", "192.0.2.10:1234", "")
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("attempt %d status = %d, want 303", attempt+1, response.Code)
+		}
+	}
+	blocked := performLogin(handler, "right", "192.0.2.10:1234", "")
+	if blocked.Code != http.StatusTooManyRequests || blocked.Header().Get("Retry-After") == "" {
+		t.Fatalf("blocked response = %d, Retry-After %q", blocked.Code, blocked.Header().Get("Retry-After"))
+	}
+
+	otherClient := performLogin(handler, "right", "192.0.2.11:1234", "")
+	if otherClient.Code != http.StatusSeeOther || len(otherClient.Result().Cookies()) != 1 {
+		t.Fatalf("other client response = %d, cookies %#v", otherClient.Code, otherClient.Result().Cookies())
+	}
+}
+
+func TestLoginClientUsesCloudflareAddressOnlyWhenValid(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/access/login", nil)
+	request.RemoteAddr = "192.0.2.20:1234"
+	request.Header.Set("X-Forwarded-For", "198.51.100.1")
+	if got := loginClient(request); got != "192.0.2.20" {
+		t.Fatalf("client with X-Forwarded-For = %q, want direct peer", got)
+	}
+	request.Header.Set("CF-Connecting-IP", "203.0.113.4")
+	if got := loginClient(request); got != "203.0.113.4" {
+		t.Fatalf("client with Cloudflare header = %q", got)
+	}
+}
+
+func TestLoginAttemptLimiterResetsAfterSuccess(t *testing.T) {
+	limiter := &loginAttemptLimiter{attempts: make(map[string]loginAttemptWindow)}
+	now := time.Unix(1_700_000_000, 0)
+	for attempt := 0; attempt < loginAttemptLimit; attempt++ {
+		if allowed, _ := limiter.allow("client", now); !allowed {
+			t.Fatalf("attempt %d unexpectedly blocked", attempt+1)
+		}
+	}
+	limiter.reset("client")
+	if allowed, _ := limiter.allow("client", now); !allowed {
+		t.Fatal("attempt after successful-login reset was blocked")
 	}
 }
 
@@ -281,4 +335,17 @@ func loginCookie(t *testing.T, handler http.Handler, password string) *http.Cook
 		t.Fatalf("login cookies = %#v, want one", cookies)
 	}
 	return cookies[0]
+}
+
+func performLogin(handler http.Handler, password, remoteAddr, cloudflareAddress string) *httptest.ResponseRecorder {
+	form := url.Values{"password": {password}}
+	request := httptest.NewRequest(http.MethodPost, "/access/login", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.RemoteAddr = remoteAddr
+	if cloudflareAddress != "" {
+		request.Header.Set("CF-Connecting-IP", cloudflareAddress)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
 }

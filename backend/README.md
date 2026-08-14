@@ -38,6 +38,11 @@ media. Album grants are exact: parent albums are navigation-only and child
 albums must be listed separately. All authenticated visitors can view the
 complete featured gallery and open its original media.
 
+The browser login allows five attempts per client every five minutes. In the
+production Cloudflare deployment, the client key comes from the validated
+`CF-Connecting-IP` header; otherwise it uses the backend's direct TCP peer.
+Arbitrary `X-Forwarded-For` values are not trusted.
+
 ## Configuration
 
 Required: `SITE_PASSWORD`, `ACCESS_COOKIE_SECRET` (at least 32 characters),
