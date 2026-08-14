@@ -84,6 +84,9 @@ container so its non-root process can read the group-protected file; set
 `HOST_GID` when the deployment user's primary group uses another numeric ID.
 Scoped album, search, cover, count, and photo-page queries apply these paths in
 Postgres before pagination; authorization never depends on frontend filtering.
+After PostgreSQL connects, startup logs a warning for each configured exact
+album path that is absent from the active catalog. Missing paths do not prevent
+startup, so album imports and renames can be deployed independently.
 
 Migrations are embedded in the binary and run when Postgres connects. The
 generation-aware schema preserves existing Garage `storage_key` values while

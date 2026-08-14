@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os/signal"
+	"sort"
 	"syscall"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"photo-portfolio/auth/internal/adapters/storage/postgres"
 	"photo-portfolio/auth/internal/adapters/token"
 	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/models"
 	"photo-portfolio/auth/internal/core/services/auth"
 	"photo-portfolio/auth/internal/core/services/photos"
 )
@@ -38,6 +40,9 @@ func main() {
 
 	dbRepo, closeDB := connectPostgres(ctx, cfg, rootLogger)
 	defer closeDB()
+	if _, connected := dbRepo.(*postgres.Repository); connected {
+		warnMissingAccessAlbums(ctx, accessConfig, dbRepo, rootLogger)
+	}
 
 	tokens := token.NewMemoryIssuer(rootLogger.With("component", "token-issuer"))
 	storage, err := garage.NewClient(ctx, cfg.GarageEndpoint, cfg.GarageRegion, cfg.GarageAccessKey, cfg.GarageSecretKey, cfg.GarageBucket, rootLogger.With("component", "garage"))
@@ -69,6 +74,40 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		rootLogger.Error("graceful shutdown failed", "error", err)
 	}
+}
+
+func warnMissingAccessAlbums(ctx context.Context, config httpserver.AccessConfig, catalog interfaces.PortfolioCatalog, log *slog.Logger) {
+	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	albums, err := catalog.ListAlbums(checkCtx)
+	if err != nil {
+		log.Warn("could not validate album access paths", "error", err)
+		return
+	}
+	for _, path := range missingAccessAlbums(config, albums) {
+		log.Warn("album access path not found in catalog", "album", path)
+	}
+}
+
+func missingAccessAlbums(config httpserver.AccessConfig, albums []models.CatalogAlbum) []string {
+	existing := make(map[string]struct{}, len(albums))
+	for _, album := range albums {
+		existing[album.Path] = struct{}{}
+	}
+	missing := make(map[string]struct{})
+	for _, grant := range config.Grants {
+		for _, album := range grant.Albums {
+			if _, ok := existing[album]; !ok {
+				missing[album] = struct{}{}
+			}
+		}
+	}
+	paths := make([]string, 0, len(missing))
+	for path := range missing {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 type repository interface {
