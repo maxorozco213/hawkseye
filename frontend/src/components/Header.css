@@ -137,8 +137,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  font-size: clamp(0.8125rem, 1.5vw + 0.4rem, 1rem);
+  color: #b8b8b8;
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
   border: none;

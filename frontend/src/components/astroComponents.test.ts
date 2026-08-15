@@ -19,7 +19,7 @@ describe('Astro components', () => {
       })
 
       expect(html).toContain('aria-label="Main navigation"')
-      expect(html).toContain('aria-label="Maximilian H. Orozco"')
+      expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
       expect(html).not.toContain('site-header__name--animated')
       expect(html).toMatch(
          /href="\/albums\/"\s+class="site-header__link is-active"/
@@ -44,7 +44,7 @@ describe('Astro components', () => {
 
       expect(html).not.toContain('aria-label="Main navigation"')
       expect(html).not.toContain('href="/albums/"')
-      expect(html).toContain('aria-label="Maximilian H. Orozco"')
+      expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
    })
 
    it('uses a fresh hawk asset URL so its drawing animation can restart', async () => {
