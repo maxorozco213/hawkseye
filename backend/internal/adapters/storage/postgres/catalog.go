@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"photo-portfolio/auth/internal/core/models"
 )
@@ -335,11 +334,4 @@ func (r *Repository) LookupMedia(ctx context.Context, kind, key string) (models.
 	}
 	media.ETag = fmt.Sprintf(`"%s:%s"`, fingerprint, thumbnailVersion)
 	return media, nil
-}
-
-func formatTime(value sql.NullTime) string {
-	if !value.Valid {
-		return ""
-	}
-	return value.Time.Format(time.RFC3339)
 }

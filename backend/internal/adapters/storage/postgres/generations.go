@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"photo-portfolio/auth/internal/core/models"
 )
@@ -201,7 +200,7 @@ func (r *Repository) UpsertGenerationAlbum(ctx context.Context, generationID str
 			tags = EXCLUDED.tags
 	`, generationID, album.Path, album.Parent, album.Title, album.Description, album.Date,
 		album.EndDate, album.Location, album.CoverKey, album.Depth, album.Featured,
-		generationAlbumSource(album), tags)
+		defaultAlbumSource(album.Source), tags)
 	if err != nil {
 		return fmt.Errorf("stage generation album %s: %w", album.Path, err)
 	}
@@ -427,7 +426,7 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 		`, parentID, lastPathPart(entry.album.Path), entry.album.Path, entry.album.Title,
 			entry.album.Description, nullableTime(entry.date), nullableTime(entry.endDate),
 			entry.album.Location, entry.album.CoverKey, entry.album.Depth, entry.album.Featured,
-			generationAlbumSource(entry.album), entry.tags)
+			defaultAlbumSource(entry.album.Source), entry.tags)
 		if err != nil {
 			return fmt.Errorf("publish album %s: %w", entry.album.Path, err)
 		}
@@ -518,24 +517,9 @@ func (r *Repository) FailGeneration(ctx context.Context, id, message string) err
 	return nil
 }
 
-func generationAlbumSource(album models.GenerationAlbum) string {
-	if album.Source == "" {
-		return "filesystem"
-	}
-	return album.Source
-}
-
 func nullableTime(value sql.NullTime) any {
 	if !value.Valid {
 		return nil
 	}
 	return value.Time
-}
-
-func lastPathPart(value string) string {
-	parts := strings.Split(strings.Trim(value, "/"), "/")
-	if len(parts) == 0 {
-		return value
-	}
-	return parts[len(parts)-1]
 }

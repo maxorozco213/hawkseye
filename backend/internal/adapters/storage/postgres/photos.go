@@ -6,15 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"photo-portfolio/auth/internal/core/models"
 )
-
-var nonSlugCharacter = regexp.MustCompile(`[^a-z0-9]+`)
 
 func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -88,9 +84,9 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				source = EXCLUDED.source,
 				tags = EXCLUDED.tags,
 				updated_at = NOW()
-		`, parentID, slug, album.Path, album.Title, album.Description, album.Date,
+			`, parentID, slug, album.Path, album.Title, album.Description, album.Date,
 			album.EndDate, album.Location, album.CoverKey, album.Depth, album.Featured,
-			catalogAlbumSource(album), jsonValue(album.Tags, "[]")); err != nil {
+			defaultAlbumSource(album.Source), jsonValue(album.Tags, "[]")); err != nil {
 			return fmt.Errorf("index album %s: %w", album.Path, err)
 		}
 	}
@@ -308,9 +304,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 		if photo.Key == "" {
 			photo.Key = photo.OriginalKey
 		}
-		if capturedAt.Valid {
-			photo.CapturedAt = capturedAt.Time.Format(time.RFC3339)
-		}
+		photo.CapturedAt = formatTime(capturedAt)
 		if err := json.Unmarshal(metadata, &photo.Metadata); err != nil {
 			return nil, fmt.Errorf("decode metadata for %s: %w", photo.Key, err)
 		}
@@ -335,26 +329,10 @@ func catalogOriginalKey(photo models.CatalogPhoto) string {
 	return photo.Key
 }
 
-func catalogAlbumSource(album models.CatalogAlbum) string {
-	if album.Source != "" {
-		return album.Source
-	}
-	return "filesystem"
-}
-
 func jsonValue(value any, fallback string) []byte {
 	encoded, err := json.Marshal(value)
 	if err != nil || string(encoded) == "null" {
 		return []byte(fallback)
 	}
 	return encoded
-}
-
-func slugify(value string) string {
-	value = nonSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(value)), "-")
-	value = strings.Trim(value, "-")
-	if value == "" {
-		return "untitled"
-	}
-	return value
 }
