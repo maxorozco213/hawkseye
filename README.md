@@ -32,7 +32,7 @@ generation is published.
 
 - Docker Engine with the Compose plugin
 - A directory of supported images; `./imports` is the default
-- Node.js 22 and Go 1.22 only for local checks outside Docker
+- Node.js 22 and Go 1.26 only for local checks outside Docker
 - `rsync` and SSH for the optional production import sync
 - A Cloudflare Tunnel token for production
 
