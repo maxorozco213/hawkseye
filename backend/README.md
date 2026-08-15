@@ -39,9 +39,12 @@ albums must be listed separately. All authenticated visitors can view the
 complete featured gallery and open its original media.
 
 The browser login allows five attempts per client every five minutes. In the
-production Cloudflare deployment, the client key comes from the validated
-`CF-Connecting-IP` header; otherwise it uses the backend's direct TCP peer.
-Arbitrary `X-Forwarded-For` values are not trusted.
+production Cloudflare deployment, the client key comes from
+`CF-Connecting-IP` when it contains a valid IP address; otherwise it uses the
+backend's direct TCP peer.
+Arbitrary `X-Forwarded-For` values are not trusted. Keep the backend private
+behind the documented proxy path so clients cannot inject Cloudflare headers
+directly.
 
 ## Configuration
 
@@ -65,12 +68,12 @@ install -d -m 0750 config
 {
   "grants": [
     {
-      "name": "client-smith",
+      "name": "album-viewer",
       "password": "replace-me",
-      "albums": ["clients/smith", "events/launch"]
+      "albums": ["portfolio/sample", "events/demo"]
     },
     {
-      "name": "featured-only",
+      "name": "home-viewer",
       "password": "replace-me-too",
       "homeOnly": true
     }
@@ -81,6 +84,10 @@ install -d -m 0750 config
 ```bash
 chmod 0640 config/album-access.json
 ```
+
+The JSON file contains plaintext passwords. Keep it outside version control,
+limit host access to the deployment user/group, and use unique generated
+passwords rather than the placeholders above.
 
 Each album path grants only that exact filesystem album. Restart the backend
 after changing grants. `SITE_PASSWORD` remains the unrestricted owner and

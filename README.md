@@ -43,6 +43,7 @@ POSTGRES_USER=photo_portfolio
 POSTGRES_PASSWORD=replace-me
 POSTGRES_DB=photo_portfolio
 SITE_PASSWORD=replace-me
+ACCESS_COOKIE_SECRET=replace-with-output-from-openssl-rand-hex-32
 GARAGE_ACCESS_KEY=replace-me
 GARAGE_SECRET_KEY=replace-me
 GARAGE_RPC_SECRET=replace-with-a-64-character-hex-secret
@@ -51,14 +52,19 @@ GARAGE_METRICS_TOKEN=replace-me
 CLOUDFLARE_TUNNEL_TOKEN=replace-me
 ```
 
+Generate independent random values for every password, token, and secret. For
+example, `openssl rand -hex 32` produces a suitable `ACCESS_COOKIE_SECRET`.
+Both `.env` and `config/album-access.json` are ignored intentionally; never
+commit either file or paste their real contents into issues or logs.
+
 For manual production deployment, also set the three immutable image
 references and the host path mounted into the generator:
 
 ```dotenv
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend@sha256:...
-PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/maxorozco213/photo-portfolio-generator@sha256:...
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha256:...
-PHOTO_IMPORT_DIRECTORY=/var/home/deploy-user/photo-portfolio/imports
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:...
+PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha256:...
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:...
+PHOTO_IMPORT_DIRECTORY=/absolute/path/to/photo-portfolio/imports
 GENERATOR_LOG_LEVEL=info
 ```
 
@@ -177,9 +183,9 @@ input skips image reads, uploads, and thumbnail generation.
 ## Production
 
 ```bash
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-backend@sha256:... \
-PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/maxorozco213/photo-portfolio-generator@sha256:... \
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/maxorozco213/photo-portfolio-frontend@sha256:... \
+PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:... \
+PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha256:... \
+PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:... \
 ./scripts/prod-docker-up.sh
 ```
 
