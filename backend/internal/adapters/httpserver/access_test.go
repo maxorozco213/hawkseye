@@ -233,6 +233,48 @@ func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
 	}
 }
 
+func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
+	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+		Name: "featured", Password: "featured-secret", HomeOnly: true,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	access.register(mux)
+	for _, route := range []string{
+		"GET /api/v1/portfolio/home",
+		"GET /api/v1/portfolio/albums",
+		"GET /api/v1/portfolio/search",
+		"GET /media/original/photo.jpg",
+	} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+	}
+	handler := access.protect(mux)
+	cookie := loginCookie(t, handler, "featured-secret")
+
+	for _, target := range []string{"/api/v1/portfolio/home", "/media/original/photo.jpg"} {
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Errorf("GET %s status = %d, want 200", target, response.Code)
+		}
+	}
+	for _, target := range []string{"/api/v1/portfolio/albums", "/api/v1/portfolio/search", "/api/photos"} {
+		request := httptest.NewRequest(http.MethodGet, target, nil)
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Errorf("GET %s status = %d, want 403", target, response.Code)
+		}
+	}
+}
+
 func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
 	configured, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
 		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
@@ -301,7 +343,7 @@ func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
 		"/media/thumbnail/photo.webp",
 	}
 	for _, target := range allowed {
-		if !scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil)) {
+		if !scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accessPrincipal{}) {
 			t.Errorf("GET %s should allow scoped access", target)
 		}
 	}
@@ -311,11 +353,11 @@ func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
 		"/private/v1/catalog/photos",
 	}
 	for _, target := range denied {
-		if scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil)) {
+		if scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accessPrincipal{}) {
 			t.Errorf("GET %s should deny scoped access", target)
 		}
 	}
-	if scopedPortfolioRoute(httptest.NewRequest(http.MethodPost, "/api/v1/portfolio/albums", nil)) {
+	if scopedPortfolioRoute(httptest.NewRequest(http.MethodPost, "/api/v1/portfolio/albums", nil), accessPrincipal{}) {
 		t.Error("POST portfolio route should deny scoped access")
 	}
 }

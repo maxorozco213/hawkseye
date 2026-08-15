@@ -56,6 +56,7 @@ export interface SiteSettings {
 
 export interface HomePage extends PhotoPage {
    settings: SiteSettings
+   showNavigation: boolean
 }
 
 export interface AlbumsPage extends PhotoPage {

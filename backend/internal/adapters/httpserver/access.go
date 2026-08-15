@@ -86,6 +86,7 @@ type accessCredential struct {
 type accessPrincipal struct {
 	name         string
 	unrestricted bool
+	homeOnly     bool
 	albums       map[string]struct{}
 }
 
@@ -120,13 +121,13 @@ func newAccessControl(password, cookieSecret string, config AccessConfig) (acces
 		for _, album := range grant.Albums {
 			albums[album] = struct{}{}
 		}
-		principal := accessPrincipal{name: grant.Name, albums: albums}
+		principal := accessPrincipal{name: grant.Name, homeOnly: grant.HomeOnly, albums: albums}
 		messageAlbums := append([]string(nil), grant.Albums...)
 		sort.Strings(messageAlbums)
 		credential := newAccessCredential(
 			grant.Password,
 			cookieSecret,
-			"photo-portfolio-access-v2\x00"+grant.Name+"\x00"+strings.Join(messageAlbums, "\x00"),
+			fmt.Sprintf("photo-portfolio-access-v2\x00%s\x00%t\x00%s", grant.Name, grant.HomeOnly, strings.Join(messageAlbums, "\x00")),
 			principal,
 		)
 		access.credentials = append(access.credentials, credential)
@@ -273,7 +274,7 @@ func (a accessControl) protect(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if !principal.unrestricted && !scopedPortfolioRoute(r) {
+		if !principal.unrestricted && !scopedPortfolioRoute(r, principal) {
 			setPrivateHeaders(w)
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
@@ -312,9 +313,14 @@ func (c accessCredential) passwordMatches(password string) bool {
 	return hmac.Equal(providedHash[:], c.passwordHash[:])
 }
 
-func scopedPortfolioRoute(r *http.Request) bool {
+func scopedPortfolioRoute(r *http.Request, principal accessPrincipal) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
+	}
+	if principal.homeOnly {
+		return r.URL.Path == "/api/v1/portfolio/home" ||
+			strings.HasPrefix(r.URL.Path, "/media/original/") ||
+			strings.HasPrefix(r.URL.Path, "/media/thumbnail/")
 	}
 	return r.URL.Path == "/api/v1/portfolio/home" ||
 		r.URL.Path == "/api/v1/portfolio/albums" ||

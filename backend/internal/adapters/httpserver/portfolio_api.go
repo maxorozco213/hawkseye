@@ -37,9 +37,11 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			writePortfolioAPIError(w, logger, err)
 			return
 		}
+		showNavigation := true
 		if principal, scoped := scopedPrincipal(requestPrincipal(r)); scoped {
 			photos = sanitizeScopedPhotos(photos, principal)
 			settings.FeaturedPhotos = []string{}
+			showNavigation = !principal.homeOnly
 		}
 		page, err := pageParams(r)
 		if err != nil {
@@ -52,12 +54,13 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			response.NextPage = ""
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"settings": settings,
-			"photos":   response.Photos,
-			"page":     response.Page,
-			"pageSize": response.PageSize,
-			"hasMore":  response.HasMore,
-			"nextPage": response.NextPage,
+			"settings":       settings,
+			"photos":         response.Photos,
+			"page":           response.Page,
+			"pageSize":       response.PageSize,
+			"hasMore":        response.HasMore,
+			"nextPage":       response.NextPage,
+			"showNavigation": showNavigation,
 		})
 	})
 

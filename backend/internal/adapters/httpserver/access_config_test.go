@@ -33,6 +33,22 @@ func TestLoadAccessConfigValidatesAndNormalizesGrants(t *testing.T) {
 	}
 }
 
+func TestLoadAccessConfigAllowsHomeOnlyGrantWithoutAlbums(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "album-access.json")
+	contents := `{"grants":[{"name":"featured","password":"secret","homeOnly":true}]}`
+	if err := os.WriteFile(filename, []byte(contents), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	config, err := LoadAccessConfig(filename)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if len(config.Grants) != 1 || !config.Grants[0].HomeOnly || len(config.Grants[0].Albums) != 0 {
+		t.Fatalf("config = %#v", config)
+	}
+}
+
 func TestLoadAccessConfigRejectsInvalidGrants(t *testing.T) {
 	tests := map[string]string{
 		"unknown field":      `{"extra":true}`,
@@ -41,6 +57,7 @@ func TestLoadAccessConfigRejectsInvalidGrants(t *testing.T) {
 		"duplicate password": `{"grants":[{"name":"one","password":"same","albums":["a"]},{"name":"two","password":"same","albums":["b"]}]}`,
 		"empty password":     `{"grants":[{"name":"guest","password":"","albums":["a"]}]}`,
 		"empty albums":       `{"grants":[{"name":"guest","password":"one","albums":[]}]}`,
+		"home with albums":   `{"grants":[{"name":"guest","password":"one","homeOnly":true,"albums":["private"]}]}`,
 		"traversal":          `{"grants":[{"name":"guest","password":"one","albums":["../private"]}]}`,
 		"backslash":          `{"grants":[{"name":"guest","password":"one","albums":["private\\\\album"]}]}`,
 	}

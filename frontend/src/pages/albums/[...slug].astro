@@ -12,6 +12,7 @@ const response = await fetchPortfolio(
    `/api/v1/portfolio/albums/${albumPath.split('/').map(encodeURIComponent).join('/')}`
 )
 if (response.status === 401) return Astro.redirect('/access/login')
+if (response.status === 403) return Astro.redirect('/')
 if (response.status === 404) {
    return new Response('Not found', {
       status: 404,

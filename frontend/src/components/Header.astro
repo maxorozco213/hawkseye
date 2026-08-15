@@ -1,9 +1,10 @@
 ---
 interface Props {
    currentPath?: string
+   showNavigation?: boolean
 }
 
-const { currentPath = '/' } = Astro.props
+const { currentPath = '/', showNavigation = true } = Astro.props
 const siteName = 'Maximilian H. Orozco'
 ---
 
@@ -40,26 +41,30 @@ const siteName = 'Maximilian H. Orozco'
          </a>
       </div>
 
-      <nav class="site-header__nav" aria-label="Main navigation">
-         <a
-            href="/"
-            class:list={[
-               'site-header__link',
-               { 'is-active': currentPath === '/' },
-            ]}
-         >
-            Home
-         </a>
-         <a
-            href="/albums/"
-            class:list={[
-               'site-header__link',
-               { 'is-active': currentPath.startsWith('/albums') },
-            ]}
-         >
-            Albums
-         </a>
-      </nav>
+      {
+         showNavigation && (
+            <nav class="site-header__nav" aria-label="Main navigation">
+               <a
+                  href="/"
+                  class:list={[
+                     'site-header__link',
+                     { 'is-active': currentPath === '/' },
+                  ]}
+               >
+                  Home
+               </a>
+               <a
+                  href="/albums/"
+                  class:list={[
+                     'site-header__link',
+                     { 'is-active': currentPath.startsWith('/albums') },
+                  ]}
+               >
+                  Albums
+               </a>
+            </nav>
+         )
+      }
    </div>
 </header>
 

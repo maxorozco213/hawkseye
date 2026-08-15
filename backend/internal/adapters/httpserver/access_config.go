@@ -13,6 +13,7 @@ type AccessGrant struct {
 	Name     string   `json:"name"`
 	Password string   `json:"password"`
 	Albums   []string `json:"albums"`
+	HomeOnly bool     `json:"homeOnly,omitempty"`
 }
 
 type AccessConfig struct {
@@ -68,7 +69,10 @@ func validateAccessConfig(config *AccessConfig) error {
 		}
 		passwords[grant.Password] = struct{}{}
 
-		if len(grant.Albums) == 0 {
+		if grant.HomeOnly && len(grant.Albums) > 0 {
+			return fmt.Errorf("album access grant %q cannot combine homeOnly with albums", grant.Name)
+		}
+		if !grant.HomeOnly && len(grant.Albums) == 0 {
 			return fmt.Errorf("album access grant %q has no albums", grant.Name)
 		}
 		albums := make(map[string]struct{}, len(grant.Albums))

@@ -5,12 +5,14 @@ interface Props {
    title: string
    description?: string
    currentPath?: string
+   showNavigation?: boolean
 }
 
 const {
    title,
    description = 'A minimal photo portfolio showcasing beautiful photography',
    currentPath = '/',
+   showNavigation = true,
 } = Astro.props
 ---
 
@@ -120,7 +122,7 @@ const {
       </style>
    </head>
    <body>
-      <Header currentPath={currentPath} />
+      <Header currentPath={currentPath} showNavigation={showNavigation} />
       <slot />
    </body>
 </html>

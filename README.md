@@ -288,6 +288,8 @@ across backend restarts.
 Each listed path grants one exact filesystem album, while parents remain
 visible only for navigation and children require their own grants. Every
 authenticated visitor can view and open the complete featured selection.
+Set `"homeOnly": true` on a grant with no `albums` to expose only that featured
+home selection and hide the portfolio navigation.
 
 Astro portfolio pages are `/`, `/albums/`, nested `/albums/.../`, and the
 legacy `/search` redirect. Go serves the filtered catalog API at

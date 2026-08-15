@@ -68,6 +68,11 @@ install -d -m 0750 config
       "name": "client-smith",
       "password": "replace-me",
       "albums": ["clients/smith", "events/launch"]
+    },
+    {
+      "name": "featured-only",
+      "password": "replace-me-too",
+      "homeOnly": true
     }
   ]
 }
@@ -87,6 +92,11 @@ Postgres before pagination; authorization never depends on frontend filtering.
 After PostgreSQL connects, startup logs a warning for each configured exact
 album path that is absent from the active catalog. Missing paths do not prevent
 startup, so album imports and renames can be deployed independently.
+
+A grant with `"homeOnly": true` must omit `albums`. It can load only the home
+portfolio payload and featured original/thumbnail media; album, search, and
+pagination endpoints return `403`. The home payload tells the frontend to hide
+its navigation links.
 
 Migrations are embedded in the binary and run when Postgres connects. The
 generation-aware schema preserves existing Garage `storage_key` values while

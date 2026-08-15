@@ -131,8 +131,9 @@ func TestScopedHomeIncludesAllFeaturedWithoutAlbumMemberships(t *testing.T) {
 		t.Fatalf("status = %d, want 200", response.Code)
 	}
 	var payload struct {
-		Settings models.SiteSettings   `json:"settings"`
-		Photos   []models.CatalogPhoto `json:"photos"`
+		Settings       models.SiteSettings   `json:"settings"`
+		Photos         []models.CatalogPhoto `json:"photos"`
+		ShowNavigation bool                  `json:"showNavigation"`
 	}
 	decodeResponse(t, response, &payload)
 	if len(payload.Photos) != 2 {
@@ -147,6 +148,9 @@ func TestScopedHomeIncludesAllFeaturedWithoutAlbumMemberships(t *testing.T) {
 	if payload.Settings.FeaturedPhotos == nil || len(payload.Settings.FeaturedPhotos) != 0 {
 		t.Fatalf("featured source paths = %#v, want hidden empty list", payload.Settings.FeaturedPhotos)
 	}
+	if !payload.ShowNavigation {
+		t.Fatal("album-scoped home should show navigation")
+	}
 
 	searchResponse := httptest.NewRecorder()
 	mux.ServeHTTP(searchResponse, scopedRequest(http.MethodGet, "/api/v1/portfolio/search?q=sidecar", "clients/smith"))
@@ -159,6 +163,39 @@ func TestScopedHomeIncludesAllFeaturedWithoutAlbumMemberships(t *testing.T) {
 	decodeResponse(t, searchResponse, &searchPayload)
 	if len(searchPayload.Photos) != 0 {
 		t.Fatalf("out-of-scope featured search results = %#v, want none", searchPayload.Photos)
+	}
+}
+
+func TestHomeOnlyPayloadHidesNavigationAndPermitsOnlyFeaturedMedia(t *testing.T) {
+	catalog := scopedPortfolioFixture()
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/home", nil)
+	request = request.WithContext(context.WithValue(request.Context(), accessPrincipalContextKey{}, accessPrincipal{
+		name: "featured", homeOnly: true, albums: map[string]struct{}{},
+	}))
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Photos         []models.CatalogPhoto `json:"photos"`
+		ShowNavigation bool                  `json:"showNavigation"`
+	}
+	decodeResponse(t, response, &payload)
+	if payload.ShowNavigation {
+		t.Fatal("home-only payload should hide navigation")
+	}
+	if len(payload.Photos) != 2 {
+		t.Fatalf("featured photos = %#v, want complete selection", payload.Photos)
+	}
+	principal := accessPrincipal{homeOnly: true, albums: map[string]struct{}{}}
+	if !principal.permitsMedia(models.Media{Featured: true}) {
+		t.Fatal("home-only principal should open featured media")
+	}
+	if principal.permitsMedia(models.Media{AlbumPath: "private"}) {
+		t.Fatal("home-only principal should not open non-featured media")
 	}
 }
 
