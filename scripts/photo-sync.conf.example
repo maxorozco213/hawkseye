@@ -1,7 +1,7 @@
 # Copy this file to scripts/photo-sync.conf and edit the values.
 
 # SSH destination for the production host.
-SSH_TARGET="deploy@portfolio-host"
+SSH_TARGET=""
 SSH_PORT="22"
 
 # Leave empty to use the normal SSH agent/default key.
