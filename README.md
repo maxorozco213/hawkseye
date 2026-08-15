@@ -77,13 +77,9 @@ mkdir -p imports
 
 The site is available at `http://localhost:8080`. The backend, Postgres, and
 Garage ports are otherwise bound to loopback. The generator performs an
-initial reconciliation, stores its durable state in `generator_state`, and
-watches the import tree for stable changes. Its atomic
-`/state/generator-state.json` file contains a per-directory manifest of file
-names, sizes, timestamps, and photo records. Startup and watcher reconciliation
-compare that metadata first; Sharp opens and fingerprints only divergent
-directories, and each manifest record advances after its scoped Postgres
-generation is staged and published.
+initial reconciliation, stores durable progress in `generator_state`, and
+watches the import tree for stable changes. See the [How photo sync works](#how-photo-sync-works)
+section for the reconciliation and restart lifecycle.
 
 Useful logs:
 
@@ -95,36 +91,32 @@ The generator emits structured JSON. `info` reports lifecycle, targeted scope,
 scan/generation progress, publication, and failures. Set
 `GENERATOR_LOG_LEVEL=debug` for per-photo scan, media, and staging events.
 
-## Syncing photos to production
+## How photo sync works
 
-Create the local-only sync config and edit its paths:
-
-```bash
-cp scripts/photo-sync.conf.example scripts/photo-sync.conf
-$EDITOR scripts/photo-sync.conf
-```
-
-Preview changes, then sync over SSH:
+The import tree is the source of truth. A host-side transfer (normally `rsync`
+over SSH) copies source files into `PHOTO_IMPORT_DIRECTORY`; it does not write
+to Garage or Postgres directly. Preserve relative paths, sidecar JSON files,
+and the root `featured.json`:
 
 ```bash
-./scripts/photo-sync.sh --dry-run
-./scripts/photo-sync.sh
+rsync -a --no-owner --no-group --partial --protect-args --info=progress2 \
+  --exclude='/private/***' --dry-run \
+  /path/to/photo-library/ user@host:/path/to/photo-portfolio/imports/
 ```
 
-`EXCLUDED_DIRECTORIES` contains paths relative to the source directory. The
-normal sync never deletes remote files. Use `--delete` only when the local
-directory should remove matching files from the production import directory;
-excluded directories remain protected:
+Remove `--dry-run` to copy. Add `--delete-delay` only after reviewing the
+source and excludes; it removes remote files missing from the source. The
+`scripts/photo-sync.conf.example` file documents the SSH, source, destination,
+and exclude values; keep populated config and any host wrapper local.
 
-```bash
-./scripts/photo-sync.sh --delete
-```
-
-The sync script transfers source files and, only with `--delete`, removes
-non-excluded remote files. The production generator watches the remote import
-directory, compares its metadata manifest, and then performs a targeted
-reconciliation for changed directories. The ignored operator config is
-intentionally not committed; only the example config belongs in Git.
+After files arrive, the generator watches `/imports`, debounces changes, and
+compares per-directory metadata before opening image contents. It fingerprints
+the image plus sidecar metadata, reuses media for unchanged or moved photos,
+uploads changed originals/thumbnails to Garage, and stages catalog rows through
+the Go/Postgres API. Each changed scope publishes atomically; until publication
+the previous catalog remains active, and failures record `lastError` without
+replacing it. The `generator_state` volume stores the manifest and in-progress
+generation, so keep it across restarts; deleting it forces a full reconciliation.
 
 ## Import format
 
@@ -166,19 +158,6 @@ bounded 1600px WebP thumbnail. A sidecar can be named `photo.jpg.json` or
   "metadata": {"camera": "Fujifilm X-T5"}
 }
 ```
-
-The import directory is authoritative. Added, changed, moved, and deleted
-photos update only the necessary catalog rows and Garage objects. A directory
-scope is published without replacing unrelated active rows. A content
-fingerprint preserves an existing original and thumbnail key when a photo
-moves. Changed media is uploaded under a generation staging key and old
-objects are deleted only after publication.
-
-The generator stores this source-of-truth state in the `generator_state` volume.
-Startup first compares directory names, file names, sizes, timestamps, and
-metadata. Sharp opens image contents only for divergent directories. A fresh
-state volume performs a full initial reconciliation; a restart with unchanged
-input skips image reads, uploads, and thumbnail generation.
 
 ## Production
 

@@ -8,8 +8,9 @@
    `http://frontend:4321`, then confirm Nginx, Astro SSR, `/healthz`, password
    login, `/`, `/albums/`, `/search` redirect, and one original/thumbnail
    media request.
-4. Sync the local photo library with `scripts/photo-sync.sh --dry-run`, then
-   run the real sync after reviewing excludes and the destination path.
+4. Transfer the local photo library into `PHOTO_IMPORT_DIRECTORY` using the
+   [photo sync instructions](../README.md#how-photo-sync-works), then review
+   the destination and excludes before the real sync.
 5. Start the Sharp generator and wait for its durable state file to report
    `published: true`, `manifestReady: true`, and no `lastError`.
 6. Restart the generator and confirm the logs show an empty scope list and a
@@ -60,20 +61,12 @@ sudo chown -R core:core /var/home/deploy-user/photo-portfolio
 
 ## Syncing the import directory
 
-Copy `scripts/photo-sync.conf.example` to the ignored local file
-`scripts/photo-sync.conf`. Configure:
-
-- `SSH_TARGET`, `SSH_PORT`, and optional `SSH_IDENTITY_FILE`;
-- `SOURCE_DIRECTORY`, the local library root;
-- `REMOTE_IMPORT_DIRECTORY`, the path mounted at `/imports` in Compose; and
-- `EXCLUDED_DIRECTORIES`, root-relative folders to ignore.
-
-Run `./scripts/photo-sync.sh --dry-run` first. Normal sync is non-destructive;
-it does not delete remote files. Add `--delete` only when the source should
-remove matching files from the remote import directory. Excluded directories
-are protected from deletion. After rsync completes, the generator—not the
-sync script—validates files, fingerprints changed photos, uploads originals or
-thumbnails, and publishes the affected directory scope.
+Use the root [photo sync documentation](../README.md#how-photo-sync-works) for
+the host-side transfer, dry-run/delete precautions, and generator lifecycle.
+The production destination is the host path in `PHOTO_IMPORT_DIRECTORY`, which
+is mounted read-only at `/imports` in the generator. After transfer, wait for
+`published: true`, `manifestReady: true`, and no `lastError` in the generator
+state before treating the sync as complete.
 
 ## Restart behavior
 
