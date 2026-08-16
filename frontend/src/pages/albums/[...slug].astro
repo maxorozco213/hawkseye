@@ -22,7 +22,8 @@ if (response.status === 404) {
 if (!response.ok) throw new Error(`portfolio album: ${response.status}`)
 const page = (await response.json()) as AlbumPage
 const galleryImages = (page.photos ?? []).map(galleryImage)
-const hasChildren = page.children.length > 0
+const children = page.children ?? []
+const hasChildren = children.length > 0
 const hasPhotos = galleryImages.length > 0
 
 const formattedDate = page.album.date
@@ -76,7 +77,7 @@ const formattedDate = page.album.date
             nextPageURL={page.nextPage}
             client:load
          >
-            {hasChildren && <ChildAlbumSection albums={page.children} />}
+            {hasChildren && <ChildAlbumSection albums={children} />}
          </SearchableGallery>
       ) : (
          <div class="empty-state">

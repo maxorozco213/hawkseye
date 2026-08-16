@@ -118,7 +118,8 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 			return
 		}
 		var album models.CatalogAlbum
-		var children, allAlbums []models.CatalogAlbum
+		children := make([]models.CatalogAlbum, 0)
+		var allAlbums []models.CatalogAlbum
 		if scoped {
 			allAlbums, err = catalog.ListScopedAlbums(r.Context(), principal.albumPaths())
 			if err != nil {

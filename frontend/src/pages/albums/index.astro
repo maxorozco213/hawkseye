@@ -19,6 +19,13 @@ const galleryImages = (page.photos ?? []).map(galleryImage)
    currentPath="/albums"
 >
    <main>
+      <div
+         class="back-link albums-page__back-link-spacer"
+         aria-hidden="true"
+      >
+         ← <span>Back to albums</span>
+      </div>
+
       <!-- <header class="page-header albums-page__header">
          <h1 class="page-header__title">Albums</h1>
          <p class="page-header__description">

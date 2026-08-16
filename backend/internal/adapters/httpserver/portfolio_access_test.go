@@ -79,6 +79,9 @@ func TestScopedPortfolioShowsExactAlbumsAndNavigationAncestors(t *testing.T) {
 	if albumPayload.Album.PhotoCount != 1 || albumPayload.Album.CoverKey != "thumbs/client.webp" {
 		t.Fatalf("granted album = %#v, want one permitted cover photo", albumPayload.Album)
 	}
+	if albumPayload.Children == nil {
+		t.Fatal("children must be an empty array, not null")
+	}
 	if len(albumPayload.Children) != 0 {
 		t.Fatalf("ungranted descendants = %#v, want none", albumPayload.Children)
 	}
