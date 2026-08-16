@@ -37,31 +37,40 @@ func (r *Repository) ListScopedAlbums(ctx context.Context, albumPaths []string) 
 	rows, err := r.db.QueryContext(ctx, `
 		WITH permitted(path) AS (
 			SELECT jsonb_array_elements_text($1::jsonb)
+		), album_access AS (
+			SELECT a.id,
+				EXISTS (
+					SELECT 1 FROM permitted granted
+					WHERE a.path = granted.path OR a.path LIKE granted.path || '/%'
+				) AS full_access,
+				EXISTS (
+					SELECT 1 FROM permitted granted
+					WHERE granted.path LIKE a.path || '/%'
+				) AS navigation_access
+			FROM albums a
 		)
 		SELECT
 			a.id, a.path, a.title, COALESCE(parent.path, ''),
-			CASE WHEN exact.path IS NOT NULL THEN COALESCE(a.description, '') ELSE '' END,
-			CASE WHEN exact.path IS NOT NULL THEN a.date ELSE NULL END,
-			CASE WHEN exact.path IS NOT NULL THEN a.end_date ELSE NULL END,
-			CASE WHEN exact.path IS NOT NULL THEN COALESCE(a.location, '') ELSE '' END,
-			CASE WHEN exact.path IS NOT NULL AND EXISTS (
+			CASE WHEN access.full_access THEN COALESCE(a.description, '') ELSE '' END,
+			CASE WHEN access.full_access THEN a.date ELSE NULL END,
+			CASE WHEN access.full_access THEN a.end_date ELSE NULL END,
+			CASE WHEN access.full_access THEN COALESCE(a.location, '') ELSE '' END,
+			CASE WHEN access.full_access AND EXISTS (
 				SELECT 1 FROM photos cover
 				WHERE cover.filesystem_album_path = a.path
 					AND (cover.thumbnail_key = a.cover_key OR cover.original_key = a.cover_key OR cover.storage_key = a.cover_key)
 			) THEN COALESCE(a.cover_key, '') ELSE '' END,
 			a.depth,
-			CASE WHEN exact.path IS NOT NULL THEN a.featured ELSE FALSE END,
+			CASE WHEN access.full_access THEN a.featured ELSE FALSE END,
 			COALESCE(a.source, 'filesystem'),
-			CASE WHEN exact.path IS NOT NULL THEN a.tags ELSE '[]'::jsonb END,
-			CASE WHEN exact.path IS NOT NULL THEN (
+			CASE WHEN access.full_access THEN a.tags ELSE '[]'::jsonb END,
+			CASE WHEN access.full_access THEN (
 				SELECT COUNT(*) FROM photos p WHERE p.filesystem_album_path = a.path
 			) ELSE 0 END
 		FROM albums a
 		LEFT JOIN albums parent ON parent.id = a.parent_id
-		LEFT JOIN permitted exact ON exact.path = a.path
-		WHERE exact.path IS NOT NULL OR EXISTS (
-			SELECT 1 FROM permitted child WHERE child.path LIKE a.path || '/%'
-		)
+		JOIN album_access access ON access.id = a.id
+		WHERE access.full_access OR access.navigation_access
 		ORDER BY a.depth, LOWER(a.title), a.path
 	`, string(permissions))
 	if err != nil {
@@ -269,7 +278,11 @@ func scopedPhotoFilter(albums []string) (string, []any, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("encode scoped photo albums: %w", err)
 	}
-	return "p.filesystem_album_path IN (SELECT jsonb_array_elements_text($1::jsonb))", []any{string(permissions)}, nil
+	return `EXISTS (
+		SELECT 1 FROM jsonb_array_elements_text($1::jsonb) granted(path)
+		WHERE p.filesystem_album_path = granted.path
+			OR p.filesystem_album_path LIKE granted.path || '/%'
+	)`, []any{string(permissions)}, nil
 }
 
 func searchPhotoFilter(query string) (string, []any) {
