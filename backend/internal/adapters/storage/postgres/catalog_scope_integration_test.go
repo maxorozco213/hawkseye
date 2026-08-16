@@ -49,16 +49,36 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 			('scope-review-clients', 'scope-review-clients', 'Clients', 0, 'filesystem'),
 			('scope-review-private', 'scope-review-private', 'Private', 0, 'filesystem');
 		INSERT INTO albums (parent_id, slug, path, title, depth, source)
-		SELECT id, 'smith', 'scope-review-clients/smith', 'Smith', 1, 'filesystem' FROM albums WHERE path = 'scope-review-clients';
+		SELECT id, 'smith', 'scope-review-clients/smith', 'Smith', 1, 'filesystem' FROM albums WHERE path = 'scope-review-clients'
+		UNION ALL
+		SELECT id, 'jones', 'scope-review-clients/jones', 'Jones', 1, 'filesystem' FROM albums WHERE path = 'scope-review-clients';
+		INSERT INTO albums (parent_id, slug, path, title, depth, source)
+		SELECT id, 'nested', 'scope-review-clients/smith/nested', 'Nested', 2, 'filesystem' FROM albums WHERE path = 'scope-review-clients/smith';
 		INSERT INTO photos (
 			storage_key, source_path, filesystem_album_path, original_key, thumbnail_key,
 			source_fingerprint, generation_id, thumbnail_version, photo_id, title,
 			alt_text, content_type, byte_size, metadata
 		) VALUES
 			('scope-review-one.jpg', 'Clients/Smith/one.jpg', 'scope-review-clients/smith', 'scope-review-one.jpg', 'scope-review-one.webp', 'one', 'scope-review-test', 'v1', 'scope-review-one', 'First client', '', 'image/jpeg', 1, '{}'),
+			('scope-review-nested.jpg', 'Clients/Smith/Nested/two.jpg', 'scope-review-clients/smith/nested', 'scope-review-nested.jpg', 'scope-review-nested.webp', 'nested', 'scope-review-test', 'v1', 'scope-review-nested', 'Nested client', '', 'image/jpeg', 1, '{}'),
+			('scope-review-jones.jpg', 'Clients/Jones/private.jpg', 'scope-review-clients/jones', 'scope-review-jones.jpg', 'scope-review-jones.webp', 'jones', 'scope-review-test', 'v1', 'scope-review-jones', 'Jones private', '', 'image/jpeg', 1, '{}'),
 			('scope-review-private.jpg', 'Private/private.jpg', 'scope-review-private', 'scope-review-private.jpg', 'scope-review-private.webp', 'private', 'scope-review-test', 'v1', 'scope-review-private', 'Private', '', 'image/jpeg', 1, '{}'),
 			('scope-review-two.jpg', 'Clients/Smith/two.jpg', 'scope-review-clients/smith', 'scope-review-two.jpg', 'scope-review-two.webp', 'two', 'scope-review-test', 'v1', 'scope-review-two', 'Second client', '', 'image/jpeg', 1, '{}');
-		UPDATE albums SET cover_key = 'scope-review-one.webp' WHERE path = 'scope-review-clients/smith';
+		INSERT INTO photo_albums (photo_id, album_id, position)
+		SELECT photo.id, album.id, album.depth
+		FROM photos photo
+		JOIN albums album ON
+			(photo.photo_id IN ('scope-review-one', 'scope-review-two') AND album.path IN ('scope-review-clients', 'scope-review-clients/smith')) OR
+			(photo.photo_id = 'scope-review-nested' AND album.path IN ('scope-review-clients', 'scope-review-clients/smith', 'scope-review-clients/smith/nested')) OR
+			(photo.photo_id = 'scope-review-jones' AND album.path IN ('scope-review-clients', 'scope-review-clients/jones')) OR
+			(photo.photo_id = 'scope-review-private' AND album.path = 'scope-review-private');
+		UPDATE albums SET cover_key = CASE path
+			WHEN 'scope-review-clients' THEN 'scope-review-jones.webp'
+			WHEN 'scope-review-clients/smith' THEN 'scope-review-nested.webp'
+			WHEN 'scope-review-clients/smith/nested' THEN 'scope-review-nested.webp'
+			WHEN 'scope-review-clients/jones' THEN 'scope-review-jones.webp'
+			ELSE cover_key
+		END;
 		UPDATE site_settings SET value = '{"title":"Featured","subtitle":"","photos":["Clients/Smith/two.jpg","Clients/Smith/one.jpg"]}'::jsonb
 		WHERE name = 'featured';
 	`); err != nil {
@@ -69,16 +89,30 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list scoped albums: %v", err)
 	}
-	if len(albums) != 2 || albums[0].Path != "scope-review-clients" || albums[0].PhotoCount != 0 || albums[0].CoverKey != "" || albums[1].Path != "scope-review-clients/smith" || albums[1].PhotoCount != 2 || albums[1].CoverKey != "scope-review-one.webp" {
+	if len(albums) != 3 {
 		t.Fatalf("scoped albums = %#v", albums)
 	}
+	if albums[0].Path != "scope-review-clients" || albums[0].PhotoCount != 3 || albums[0].CoverKey == "" || albums[0].CoverKey == "scope-review-jones.webp" || albums[0].Description != "" {
+		t.Fatalf("scoped ancestor = %#v, want permitted aggregate without private metadata", albums[0])
+	}
+	if albums[1].Path != "scope-review-clients/smith" || albums[1].PhotoCount != 3 || albums[1].CoverKey != "scope-review-nested.webp" {
+		t.Fatalf("scoped grant root = %#v, want propagated subtree metadata", albums[1])
+	}
+	if albums[2].Path != "scope-review-clients/smith/nested" || albums[2].PhotoCount != 1 || albums[2].CoverKey != "scope-review-nested.webp" {
+		t.Fatalf("scoped descendant = %#v, want full metadata", albums[2])
+	}
 
-	photos, err := repository.ListScopedPhotosPage(ctx, []string{"scope-review-clients/smith"}, 2, 1)
+	photos, err := repository.ListScopedPhotosPage(ctx, []string{"scope-review-clients/smith"}, 10, 0)
 	if err != nil {
 		t.Fatalf("list scoped page: %v", err)
 	}
-	if len(photos) != 1 || photos[0].FilesystemAlbumPath != "scope-review-clients/smith" {
-		t.Fatalf("scoped page = %#v", photos)
+	if len(photos) != 3 {
+		t.Fatalf("scoped page = %#v, want grant-root and descendant photos", photos)
+	}
+	for _, photo := range photos {
+		if photo.FilesystemAlbumPath != "scope-review-clients/smith" && photo.FilesystemAlbumPath != "scope-review-clients/smith/nested" {
+			t.Fatalf("scoped page leaked sibling photo %#v", photo)
+		}
 	}
 
 	results, err := repository.SearchScopedPhotosPage(ctx, []string{"scope-review-clients/smith"}, "Private", 10, 0)

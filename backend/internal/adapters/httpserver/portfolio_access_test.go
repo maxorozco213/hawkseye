@@ -23,7 +23,7 @@ func TestFilesystemAlbumPathMatchesGeneratorSlugs(t *testing.T) {
 	}
 }
 
-func TestScopedPortfolioShowsExactAlbumsAndNavigationAncestors(t *testing.T) {
+func TestScopedPortfolioShowsGrantedSubtreesAndNavigationAncestors(t *testing.T) {
 	catalog := scopedPortfolioFixture()
 	mux := http.NewServeMux()
 	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
@@ -41,11 +41,11 @@ func TestScopedPortfolioShowsExactAlbumsAndNavigationAncestors(t *testing.T) {
 	if len(indexPayload.Albums) != 1 || indexPayload.Albums[0].Path != "clients" {
 		t.Fatalf("root albums = %#v, want clients navigation shell", indexPayload.Albums)
 	}
-	if indexPayload.Albums[0].CoverKey != "" || indexPayload.Albums[0].PhotoCount != 0 || indexPayload.Albums[0].Description != "" {
-		t.Fatalf("ancestor shell leaked metadata: %#v", indexPayload.Albums[0])
+	if indexPayload.Albums[0].CoverKey != "thumbs/client.webp" || indexPayload.Albums[0].PhotoCount != 2 || indexPayload.Albums[0].Description != "" {
+		t.Fatalf("ancestor shell = %#v, want permitted aggregate without private metadata", indexPayload.Albums[0])
 	}
-	if len(indexPayload.Photos) != 1 || indexPayload.Photos[0].Title != "Client portrait" {
-		t.Fatalf("index photos = %#v, want exact granted photo", indexPayload.Photos)
+	if len(indexPayload.Photos) != 2 || indexPayload.Photos[0].Title != "Client portrait" || indexPayload.Photos[1].Title != "Nested" {
+		t.Fatalf("index photos = %#v, want granted subtree photos", indexPayload.Photos)
 	}
 
 	parentResponse := httptest.NewRecorder()
@@ -76,14 +76,14 @@ func TestScopedPortfolioShowsExactAlbumsAndNavigationAncestors(t *testing.T) {
 		Photos   []models.CatalogPhoto `json:"photos"`
 	}
 	decodeResponse(t, albumResponse, &albumPayload)
-	if albumPayload.Album.PhotoCount != 1 || albumPayload.Album.CoverKey != "thumbs/client.webp" {
-		t.Fatalf("granted album = %#v, want one permitted cover photo", albumPayload.Album)
+	if albumPayload.Album.PhotoCount != 2 || albumPayload.Album.CoverKey != "thumbs/client.webp" {
+		t.Fatalf("granted album = %#v, want permitted subtree count and cover", albumPayload.Album)
 	}
 	if albumPayload.Children == nil {
 		t.Fatal("children must be an empty array, not null")
 	}
-	if len(albumPayload.Children) != 0 {
-		t.Fatalf("ungranted descendants = %#v, want none", albumPayload.Children)
+	if len(albumPayload.Children) != 1 || albumPayload.Children[0].Path != "clients/smith/nested" {
+		t.Fatalf("granted album children = %#v, want nested album", albumPayload.Children)
 	}
 	if len(albumPayload.Photos) != 1 || albumPayload.Photos[0].Title != "Client portrait" {
 		t.Fatalf("granted photos = %#v", albumPayload.Photos)
@@ -92,10 +92,46 @@ func TestScopedPortfolioShowsExactAlbumsAndNavigationAncestors(t *testing.T) {
 		t.Fatalf("visible album memberships = %#v", got)
 	}
 
+	nestedResponse := httptest.NewRecorder()
+	mux.ServeHTTP(nestedResponse, scopedRequest(http.MethodGet, "/api/v1/portfolio/albums/clients/smith/nested", "clients/smith"))
+	if nestedResponse.Code != http.StatusOK {
+		t.Fatalf("nested album status = %d, want 200", nestedResponse.Code)
+	}
+	var nestedPayload struct {
+		Photos []models.CatalogPhoto `json:"photos"`
+	}
+	decodeResponse(t, nestedResponse, &nestedPayload)
+	if len(nestedPayload.Photos) != 1 || nestedPayload.Photos[0].Title != "Nested" {
+		t.Fatalf("nested photos = %#v, want granted descendant photo", nestedPayload.Photos)
+	}
+
 	unauthorized := httptest.NewRecorder()
 	mux.ServeHTTP(unauthorized, scopedRequest(http.MethodGet, "/api/v1/portfolio/albums/private", "clients/smith"))
 	if unauthorized.Code != http.StatusNotFound {
 		t.Fatalf("unauthorized album status = %d, want 404", unauthorized.Code)
+	}
+}
+
+func TestAlbumGrantPermitsOnlyItsSubtree(t *testing.T) {
+	principal := accessPrincipal{albums: map[string]struct{}{"clients/smith": {}}}
+	for path, want := range map[string]bool{
+		"clients":              false,
+		"clients/smith":        true,
+		"clients/smith/nested": true,
+		"clients/jones":        false,
+	} {
+		if got := principal.permitsAlbum(path); got != want {
+			t.Errorf("permitsAlbum(%q) = %v, want %v", path, got, want)
+		}
+	}
+	if !principal.canNavigateAlbum("clients") {
+		t.Fatal("grant should expose ancestors for navigation")
+	}
+	if !principal.permitsMedia(models.Media{AlbumPath: "clients/smith/nested"}) {
+		t.Fatal("grant should permit descendant media")
+	}
+	if principal.permitsMedia(models.Media{AlbumPath: "clients/jones"}) {
+		t.Fatal("grant must not permit sibling media")
 	}
 }
 

@@ -14,8 +14,12 @@ func (p accessPrincipal) permitsAlbum(albumPath string) bool {
 	if p.unrestricted || p.allAlbums {
 		return true
 	}
-	_, ok := p.albums[albumPath]
-	return ok
+	for permitted := range p.albums {
+		if albumPath == permitted || strings.HasPrefix(albumPath, permitted+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p accessPrincipal) canNavigateAlbum(albumPath string) bool {

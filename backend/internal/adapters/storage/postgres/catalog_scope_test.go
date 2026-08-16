@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-func TestScopedPhotoFilterUsesExactFilesystemAlbumPaths(t *testing.T) {
+func TestScopedPhotoFilterUsesGrantedAlbumSubtrees(t *testing.T) {
 	where, args, err := scopedPhotoFilter([]string{"clients/smith", "events/launch"})
 	if err != nil {
 		t.Fatalf("scoped filter: %v", err)
 	}
-	if !strings.Contains(where, "p.filesystem_album_path") || strings.Contains(where, "photo_albums") {
-		t.Fatalf("where = %q, want canonical filesystem album filter", where)
+	if !strings.Contains(where, "p.filesystem_album_path = granted.path") || !strings.Contains(where, "p.filesystem_album_path LIKE granted.path || '/%'") || strings.Contains(where, "photo_albums") {
+		t.Fatalf("where = %q, want canonical filesystem subtree filter", where)
 	}
 	if !reflect.DeepEqual(args, []any{`["clients/smith","events/launch"]`}) {
 		t.Fatalf("args = %#v", args)
