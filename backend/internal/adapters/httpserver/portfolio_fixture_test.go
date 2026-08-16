@@ -27,13 +27,42 @@ func (f portfolioCatalogFixture) ListScopedAlbums(_ context.Context, albums []st
 		if !principal.canNavigateAlbum(album.Path) {
 			continue
 		}
+		configuredCover := album.CoverKey
 		if !principal.permitsAlbum(album.Path) {
-			album.Description, album.Date, album.EndDate, album.Location, album.CoverKey = "", "", "", "", ""
-			album.PhotoCount, album.Featured, album.Tags = 0, false, nil
+			album.Description, album.Date, album.EndDate, album.Location = "", "", "", ""
+			album.Featured, album.Tags = false, nil
+		}
+		fallbackCover := ""
+		album.CoverKey = ""
+		album.PhotoCount = 0
+		for _, photo := range f.photos {
+			photo.FilesystemAlbumPath = models.FilesystemAlbumPath(photo.SourcePath)
+			if !principal.permitsPhoto(photo) || !containsAlbum(photo.Albums, album.Path) {
+				continue
+			}
+			album.PhotoCount++
+			if fallbackCover == "" {
+				fallbackCover = photo.ThumbnailKey
+			}
+			if photo.ThumbnailKey == configuredCover || photo.OriginalKey == configuredCover || photo.Key == configuredCover {
+				album.CoverKey = configuredCover
+			}
+		}
+		if album.CoverKey == "" {
+			album.CoverKey = fallbackCover
 		}
 		visible = append(visible, album)
 	}
 	return visible, nil
+}
+
+func containsAlbum(albums []string, path string) bool {
+	for _, album := range albums {
+		if album == path {
+			return true
+		}
+	}
+	return false
 }
 func (f portfolioCatalogFixture) FindAlbum(_ context.Context, path string) (models.CatalogAlbum, error) {
 	for _, album := range f.albums {

@@ -41,8 +41,8 @@ func TestScopedPortfolioShowsGrantedSubtreesAndNavigationAncestors(t *testing.T)
 	if len(indexPayload.Albums) != 1 || indexPayload.Albums[0].Path != "clients" {
 		t.Fatalf("root albums = %#v, want clients navigation shell", indexPayload.Albums)
 	}
-	if indexPayload.Albums[0].CoverKey != "" || indexPayload.Albums[0].PhotoCount != 0 || indexPayload.Albums[0].Description != "" {
-		t.Fatalf("ancestor shell leaked metadata: %#v", indexPayload.Albums[0])
+	if indexPayload.Albums[0].CoverKey != "thumbs/client.webp" || indexPayload.Albums[0].PhotoCount != 2 || indexPayload.Albums[0].Description != "" {
+		t.Fatalf("ancestor shell = %#v, want permitted aggregate without private metadata", indexPayload.Albums[0])
 	}
 	if len(indexPayload.Photos) != 2 || indexPayload.Photos[0].Title != "Client portrait" || indexPayload.Photos[1].Title != "Nested" {
 		t.Fatalf("index photos = %#v, want granted subtree photos", indexPayload.Photos)
@@ -76,8 +76,8 @@ func TestScopedPortfolioShowsGrantedSubtreesAndNavigationAncestors(t *testing.T)
 		Photos   []models.CatalogPhoto `json:"photos"`
 	}
 	decodeResponse(t, albumResponse, &albumPayload)
-	if albumPayload.Album.PhotoCount != 1 || albumPayload.Album.CoverKey != "thumbs/client.webp" {
-		t.Fatalf("granted album = %#v, want one permitted cover photo", albumPayload.Album)
+	if albumPayload.Album.PhotoCount != 2 || albumPayload.Album.CoverKey != "thumbs/client.webp" {
+		t.Fatalf("granted album = %#v, want permitted subtree count and cover", albumPayload.Album)
 	}
 	if albumPayload.Children == nil {
 		t.Fatal("children must be an empty array, not null")

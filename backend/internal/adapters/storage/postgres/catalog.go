@@ -55,18 +55,48 @@ func (r *Repository) ListScopedAlbums(ctx context.Context, albumPaths []string) 
 			CASE WHEN access.full_access THEN a.date ELSE NULL END,
 			CASE WHEN access.full_access THEN a.end_date ELSE NULL END,
 			CASE WHEN access.full_access THEN COALESCE(a.location, '') ELSE '' END,
-			CASE WHEN access.full_access AND EXISTS (
-				SELECT 1 FROM photos cover
-				WHERE cover.filesystem_album_path = a.path
-					AND (cover.thumbnail_key = a.cover_key OR cover.original_key = a.cover_key OR cover.storage_key = a.cover_key)
-			) THEN COALESCE(a.cover_key, '') ELSE '' END,
+			COALESCE(
+				(
+					SELECT a.cover_key FROM photos configured_cover
+					WHERE (configured_cover.thumbnail_key = a.cover_key OR configured_cover.original_key = a.cover_key OR configured_cover.storage_key = a.cover_key)
+						AND EXISTS (
+							SELECT 1 FROM permitted granted
+							WHERE configured_cover.filesystem_album_path = granted.path
+								OR configured_cover.filesystem_album_path LIKE granted.path || '/%'
+						)
+					LIMIT 1
+				),
+				(
+					SELECT fallback_cover.thumbnail_key
+					FROM photo_albums membership
+					JOIN photos fallback_cover ON fallback_cover.id = membership.photo_id
+					WHERE membership.album_id = a.id
+						AND fallback_cover.thumbnail_key <> ''
+						AND EXISTS (
+							SELECT 1 FROM permitted granted
+							WHERE fallback_cover.filesystem_album_path = granted.path
+								OR fallback_cover.filesystem_album_path LIKE granted.path || '/%'
+						)
+					ORDER BY fallback_cover.source_path, fallback_cover.id
+					LIMIT 1
+				),
+				''
+			),
 			a.depth,
 			CASE WHEN access.full_access THEN a.featured ELSE FALSE END,
 			COALESCE(a.source, 'filesystem'),
 			CASE WHEN access.full_access THEN a.tags ELSE '[]'::jsonb END,
-			CASE WHEN access.full_access THEN (
-				SELECT COUNT(*) FROM photos p WHERE p.filesystem_album_path = a.path
-			) ELSE 0 END
+			(
+				SELECT COUNT(*)
+				FROM photo_albums membership
+				JOIN photos visible_photo ON visible_photo.id = membership.photo_id
+				WHERE membership.album_id = a.id
+					AND EXISTS (
+						SELECT 1 FROM permitted granted
+						WHERE visible_photo.filesystem_album_path = granted.path
+							OR visible_photo.filesystem_album_path LIKE granted.path || '/%'
+					)
+			)
 		FROM albums a
 		LEFT JOIN albums parent ON parent.id = a.parent_id
 		JOIN album_access access ON access.id = a.id
