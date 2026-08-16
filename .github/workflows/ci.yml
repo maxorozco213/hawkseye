@@ -38,7 +38,7 @@ jobs:
         run: go build ./...
 
   test-generator:
-    name: Test Sharp generator
+    name: Test generator
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -69,7 +69,7 @@ jobs:
         run: pnpm run test
 
   test-frontend:
-    name: Test Astro frontend
+    name: Test frontend
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -37,6 +37,24 @@ func (f *pagedPortfolioCatalogFixture) SearchPhotosPage(_ context.Context, query
 	return photoPage(photos, limit, offset), err
 }
 
+func (f *pagedPortfolioCatalogFixture) ListScopedPhotosPage(ctx context.Context, albums []string, limit, offset int) ([]models.CatalogPhoto, error) {
+	f.lastLimit = limit
+	f.lastOffset = offset
+	return f.portfolioCatalogFixture.ListScopedPhotosPage(ctx, albums, limit, offset)
+}
+
+func (f *pagedPortfolioCatalogFixture) ListScopedAlbumPhotosPage(ctx context.Context, albums []string, path string, limit, offset int) ([]models.CatalogPhoto, error) {
+	f.lastLimit = limit
+	f.lastOffset = offset
+	return f.portfolioCatalogFixture.ListScopedAlbumPhotosPage(ctx, albums, path, limit, offset)
+}
+
+func (f *pagedPortfolioCatalogFixture) SearchScopedPhotosPage(ctx context.Context, albums []string, query string, limit, offset int) ([]models.CatalogPhoto, error) {
+	f.lastLimit = limit
+	f.lastOffset = offset
+	return f.portfolioCatalogFixture.SearchScopedPhotosPage(ctx, albums, query, limit, offset)
+}
+
 func photoPage(photos []models.CatalogPhoto, limit, offset int) []models.CatalogPhoto {
 	if offset >= len(photos) {
 		return []models.CatalogPhoto{}

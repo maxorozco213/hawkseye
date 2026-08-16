@@ -8,6 +8,7 @@ services:
   backend:
     volumes:
       - ./backend:/app:Z
+      - ./config:/config:ro,Z
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
 

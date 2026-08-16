@@ -2,10 +2,14 @@ package models
 
 import (
 	"errors"
+	"path"
+	"regexp"
+	"strings"
 	"time"
 )
 
 var ErrNotFound = errors.New("not found")
+var nonAlbumSlugCharacter = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Photo struct {
 	Key         string `json:"key"`
@@ -16,30 +20,31 @@ type Photo struct {
 }
 
 type CatalogPhoto struct {
-	ID               int64    `json:"id,omitempty"`
-	Key              string   `json:"key"`
-	SourcePath       string   `json:"sourcePath,omitempty"`
-	OriginalKey      string   `json:"originalKey,omitempty"`
-	ThumbnailKey     string   `json:"thumbnailKey,omitempty"`
-	Fingerprint      string   `json:"fingerprint,omitempty"`
-	GenerationID     string   `json:"generationId,omitempty"`
-	Width            int      `json:"width,omitempty"`
-	Height           int      `json:"height,omitempty"`
-	ThumbnailVersion string   `json:"thumbnailVersion,omitempty"`
-	Title            string   `json:"title"`
-	Alt              string   `json:"alt"`
-	Description      string   `json:"description,omitempty"`
-	CapturedAt       string   `json:"capturedAt,omitempty"`
-	Location         string   `json:"location,omitempty"`
-	ContentType      string   `json:"contentType"`
-	Size             int64    `json:"size"`
-	Tags             []string `json:"tags"`
-	Albums           []string `json:"albums"`
-	Metadata         Metadata `json:"metadata"`
-	Likes            int      `json:"likes"`
-	URL              string   `json:"url,omitempty"`
-	ThumbnailURL     string   `json:"thumbnailUrl,omitempty"`
-	PhotoID          string   `json:"photoId,omitempty"`
+	ID                  int64    `json:"id,omitempty"`
+	Key                 string   `json:"key"`
+	SourcePath          string   `json:"sourcePath,omitempty"`
+	FilesystemAlbumPath string   `json:"-"`
+	OriginalKey         string   `json:"originalKey,omitempty"`
+	ThumbnailKey        string   `json:"thumbnailKey,omitempty"`
+	Fingerprint         string   `json:"fingerprint,omitempty"`
+	GenerationID        string   `json:"generationId,omitempty"`
+	Width               int      `json:"width,omitempty"`
+	Height              int      `json:"height,omitempty"`
+	ThumbnailVersion    string   `json:"thumbnailVersion,omitempty"`
+	Title               string   `json:"title"`
+	Alt                 string   `json:"alt"`
+	Description         string   `json:"description,omitempty"`
+	CapturedAt          string   `json:"capturedAt,omitempty"`
+	Location            string   `json:"location,omitempty"`
+	ContentType         string   `json:"contentType"`
+	Size                int64    `json:"size"`
+	Tags                []string `json:"tags"`
+	Albums              []string `json:"albums"`
+	Metadata            Metadata `json:"metadata"`
+	Likes               int      `json:"likes"`
+	URL                 string   `json:"url,omitempty"`
+	ThumbnailURL        string   `json:"thumbnailUrl,omitempty"`
+	PhotoID             string   `json:"photoId,omitempty"`
 }
 
 type CatalogAlbum struct {
@@ -76,11 +81,30 @@ type SiteSettings struct {
 type Media struct {
 	OriginalKey  string
 	ThumbnailKey string
+	AlbumPath    string
+	Featured     bool
 	ContentType  string
 	Size         int64
 	Width        int
 	Height       int
 	ETag         string
+}
+
+func FilesystemAlbumPath(sourcePath string) string {
+	directory := path.Dir(strings.TrimPrefix(sourcePath, "/"))
+	if directory == "." || directory == "/" || directory == "" {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(directory, "/"), "/")
+	for index, part := range parts {
+		slug := nonAlbumSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(part)), "-")
+		slug = strings.Trim(slug, "-")
+		if slug == "" {
+			slug = "untitled"
+		}
+		parts[index] = slug
+	}
+	return strings.Join(parts, "/")
 }
 
 type Generation struct {

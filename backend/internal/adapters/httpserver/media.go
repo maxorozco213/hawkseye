@@ -55,6 +55,10 @@ func serveMedia(
 		http.NotFound(w, r)
 		return
 	}
+	if principal, scoped := scopedPrincipal(requestPrincipal(r)); scoped && !principal.permitsMedia(media) {
+		http.NotFound(w, r)
+		return
+	}
 	objectKey := media.OriginalKey
 	if kind == "thumbnail" {
 		objectKey = media.ThumbnailKey

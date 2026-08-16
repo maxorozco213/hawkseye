@@ -42,6 +42,8 @@ services:
   backend:
     image: ${PHOTO_PORTFOLIO_BACKEND_IMAGE:?Set PHOTO_PORTFOLIO_BACKEND_IMAGE in .env or the environment}
     restart: unless-stopped
+    group_add:
+      - "${HOST_GID:-1000}"
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -49,7 +51,9 @@ services:
       AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
       AUTH_DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in the deployment environment}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in the deployment environment}?sslmode=disable
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
+      ALBUM_ACCESS_CONFIG: /config/album-access.json
       SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in the deployment environment}
+      ACCESS_COOKIE_SECRET: ${ACCESS_COOKIE_SECRET:?Set ACCESS_COOKIE_SECRET in the deployment environment}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
       GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
       GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in the deployment environment}
@@ -57,6 +61,8 @@ services:
       GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
     expose:
       - "4000"
+    volumes:
+      - ./config:/config:ro,Z
     depends_on:
       db:
         condition: service_healthy

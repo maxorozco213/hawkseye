@@ -6,15 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"photo-portfolio/auth/internal/core/models"
 )
-
-var nonSlugCharacter = regexp.MustCompile(`[^a-z0-9]+`)
 
 func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -88,9 +84,9 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				source = EXCLUDED.source,
 				tags = EXCLUDED.tags,
 				updated_at = NOW()
-		`, parentID, slug, album.Path, album.Title, album.Description, album.Date,
+			`, parentID, slug, album.Path, album.Title, album.Description, album.Date,
 			album.EndDate, album.Location, album.CoverKey, album.Depth, album.Featured,
-			catalogAlbumSource(album), jsonValue(album.Tags, "[]")); err != nil {
+			defaultAlbumSource(album.Source), jsonValue(album.Tags, "[]")); err != nil {
 			return fmt.Errorf("index album %s: %w", album.Path, err)
 		}
 	}
@@ -105,6 +101,7 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		if sourcePath == "" {
 			sourcePath = strings.TrimPrefix(originalKey, "library/")
 		}
+		filesystemAlbum := models.FilesystemAlbumPath(sourcePath)
 		thumbnailKey := photo.ThumbnailKey
 		if thumbnailKey == "" {
 			thumbnailKey = originalKey
@@ -116,13 +113,14 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		var photoRowID int64
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO photos (
-				storage_key, source_path, original_key, thumbnail_key, source_fingerprint,
+				storage_key, source_path, filesystem_album_path, original_key, thumbnail_key, source_fingerprint,
 				generation_id, thumbnail_version, photo_id, title, alt_text, description,
 				captured_at, location, content_type, byte_size, width, height, metadata
-			) VALUES ($1, $2, $1, $3, $4, 'legacy', $5, $6, $7, $8, NULLIF($9, ''),
-				NULLIF($10, '')::TIMESTAMPTZ, NULLIF($11, ''), $12, $13, $14, $15, $16)
+			) VALUES ($1, $2, $3, $1, $4, $5, 'legacy', $6, $7, $8, $9, NULLIF($10, ''),
+				NULLIF($11, '')::TIMESTAMPTZ, NULLIF($12, ''), $13, $14, $15, $16, $17)
 			ON CONFLICT (storage_key) DO UPDATE SET
 				source_path = EXCLUDED.source_path,
+				filesystem_album_path = EXCLUDED.filesystem_album_path,
 				original_key = EXCLUDED.original_key,
 				thumbnail_key = EXCLUDED.thumbnail_key,
 				source_fingerprint = EXCLUDED.source_fingerprint,
@@ -140,7 +138,7 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 				metadata = EXCLUDED.metadata,
 				updated_at = NOW()
 			RETURNING id
-		`, originalKey, sourcePath, thumbnailKey, photo.Fingerprint, photo.ThumbnailVersion,
+		`, originalKey, sourcePath, filesystemAlbum, thumbnailKey, photo.Fingerprint, photo.ThumbnailVersion,
 			photoIdentity, photo.Title, photo.Alt, photo.Description, photo.CapturedAt,
 			photo.Location, photo.ContentType, photo.Size, photo.Width, photo.Height,
 			metadata,
@@ -261,7 +259,7 @@ func (r *Repository) listPhotos(ctx context.Context, where string, args []any) (
 func (r *Repository) listPhotosPage(ctx context.Context, where string, args []any, limit, offset int) ([]models.CatalogPhoto, error) {
 	query := `
 		SELECT
-			p.id, p.photo_id, p.storage_key, p.source_path, p.original_key,
+			p.id, p.photo_id, p.storage_key, p.source_path, p.filesystem_album_path, p.original_key,
 			p.thumbnail_key, p.source_fingerprint, p.generation_id, p.thumbnail_version,
 			p.title, p.alt_text, COALESCE(p.description, ''), p.captured_at,
 			COALESCE(p.location, ''), p.content_type, p.byte_size,
@@ -292,7 +290,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 		var capturedAt sql.NullTime
 		var metadata, tags, albums []byte
 		if err := rows.Scan(
-			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.OriginalKey,
+			&photo.ID, &photo.PhotoID, &photo.Key, &photo.SourcePath, &photo.FilesystemAlbumPath, &photo.OriginalKey,
 			&photo.ThumbnailKey, &photo.Fingerprint, &photo.GenerationID, &photo.ThumbnailVersion,
 			&photo.Title, &photo.Alt, &photo.Description, &capturedAt, &photo.Location,
 			&photo.ContentType, &photo.Size, &photo.Width, &photo.Height, &metadata,
@@ -306,9 +304,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 		if photo.Key == "" {
 			photo.Key = photo.OriginalKey
 		}
-		if capturedAt.Valid {
-			photo.CapturedAt = capturedAt.Time.Format(time.RFC3339)
-		}
+		photo.CapturedAt = formatTime(capturedAt)
 		if err := json.Unmarshal(metadata, &photo.Metadata); err != nil {
 			return nil, fmt.Errorf("decode metadata for %s: %w", photo.Key, err)
 		}
@@ -333,26 +329,10 @@ func catalogOriginalKey(photo models.CatalogPhoto) string {
 	return photo.Key
 }
 
-func catalogAlbumSource(album models.CatalogAlbum) string {
-	if album.Source != "" {
-		return album.Source
-	}
-	return "filesystem"
-}
-
 func jsonValue(value any, fallback string) []byte {
 	encoded, err := json.Marshal(value)
 	if err != nil || string(encoded) == "null" {
 		return []byte(fallback)
 	}
 	return encoded
-}
-
-func slugify(value string) string {
-	value = nonSlugCharacter.ReplaceAllString(strings.ToLower(strings.TrimSpace(value)), "-")
-	value = strings.Trim(value, "-")
-	if value == "" {
-		return "untitled"
-	}
-	return value
 }

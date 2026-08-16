@@ -36,6 +36,10 @@ type PortfolioCatalog interface {
 	SearchPhotos(ctx context.Context, query string) ([]models.CatalogPhoto, error)
 	SiteSettings(ctx context.Context) (models.SiteSettings, error)
 	LookupMedia(ctx context.Context, kind, key string) (models.Media, error)
+	ListScopedAlbums(ctx context.Context, albums []string) ([]models.CatalogAlbum, error)
+	ListScopedPhotosPage(ctx context.Context, albums []string, limit, offset int) ([]models.CatalogPhoto, error)
+	ListScopedAlbumPhotosPage(ctx context.Context, albums []string, path string, limit, offset int) ([]models.CatalogPhoto, error)
+	SearchScopedPhotosPage(ctx context.Context, albums []string, query string, limit, offset int) ([]models.CatalogPhoto, error)
 }
 
 // DirectoryPhotoCatalog lets the generator inspect only the active rows in a

@@ -20,8 +20,6 @@ login form; portfolio page HTML and browser JavaScript remain in Astro.
   authenticated catalog-resolved Garage media with ETags and private immutable
   cache headers. The URL key is validated and resolved through Postgres before
   Garage is opened; it is not a filesystem path.
-- `POST /api/v1/signup`, `POST /api/v1/login`, and `GET /api/v1/profile` —
-  legacy token API retained for existing clients.
 - `GET /api/v1/photos`, `PUT /api/v1/photos/index`, `POST /api/v1/photos`, and
   `PUT|HEAD|GET|DELETE /api/v1/photos/{key...}` — compatibility photo API and
   original reads. The current generator uses `/private/v1/*` instead.
@@ -30,23 +28,99 @@ login form; portfolio page HTML and browser JavaScript remain in Astro.
   stage scoped generations and publish them atomically; they are not browser
   APIs.
 
-Every route except `/healthz` and `/access/*` requires either the signed
-`portfolio_access` cookie or the `X-Portfolio-Password` header. The cookie is
-HTTP-only, secure behind HTTPS, and valid for 30 days.
+Every route except `/healthz` and `/access/*` requires authentication. The
+`SITE_PASSWORD` cookie and `X-Portfolio-Password` header retain unrestricted
+operator access. Passwords from `album-access.json` receive an HTTP-only,
+30-day cookie that can read only portfolio pages, pagination, and authorized
+media. Album grants are exact: parent albums are navigation-only and child
+albums must be listed separately. All authenticated visitors can view the
+complete featured gallery and open its original media.
+
+The browser login allows five attempts per client every five minutes. In the
+production Cloudflare deployment, the client key comes from
+`CF-Connecting-IP` when it contains a valid IP address; otherwise it uses the
+backend's direct TCP peer.
+Arbitrary `X-Forwarded-For` values are not trusted. Keep the backend private
+behind the documented proxy path so clients cannot inject Cloudflare headers
+directly.
 
 ## Configuration
 
-Required: `SITE_PASSWORD`, `GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`.
+Required: `SITE_PASSWORD`, `ACCESS_COOKIE_SECRET` (at least 32 characters),
+`GARAGE_ACCESS_KEY`, and `GARAGE_SECRET_KEY`. Generate the cookie secret once,
+store it with the deployment secrets, and keep it stable across restarts.
+Rotating it signs every browser out.
 
 Optional values include `AUTH_HTTP_PORT` (`4000`), `AUTH_DATABASE_URL`,
 `AUTH_LOG_LEVEL`, `AUTH_SHUTDOWN_TIMEOUT_SECONDS`, `GARAGE_S3_ENDPOINT`,
-`GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`).
+`GARAGE_S3_REGION`, and `GARAGE_BUCKET` (`photos`). The backend also reads the
+optional `/config/album-access.json` file. Create it on the host with mode
+`0640`, owned by the deployment user's group; the repository ignores this file
+and does not provide a tracked copy:
+
+```bash
+install -d -m 0750 config
+```
+
+```json
+{
+  "grants": [
+    {
+      "name": "album-viewer",
+      "password": "replace-me",
+      "albums": ["portfolio/sample", "events/demo"]
+    },
+    {
+      "name": "all-albums-viewer",
+      "password": "replace-me-all-albums",
+      "allAlbums": true
+    },
+    {
+      "name": "home-viewer",
+      "password": "replace-me-too",
+      "homeOnly": true
+    }
+  ]
+}
+```
+
+```bash
+chmod 0640 config/album-access.json
+```
+
+The JSON file contains plaintext passwords. Keep it outside version control,
+limit host access to the deployment user/group, and use unique generated
+passwords rather than the placeholders above.
+
+Each album path grants only that exact filesystem album. Restart the backend
+after changing grants. `SITE_PASSWORD` remains the unrestricted owner and
+generator/admin credential. A grant with `allAlbums: true` and no `albums`
+gets read-only access to the complete portfolio and media, but does not get
+operator or generator routes. Production adds `${HOST_GID:-1000}` to the backend
+container so its non-root process can read the group-protected file; set
+`HOST_GID` when the deployment user's primary group uses another numeric ID.
+Scoped album, search, cover, count, and photo-page queries apply these paths in
+Postgres before pagination; authorization never depends on frontend filtering.
+After PostgreSQL connects, startup logs a warning for each configured exact
+album path that is absent from the active catalog. Missing paths do not prevent
+startup, so album imports and renames can be deployed independently.
+
+A grant with `"homeOnly": true` must omit `albums`. It can load only the home
+portfolio payload and featured original/thumbnail media; album, search, and
+pagination endpoints return `403`. The home payload tells the frontend to hide
+its navigation links.
 
 Migrations are embedded in the binary and run when Postgres connects. The
 generation-aware schema preserves existing Garage `storage_key` values while
 adding source paths, immutable media keys, fingerprints, dimensions, stable
 photo identities, directory state, and staged generation state. A failed
 generation leaves the previously published catalog active.
+
+The filesystem-album migration backfills existing photos and builds its lookup
+index transactionally. Its lock wait is capped at five seconds and its total
+execution at five minutes; exceeding either limit rolls the migration back.
+For unusually large catalogs, deploy during a quiet write window and retain a
+database backup. Normal portfolio reads can continue during the backfill.
 
 ## Local checks
 

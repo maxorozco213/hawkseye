@@ -5,6 +5,10 @@ import (
 	"io"
 )
 
+type HealthChecker interface {
+	Health(ctx context.Context) error
+}
+
 type Blob struct {
 	Body          io.ReadCloser
 	ContentType   string

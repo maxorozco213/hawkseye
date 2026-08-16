@@ -77,3 +77,27 @@ func TestCleanMediaKeyRejectsTraversal(t *testing.T) {
 		}
 	}
 }
+
+func TestScopedMediaRequiresAlbumPermissionUnlessFeatured(t *testing.T) {
+	tests := []struct {
+		name       string
+		media      models.Media
+		wantStatus int
+	}{
+		{name: "granted album", media: models.Media{AlbumPath: "clients/smith", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusOK},
+		{name: "other album", media: models.Media{AlbumPath: "private", ThumbnailKey: "thumb.webp"}, wantStatus: http.StatusNotFound},
+		{name: "featured exception", media: models.Media{AlbumPath: "private", ThumbnailKey: "thumb.webp", Featured: true}, wantStatus: http.StatusOK},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			catalog := mediaCatalogFixture{media: test.media}
+			registerMediaRoutes(mux, catalog, mediaServiceFixture{body: []byte("webp")}, testLogger{})
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, scopedRequest(http.MethodGet, "/media/thumbnail/thumb.webp", "clients/smith"))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d", response.Code, test.wantStatus)
+			}
+		})
+	}
+}

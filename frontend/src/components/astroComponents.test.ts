@@ -37,12 +37,20 @@ describe('Astro components', () => {
       expect(html).toMatch(/>\s*M\s+<\/span>/)
    })
 
+   it('hides navigation for home-only access', async () => {
+      const html = await container.renderToString(Header, {
+         props: { currentPath: '/', showNavigation: false },
+      })
+
+      expect(html).not.toContain('aria-label="Main navigation"')
+      expect(html).not.toContain('href="/albums/"')
+      expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
+   })
+
    it('uses a fresh hawk asset URL so its drawing animation can restart', async () => {
       const html = await container.renderToString(HawkDrawing)
 
-      expect(html).toMatch(
-         /src="\/hawk-line-art\.svg\?animation=\d+"/
-      )
+      expect(html).toMatch(/src="\/hawk-line-art\.svg\?animation=\d+"/)
    })
 
    it('renders album details with an accessible missing-cover fallback', async () => {
