@@ -34,6 +34,10 @@ const galleryImages = (page.photos ?? []).map(galleryImage)
          client:load
       /> -->
 
+      <nav class="album-breadcrumb container" aria-label="Album path">
+         <span aria-current="page">Albums</span>
+      </nav>
+
       <section class="album-directory" aria-labelledby="album-directory-title">
          <header class="album-directory__header container">
             <h1 id="album-directory-title">Albums</h1>
