@@ -233,6 +233,53 @@ func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
 	}
 }
 
+func TestAllAlbumsAccessAllowsPortfolioButNotOperatorRoutes(t *testing.T) {
+	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+		Name: "all-albums", Password: "all-albums-secret", AllAlbums: true,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	access.register(mux)
+	mux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := requestPrincipal(r)
+		if !ok || principal.name != "all-albums" || !principal.allAlbums || principal.unrestricted {
+			t.Fatalf("principal = %#v, %v", principal, ok)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := access.protect(mux)
+	cookie := loginCookie(t, handler, "all-albums-secret")
+
+	portfolioRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	portfolioRequest.AddCookie(cookie)
+	portfolio := httptest.NewRecorder()
+	handler.ServeHTTP(portfolio, portfolioRequest)
+	if portfolio.Code != http.StatusOK {
+		t.Fatalf("portfolio status = %d, want 200", portfolio.Code)
+	}
+
+	operatorRequest := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/photos", nil)
+	operatorRequest.AddCookie(cookie)
+	operator := httptest.NewRecorder()
+	handler.ServeHTTP(operator, operatorRequest)
+	if operator.Code != http.StatusForbidden {
+		t.Fatalf("operator status = %d, want 403", operator.Code)
+	}
+
+	headerRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	headerRequest.Header.Set("X-Portfolio-Password", "all-albums-secret")
+	headerResponse := httptest.NewRecorder()
+	handler.ServeHTTP(headerResponse, headerRequest)
+	if headerResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("all-albums header status = %d, want 401", headerResponse.Code)
+	}
+}
+
 func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
 	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
 		Name: "featured", Password: "featured-secret", HomeOnly: true,

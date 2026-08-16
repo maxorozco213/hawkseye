@@ -84,10 +84,13 @@ type accessCredential struct {
 }
 
 type accessPrincipal struct {
-	name         string
+	name string
+	// unrestricted is reserved for the SITE_PASSWORD owner/admin credential.
 	unrestricted bool
-	homeOnly     bool
-	albums       map[string]struct{}
+	// allAlbums grants portfolio-wide read access without operator access.
+	allAlbums bool
+	homeOnly  bool
+	albums    map[string]struct{}
 }
 
 type accessPrincipalContextKey struct{}
@@ -121,13 +124,18 @@ func newAccessControl(password, cookieSecret string, config AccessConfig) (acces
 		for _, album := range grant.Albums {
 			albums[album] = struct{}{}
 		}
-		principal := accessPrincipal{name: grant.Name, homeOnly: grant.HomeOnly, albums: albums}
+		principal := accessPrincipal{
+			name:      grant.Name,
+			allAlbums: grant.AllAlbums,
+			homeOnly:  grant.HomeOnly,
+			albums:    albums,
+		}
 		messageAlbums := append([]string(nil), grant.Albums...)
 		sort.Strings(messageAlbums)
 		credential := newAccessCredential(
 			grant.Password,
 			cookieSecret,
-			fmt.Sprintf("photo-portfolio-access-v2\x00%s\x00%t\x00%s", grant.Name, grant.HomeOnly, strings.Join(messageAlbums, "\x00")),
+			fmt.Sprintf("photo-portfolio-access-v2\x00%s\x00%t\x00%t\x00%s", grant.Name, grant.AllAlbums, grant.HomeOnly, strings.Join(messageAlbums, "\x00")),
 			principal,
 		)
 		access.credentials = append(access.credentials, credential)

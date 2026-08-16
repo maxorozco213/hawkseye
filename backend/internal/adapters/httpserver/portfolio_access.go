@@ -7,11 +7,11 @@ import (
 )
 
 func scopedPrincipal(rPrincipal accessPrincipal, ok bool) (accessPrincipal, bool) {
-	return rPrincipal, ok && !rPrincipal.unrestricted
+	return rPrincipal, ok && !rPrincipal.unrestricted && !rPrincipal.allAlbums
 }
 
 func (p accessPrincipal) permitsAlbum(albumPath string) bool {
-	if p.unrestricted {
+	if p.unrestricted || p.allAlbums {
 		return true
 	}
 	_, ok := p.albums[albumPath]

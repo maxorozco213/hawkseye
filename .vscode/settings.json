@@ -13,7 +13,7 @@
     "editor.defaultFormatter": "astro-build.astro-vscode"
   },
   "[json]": {
-    "editor.defaultFormatter": "astro-build.astro-vscode"
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
   },
   "[css]": {
     "editor.defaultFormatter": "astro-build.astro-vscode"

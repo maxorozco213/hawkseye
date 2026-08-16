@@ -20,8 +20,6 @@ login form; portfolio page HTML and browser JavaScript remain in Astro.
   authenticated catalog-resolved Garage media with ETags and private immutable
   cache headers. The URL key is validated and resolved through Postgres before
   Garage is opened; it is not a filesystem path.
-- `POST /api/v1/signup`, `POST /api/v1/login`, and `GET /api/v1/profile` —
-  legacy token API retained for existing clients.
 - `GET /api/v1/photos`, `PUT /api/v1/photos/index`, `POST /api/v1/photos`, and
   `PUT|HEAD|GET|DELETE /api/v1/photos/{key...}` — compatibility photo API and
   original reads. The current generator uses `/private/v1/*` instead.
@@ -73,6 +71,11 @@ install -d -m 0750 config
       "albums": ["portfolio/sample", "events/demo"]
     },
     {
+      "name": "all-albums-viewer",
+      "password": "replace-me-all-albums",
+      "allAlbums": true
+    },
+    {
       "name": "home-viewer",
       "password": "replace-me-too",
       "homeOnly": true
@@ -91,7 +94,9 @@ passwords rather than the placeholders above.
 
 Each album path grants only that exact filesystem album. Restart the backend
 after changing grants. `SITE_PASSWORD` remains the unrestricted owner and
-generator credential. Production adds `${HOST_GID:-1000}` to the backend
+generator/admin credential. A grant with `allAlbums: true` and no `albums`
+gets read-only access to the complete portfolio and media, but does not get
+operator or generator routes. Production adds `${HOST_GID:-1000}` to the backend
 container so its non-root process can read the group-protected file; set
 `HOST_GID` when the deployment user's primary group uses another numeric ID.
 Scoped album, search, cover, count, and photo-page queries apply these paths in

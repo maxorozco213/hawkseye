@@ -151,7 +151,7 @@ bounded 1600px WebP thumbnail. A sidecar can be named `photo.jpg.json` or
   "title": "Night Market",
   "alt": "People walking through a night market",
   "date": "2026-07-04",
-  "location": "Los Angeles, California",
+  "location": "Example City, Example State",
   "type": "street",
   "tags": ["night", "city"],
   "albums": ["after-dark"],
@@ -275,6 +275,42 @@ visible only for navigation and children require their own grants. Every
 authenticated visitor can view and open the complete featured selection.
 Set `"homeOnly": true` on a grant with no `albums` to expose only that featured
 home selection and hide the portfolio navigation.
+Set `"allAlbums": true` on a grant with no `albums` to create a separate
+portfolio-wide viewer credential. It can read every album and media object, but
+`SITE_PASSWORD` remains the only unrestricted admin and generator credential.
+
+### Access data model
+
+Album permissions use the canonical slug generated from each import directory.
+The same value is stored in Postgres and compared with `grant.albums[]`; the
+frontend never reads the password file or performs the authorization query.
+
+| Layer | Example value | Role |
+| --- | --- | --- |
+| Import directory | `imports/client-photos/photo.jpg` | Source folder scanned by the generator |
+| Catalog album path | `client-photos` | Normalized value in `albums.path` and `photos.filesystem_album_path` |
+| Access grant | `"albums": ["client-photos"]` | Exact album permission for a scoped password |
+| All-albums grant | `"allAlbums": true` | Portfolio-wide read/media access without admin access |
+| Runtime principal | `albums = {"client-photos"}` | Backend authorization state carried by the access cookie |
+| Frontend response | `albums`, `children`, `photos`, `showNavigation` | Already-filtered data Astro renders |
+
+```mermaid
+flowchart LR
+    I["imports/ folder tree"] -->|slugged album paths| G[Generator]
+    G -->|publishes| DB[("Postgres catalog<br/>albums.path<br/>photos.filesystem_album_path")]
+    C["config/album-access.json<br/>grant.albums[] / allAlbums"] --> A["Go auth middleware"]
+    P["SITE_PASSWORD or grant password"] --> A
+    A -->|principal + scoped SQL| DB
+    A -->|filtered JSON<br/>showNavigation / albums / photos| SSR["Astro SSR"]
+    SSR --> UI[Frontend]
+    A -->|authorized lookup| M[Garage media]
+```
+
+`albums` values are folder paths, not absolute filesystem paths, URLs, or
+photo filenames. For example, `imports/client-photos/2026/photo.jpg` becomes
+`client-photos/2026`. A parent path may be returned for navigation when a child
+is granted, but it does not grant access to the parent's photos. `featured.json`
+is separate: it selects home-page photos and does not define album grants.
 
 Astro portfolio pages are `/`, `/albums/`, nested `/albums/.../`, and the
 legacy `/search` redirect. Go serves the filtered catalog API at

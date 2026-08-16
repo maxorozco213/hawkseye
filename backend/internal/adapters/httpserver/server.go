@@ -9,13 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"photo-portfolio/auth/internal/core/interfaces"
-	"photo-portfolio/auth/internal/core/models"
-	"photo-portfolio/auth/internal/core/services/auth"
-	"photo-portfolio/auth/internal/core/services/photos"
 	"strconv"
 	"strings"
 	"time"
+
+	"photo-portfolio/auth/internal/core/interfaces"
+	"photo-portfolio/auth/internal/core/models"
+	"photo-portfolio/auth/internal/core/services/photos"
 )
 
 const (
@@ -24,7 +24,7 @@ const (
 	maxPhotoCount  = 50
 )
 
-func New(port string, sitePassword string, cookieSecret string, accessConfig AccessConfig, authService interfaces.AuthService, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
+func New(port string, sitePassword string, cookieSecret string, accessConfig AccessConfig, healthChecker interfaces.HealthChecker, photoService interfaces.PhotoService, logger Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
 	mux := http.NewServeMux()
 	access, err := newAccessControl(sitePassword, cookieSecret, accessConfig)
 	if err != nil {
@@ -43,74 +43,13 @@ func New(port string, sitePassword string, cookieSecret string, accessConfig Acc
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := authService.Health(ctx); err != nil {
+		if err := healthChecker.Health(ctx); err != nil {
 			logger.Warn("health check failed", "error", err)
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
 		logger.Debug("health check ok")
 		w.WriteHeader(http.StatusOK)
-	})
-
-	mux.HandleFunc("POST /api/v1/signup", func(w http.ResponseWriter, r *http.Request) {
-		var payload struct {
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			http.Error(w, "invalid payload", http.StatusBadRequest)
-			return
-		}
-
-		user, err := authService.SignUp(r.Context(), payload.Email, payload.Password)
-		if err != nil {
-			logger.Warn("signup failed", "error", err)
-			status := http.StatusBadRequest
-			if errors.Is(err, auth.ErrNotImplemented) {
-				status = http.StatusNotImplemented
-			}
-			http.Error(w, err.Error(), status)
-			return
-		}
-
-		writeJSON(w, http.StatusCreated, user)
-	})
-
-	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, r *http.Request) {
-		var payload struct {
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			http.Error(w, "invalid payload", http.StatusBadRequest)
-			return
-		}
-
-		token, err := authService.Login(r.Context(), payload.Email, payload.Password)
-		if err != nil {
-			logger.Warn("login failed", "error", err)
-			status := http.StatusUnauthorized
-			if errors.Is(err, auth.ErrNotImplemented) {
-				status = http.StatusNotImplemented
-			}
-			http.Error(w, err.Error(), status)
-			return
-		}
-
-		writeJSON(w, http.StatusOK, map[string]string{"token": token})
-	})
-
-	mux.HandleFunc("GET /api/v1/profile", func(w http.ResponseWriter, r *http.Request) {
-		token := r.Header.Get("Authorization")
-		user, err := authService.ValidateToken(r.Context(), token)
-		if err != nil {
-			logger.Warn("profile fetch failed", "error", err)
-			http.Error(w, err.Error(), http.StatusUnauthorized)
-			return
-		}
-		writeJSON(w, http.StatusOK, user)
 	})
 
 	mux.HandleFunc("GET /api/v1/photos", func(w http.ResponseWriter, r *http.Request) {

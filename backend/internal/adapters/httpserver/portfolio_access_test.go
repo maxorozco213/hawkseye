@@ -166,6 +166,31 @@ func TestScopedHomeIncludesAllFeaturedWithoutAlbumMemberships(t *testing.T) {
 	}
 }
 
+func TestAllAlbumsPrincipalReceivesUnfilteredPortfolioData(t *testing.T) {
+	catalog := scopedPortfolioFixture()
+	mux := http.NewServeMux()
+	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
+	principal := accessPrincipal{name: "all-albums", allAlbums: true}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
+	request = request.WithContext(context.WithValue(request.Context(), accessPrincipalContextKey{}, principal))
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Albums []models.CatalogAlbum `json:"albums"`
+		Photos []models.CatalogPhoto `json:"photos"`
+	}
+	decodeResponse(t, response, &payload)
+	if len(payload.Albums) != 2 || len(payload.Photos) != 5 {
+		t.Fatalf("all-albums payload = %#v, want all catalog albums and photos", payload)
+	}
+	if _, scoped := scopedPrincipal(principal, true); scoped {
+		t.Fatal("all-albums principal should not use scoped filtering")
+	}
+}
+
 func TestHomeOnlyPayloadHidesNavigationAndPermitsOnlyFeaturedMedia(t *testing.T) {
 	catalog := scopedPortfolioFixture()
 	mux := http.NewServeMux()

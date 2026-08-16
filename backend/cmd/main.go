@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
@@ -15,10 +16,8 @@ import (
 	"photo-portfolio/auth/internal/adapters/logger"
 	"photo-portfolio/auth/internal/adapters/storage/garage"
 	"photo-portfolio/auth/internal/adapters/storage/postgres"
-	"photo-portfolio/auth/internal/adapters/token"
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
-	"photo-portfolio/auth/internal/core/services/auth"
 	"photo-portfolio/auth/internal/core/services/photos"
 )
 
@@ -36,7 +35,7 @@ func main() {
 	}
 
 	rootLogger := logger.New(cfg.LogLevel)
-	rootLogger.Info("starting auth service", "http_port", cfg.HTTPPort)
+	rootLogger.Info("starting backend", "http_port", cfg.HTTPPort)
 
 	dbRepo, closeDB := connectPostgres(ctx, cfg, rootLogger)
 	defer closeDB()
@@ -44,16 +43,15 @@ func main() {
 		warnMissingAccessAlbums(ctx, accessConfig, dbRepo, rootLogger)
 	}
 
-	tokens := token.NewMemoryIssuer(rootLogger.With("component", "token-issuer"))
 	storage, err := garage.NewClient(ctx, cfg.GarageEndpoint, cfg.GarageRegion, cfg.GarageAccessKey, cfg.GarageSecretKey, cfg.GarageBucket, rootLogger.With("component", "garage"))
 	if err != nil {
 		log.Fatalf("configure object storage: %v", err)
 	}
 
-	authService := auth.NewService(dbRepo, tokens, storage, rootLogger.With("component", "auth-service"))
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
+	healthChecker := dependencyHealth{database: dbRepo, storage: storage}
 
-	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, cfg.AccessCookieSecret, accessConfig, authService, photoService, rootLogger.With("component", "http"), dbRepo)
+	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, cfg.AccessCookieSecret, accessConfig, healthChecker, photoService, rootLogger.With("component", "http"), dbRepo)
 	if err != nil {
 		log.Fatalf("configure access control: %v", err)
 	}
@@ -111,10 +109,24 @@ func missingAccessAlbums(config httpserver.AccessConfig, albums []models.Catalog
 }
 
 type repository interface {
-	auth.Repository
-	interfaces.PhotoCatalog
-	interfaces.PortfolioCatalog
 	interfaces.GenerationRepository
+	interfaces.HealthChecker
+	Close(ctx context.Context) error
+}
+
+type dependencyHealth struct {
+	database interfaces.HealthChecker
+	storage  interfaces.HealthChecker
+}
+
+func (h dependencyHealth) Health(ctx context.Context) error {
+	if err := h.database.Health(ctx); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	if err := h.storage.Health(ctx); err != nil {
+		return fmt.Errorf("object storage: %w", err)
+	}
+	return nil
 }
 
 func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {

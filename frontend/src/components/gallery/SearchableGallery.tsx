@@ -1,3 +1,4 @@
+import { fetchNextGalleryPage } from 'lib/photoImages';
 import {
    useCallback,
    useEffect,
@@ -5,27 +6,26 @@ import {
    useRef,
    useState,
    type ReactNode,
-} from 'react'
-import { Gallery, type GalleryImage } from './Gallery'
-import { fetchNextGalleryPage } from 'lib/photoImages'
-import './SearchableGallery.css'
+} from 'react';
+import { Gallery, type GalleryImage } from './Gallery';
+import './SearchableGallery.css';
 
 interface SearchableGalleryProps {
-   images: GalleryImage[]
-   emptyMessage?: string
-   showResultsInitially?: boolean
-   resultsHeading?: string
-   children?: ReactNode
-   nextPageURL?: string
+   images: GalleryImage[];
+   emptyMessage?: string;
+   showResultsInitially?: boolean;
+   resultsHeading?: string;
+   children?: ReactNode;
+   nextPageURL?: string;
 }
 
 function searchableValues(image: GalleryImage): string[] {
    const metadata = Object.entries(image.metadata ?? {}).flatMap(
       ([key, value]) => {
-         const values = Array.isArray(value) ? value : [value]
-         return values.flatMap((entry) => [entry, `${key}:${entry}`])
+         const values = Array.isArray(value) ? value : [value];
+         return values.flatMap((entry) => [entry, `${key}:${entry}`]);
       }
-   )
+   );
 
    return [
       image.title ?? '',
@@ -40,7 +40,7 @@ function searchableValues(image: GalleryImage): string[] {
       image.type ?? '',
       image.type ? `type:${image.type}` : '',
       ...metadata,
-   ].filter(Boolean)
+   ].filter(Boolean);
 }
 
 export function SearchableGallery({
@@ -51,70 +51,73 @@ export function SearchableGallery({
    children,
    nextPageURL: initialNextPageURL,
 }: SearchableGalleryProps) {
-   const [query, setQuery] = useState('')
-   const [loadedImages, setLoadedImages] = useState(images)
-   const [nextPageURL, setNextPageURL] = useState(initialNextPageURL)
-   const [loadingNextPage, setLoadingNextPage] = useState(false)
-   const paginationRef = useRef<HTMLDivElement | null>(null)
+   const [query, setQuery] = useState('');
+   const [loadedImages, setLoadedImages] = useState(images);
+   const [nextPageURL, setNextPageURL] = useState(initialNextPageURL);
+   const [loadingNextPage, setLoadingNextPage] = useState(false);
+   const paginationRef = useRef<HTMLDivElement | null>(null);
+
    useEffect(() => {
-      setLoadedImages(images)
-      setNextPageURL(initialNextPageURL)
-   }, [images, initialNextPageURL])
+      setLoadedImages(images);
+      setNextPageURL(initialNextPageURL);
+   }, [images, initialNextPageURL]);
+
    const visibleImages = useMemo(() => {
       const terms = query
          .toLowerCase()
          .split(/\s+/)
          .map((term) => term.trim())
-         .filter(Boolean)
+         .filter(Boolean);
       return loadedImages.filter((image) => {
          const values = searchableValues(image).map((value) =>
             value.toLowerCase()
-         )
-         const haystack = values.join(' ')
-         const matchesQuery = terms.every((term) => haystack.includes(term))
-         return matchesQuery
-      })
-   }, [loadedImages, query])
-   const showResults = showResultsInitially || query.trim().length > 0
+         );
+         const haystack = values.join(' ');
+         const matchesQuery = terms.every((term) => haystack.includes(term));
+         return matchesQuery;
+      });
+   }, [loadedImages, query]);
+   
+   const showResults = showResultsInitially || query.trim().length > 0;
 
    const loadNextPage = useCallback(async () => {
-      if (!nextPageURL || loadingNextPage) return
-      setLoadingNextPage(true)
+      if (!nextPageURL || loadingNextPage) return;
+      setLoadingNextPage(true);
       try {
-         const page = await fetchNextGalleryPage(nextPageURL)
-         setLoadedImages((current) => [...current, ...page.images])
-         setNextPageURL(page.nextPageURL)
+         const page = await fetchNextGalleryPage(nextPageURL);
+         setLoadedImages((current) => [...current, ...page.images]);
+         setNextPageURL(page.nextPageURL);
       } finally {
-         setLoadingNextPage(false)
+         setLoadingNextPage(false);
       }
-   }, [loadingNextPage, nextPageURL])
+   }, [loadingNextPage, nextPageURL]);
 
    useEffect(() => {
-      const sentinel = paginationRef.current
+      const sentinel = paginationRef.current;
       if (
          !sentinel ||
          !nextPageURL ||
          typeof IntersectionObserver === 'undefined'
       ) {
-         return
+         return;
       }
 
       const observer = new IntersectionObserver(
          (entries) => {
             if (entries.some((entry) => entry.isIntersecting)) {
-               void loadNextPage()
+               void loadNextPage();
             }
          },
          { rootMargin: '0px 0px 640px 0px' }
-      )
+      );
 
-      observer.observe(sentinel)
-      return () => observer.disconnect()
-   }, [loadNextPage, nextPageURL])
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+   }, [loadNextPage, nextPageURL]);
 
    return (
       <section className="photo-browser" aria-label="Search photos">
-         <div className="photo-browser__controls">
+         {/* <div className="photo-browser__controls">
             <label className="photo-browser__search">
                <span className="photo-browser__label">Search photos</span>
                <input
@@ -124,7 +127,7 @@ export function SearchableGallery({
                placeholder="Tag, location, date, type…"
                />
             </label>
-         </div>
+         </div> */}
 
          {children}
 
@@ -165,5 +168,5 @@ export function SearchableGallery({
             </section>
          ) : null}
       </section>
-   )
+   );
 }
