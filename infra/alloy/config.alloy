@@ -1,0 +1,62 @@
+logging {
+	level  = "info"
+	format = "logfmt"
+}
+
+discovery.docker "prod" {
+	host = "unix:///var/run/docker.sock"
+}
+
+// Keep this collector scoped to the Compose project on this host. The Docker
+// socket may expose containers belonging to other applications as well.
+discovery.relabel "prod" {
+	targets = discovery.docker.prod.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		regex         = "photo-portfolio-prod"
+		action        = "keep"
+	}
+}
+
+// These rules turn Docker metadata into Loki labels on each log entry.
+discovery.relabel "logs" {
+	targets = []
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+}
+
+loki.source.docker "prod" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.relabel.prod.output
+	labels        = {"environment" = "production", "job" = "docker"}
+	relabel_rules = discovery.relabel.logs.rules
+	forward_to    = [loki.write.remote.receiver]
+}
+
+loki.write "remote" {
+	external_labels = {
+		"host" = sys.env("LOKI_HOST_LABEL"),
+	}
+
+	endpoint {
+		url       = sys.env("LOKI_URL")
+		tenant_id = sys.env("LOKI_TENANT_ID")
+
+		// Leave the credentials empty for an unauthenticated Loki endpoint. Set
+		// LOKI_USERNAME and LOKI_PASSWORD for a Basic Auth protected endpoint.
+		basic_auth {
+			username = sys.env("LOKI_USERNAME")
+			password = sys.env("LOKI_PASSWORD")
+		}
+	}
+}

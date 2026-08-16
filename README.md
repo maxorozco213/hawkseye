@@ -58,7 +58,8 @@ Both `.env` and `config/album-access.json` are ignored intentionally; never
 commit either file or paste their real contents into issues or logs.
 
 For manual production deployment, also set the three immutable image
-references and the host path mounted into the generator:
+references, the host path mounted into the generator, and the remote Loki push
+URL:
 
 ```dotenv
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:...
@@ -66,6 +67,11 @@ PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha25
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:...
 PHOTO_IMPORT_DIRECTORY=/absolute/path/to/photo-portfolio/imports
 GENERATOR_LOG_LEVEL=info
+LOKI_URL=https://loki.example.com/loki/api/v1/push
+LOKI_HOST_LABEL=photo-portfolio-prod
+# LOKI_TENANT_ID=photo-portfolio-prod
+# LOKI_USERNAME=replace-me
+# LOKI_PASSWORD=replace-me
 ```
 
 ## Development
@@ -169,11 +175,19 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:
 ```
 
 Production runs Nginx (`frontend`) in front of the Astro Node SSR service
-(`astro`), Go API (`backend`), Sharp generator, Postgres, Garage, and
-Cloudflare Tunnel. Cloudflare reaches Nginx at `frontend:4321`; Nginx proxies
-HTML requests to Astro at `astro:4321`. There is no static generation,
+(`astro`), Go API (`backend`), Sharp generator, Postgres, Garage, Grafana Alloy,
+and Cloudflare Tunnel. Cloudflare reaches Nginx at `frontend:4321`; Nginx
+proxies HTML requests to Astro at `astro:4321`. There is no static generation,
 photo bundle, or `static_site` volume. Astro renders the existing active
 catalog immediately while the generator reconciles the import directory.
+
+Alloy reads Docker container logs through the host Docker socket, keeps its log
+positions in the `alloy_data` volume, and sends only containers from the
+`photo-portfolio-prod` Compose project to the full Loki push URL in `LOKI_URL`.
+Use HTTPS or a private network for the remote endpoint. Set the optional tenant
+and Basic Auth variables when the Loki deployment requires them. The Docker
+socket is equivalent to host-level Docker control, so keep the Alloy service
+and its Loki credentials limited to this trusted production host.
 
 Production Compose includes Fedora/SELinux volume labels because production
 runs on Fedora CoreOS. Local Fedora development keeps its separate
