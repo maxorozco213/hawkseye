@@ -31,10 +31,12 @@ manually when validating a deployment change.
 Production uses `docker-compose.prod.yml` on Fedora CoreOS. The `frontend`
 service is Nginx on port `4321`; it proxies to the Astro SSR `astro` service,
 also on port `4321`. Cloudflare Tunnel must target `http://frontend:4321`.
-Go, Postgres, Garage, and the Sharp generator stay on the Compose network.
+Go, Postgres, Garage, the Sharp generator, and Grafana Alloy stay on the
+Compose network. Alloy reads the host Docker socket and forwards this Compose
+project's container logs to the remote Loki push URL in `LOKI_URL`.
 
-For a manual deployment, put the three image references and
-`PHOTO_IMPORT_DIRECTORY` in the remote `.env`, then run:
+For a manual deployment, put the three image references,
+`PHOTO_IMPORT_DIRECTORY`, and `LOKI_URL` in the remote `.env`, then run:
 
 ```bash
 ./scripts/prod-docker-up.sh --pull
@@ -93,6 +95,11 @@ Generator logs are structured JSON. `GENERATOR_LOG_LEVEL=info` reports
 startup, watcher readiness, target scopes, progress, publication, and errors.
 Set `GENERATOR_LOG_LEVEL=debug` in the deployment environment and recreate the
 generator for per-photo scan, media reuse/upload, and database-stage events.
+
+Alloy stores Docker log read positions in the `alloy_data` volume. Keep that
+volume across deployments so a collector restart can resume from its previous
+positions. Check `docker compose -f docker-compose.prod.yml logs alloy` if the
+remote Loki endpoint is unreachable or rejects authentication.
 
 ## CPU compatibility and warning suppression
 

@@ -39,6 +39,7 @@ func main() {
 
 	dbRepo, closeDB := connectPostgres(ctx, cfg, rootLogger)
 	defer closeDB()
+	
 	if _, connected := dbRepo.(*postgres.Repository); connected {
 		warnMissingAccessAlbums(ctx, accessConfig, dbRepo, rootLogger)
 	}

@@ -112,6 +112,30 @@ services:
       frontend:
         condition: service_healthy
 
+  alloy:
+    image: grafana/alloy:v1.18.0
+    restart: unless-stopped
+    # Fedora CoreOS otherwise blocks container_t from connecting to the host
+    # Docker socket. The socket itself already grants Docker API privileges.
+    security_opt:
+      - label=disable
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      LOKI_URL: ${LOKI_URL:?Set LOKI_URL in the deployment environment}
+      LOKI_TENANT_ID: ${LOKI_TENANT_ID:-}
+      LOKI_USERNAME: ${LOKI_USERNAME:-}
+      LOKI_PASSWORD: ${LOKI_PASSWORD:?LOKI_PASSWORD is required}
+      LOKI_HOST_LABEL: ${LOKI_HOST_LABEL:-photo-portfolio-prod}
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro,Z
+      - alloy_data:/var/lib/alloy/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -158,3 +182,4 @@ volumes:
   auth_db_data:
   garage_data:
   generator_state:
+  alloy_data:

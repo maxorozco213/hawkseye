@@ -35,6 +35,15 @@ run_docker() {
     if [[ -v PHOTO_PORTFOLIO_FRONTEND_IMAGE ]]; then
       forwarded_env+=("PHOTO_PORTFOLIO_FRONTEND_IMAGE=$PHOTO_PORTFOLIO_FRONTEND_IMAGE")
     fi
+    if [[ -v LOKI_URL ]]; then
+      forwarded_env+=("LOKI_URL=$LOKI_URL")
+    fi
+    if [[ -v LOKI_TENANT_ID ]]; then
+      forwarded_env+=("LOKI_TENANT_ID=$LOKI_TENANT_ID")
+    fi
+    if [[ -v LOKI_HOST_LABEL ]]; then
+      forwarded_env+=("LOKI_HOST_LABEL=$LOKI_HOST_LABEL")
+    fi
     sudo -n env "${forwarded_env[@]}" docker "$@"
     return
   fi
@@ -68,9 +77,9 @@ compose config --quiet
 
 if [[ "$pull_images" -eq 1 ]]; then
   echo "Pulling production images..."
-  compose pull backend generator frontend astro
+  compose pull backend generator frontend astro alloy
 else
-  compose pull frontend
+  compose pull frontend alloy
   echo "Building production images..."
   compose build backend generator astro
 fi
@@ -81,10 +90,10 @@ compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 echo "Starting the generator in the background..."
 compose up -d --no-build --no-deps --force-recreate generator
 
-echo "Starting the tunnel..."
-compose up -d --no-build --remove-orphans cloudflared
+echo "Starting the log collector and tunnel..."
+compose up -d --no-build --remove-orphans alloy cloudflared
 
-for service in backend frontend astro generator cloudflared; do
+for service in backend frontend astro generator alloy cloudflared; do
   container=$(compose ps -q "$service")
   if [[ -z "$container" || "$(run_docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
@@ -94,5 +103,5 @@ for service in backend frontend astro generator cloudflared; do
   fi
 done
 
-compose ps frontend astro backend generator cloudflared
-echo "Deployment verified: Nginx, Astro SSR frontend, Go API, and Sharp generator are running."
+compose ps frontend astro backend generator alloy cloudflared
+echo "Deployment verified: Nginx, Astro SSR frontend, Go API, Sharp generator, Alloy, and the tunnel are running."
