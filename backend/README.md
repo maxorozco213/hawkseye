@@ -32,9 +32,9 @@ Every route except `/healthz` and `/access/*` requires authentication. The
 `SITE_PASSWORD` cookie and `X-Portfolio-Password` header retain unrestricted
 operator access. Passwords from `album-access.json` receive an HTTP-only,
 30-day cookie that can read only portfolio pages, pagination, and authorized
-media. Album grants are exact: parent albums are navigation-only and child
-albums must be listed separately. All authenticated visitors can view the
-complete featured gallery and open its original media.
+media. Each album grant includes that path and its descendants; ancestors are
+visible only for navigation. All authenticated visitors can view and open the
+complete featured gallery.
 
 The browser login allows five attempts per client every five minutes. In the
 production Cloudflare deployment, the client key comes from
@@ -92,18 +92,20 @@ The JSON file contains plaintext passwords. Keep it outside version control,
 limit host access to the deployment user/group, and use unique generated
 passwords rather than the placeholders above.
 
-Each album path grants only that exact filesystem album. Restart the backend
-after changing grants. `SITE_PASSWORD` remains the unrestricted owner and
+Each album path grants that filesystem album subtree. Restart the backend after
+changing grants. `SITE_PASSWORD` remains the unrestricted owner and
 generator/admin credential. A grant with `allAlbums: true` and no `albums`
 gets read-only access to the complete portfolio and media, but does not get
 operator or generator routes. Production adds `${HOST_GID:-1000}` to the backend
 container so its non-root process can read the group-protected file; set
 `HOST_GID` when the deployment user's primary group uses another numeric ID.
 Scoped album, search, cover, count, and photo-page queries apply these paths in
-Postgres before pagination; authorization never depends on frontend filtering.
-After PostgreSQL connects, startup logs a warning for each configured exact
-album path that is absent from the active catalog. Missing paths do not prevent
-startup, so album imports and renames can be deployed independently.
+Postgres before pagination. Counts and covers include only photos inside a
+granted subtree, including when they are shown on a navigation ancestor;
+authorization never depends on frontend filtering. After PostgreSQL connects,
+startup logs a warning for each configured album path that is absent from the
+active catalog. Missing paths do not prevent startup, so album imports and
+renames can be deployed independently.
 
 A grant with `"homeOnly": true` must omit `albums`. It can load only the home
 portfolio payload and featured original/thumbnail media; album, search, and

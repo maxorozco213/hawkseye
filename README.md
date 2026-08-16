@@ -270,9 +270,9 @@ directory and file manually using the schema documented in `backend/README.md`.
 Browser cookies are signed with the independent, required
 `ACCESS_COOKIE_SECRET`; it must be at least 32 characters and remain stable
 across backend restarts.
-Each listed path grants one exact filesystem album, while parents remain
-visible only for navigation and children require their own grants. Every
-authenticated visitor can view and open the complete featured selection.
+Each listed path grants that filesystem album and all of its descendants,
+while ancestors remain visible only for navigation. Every authenticated
+visitor can view and open the complete featured selection.
 Set `"homeOnly": true` on a grant with no `albums` to expose only that featured
 home selection and hide the portfolio navigation.
 Set `"allAlbums": true` on a grant with no `albums` to create a separate
@@ -289,7 +289,7 @@ frontend never reads the password file or performs the authorization query.
 | --- | --- | --- |
 | Import directory | `imports/client-photos/photo.jpg` | Source folder scanned by the generator |
 | Catalog album path | `client-photos` | Normalized value in `albums.path` and `photos.filesystem_album_path` |
-| Access grant | `"albums": ["client-photos"]` | Exact album permission for a scoped password |
+| Access grant | `"albums": ["client-photos"]` | Album-subtree permission for a scoped password |
 | All-albums grant | `"allAlbums": true` | Portfolio-wide read/media access without admin access |
 | Runtime principal | `albums = {"client-photos"}` | Backend authorization state carried by the access cookie |
 | Frontend response | `albums`, `children`, `photos`, `showNavigation` | Already-filtered data Astro renders |
@@ -308,9 +308,11 @@ flowchart LR
 
 `albums` values are folder paths, not absolute filesystem paths, URLs, or
 photo filenames. For example, `imports/client-photos/2026/photo.jpg` becomes
-`client-photos/2026`. A parent path may be returned for navigation when a child
-is granted, but it does not grant access to the parent's photos. `featured.json`
-is separate: it selects home-page photos and does not define album grants.
+`client-photos/2026`; granting `client-photos` includes that descendant. If only
+`client-photos/2026` is granted, `client-photos` may be returned for navigation
+but its other photos and children remain hidden. Scoped ancestor counts and
+covers are derived only from permitted photos. `featured.json` is separate: it
+selects home-page photos and does not define album grants.
 
 Astro portfolio pages are `/`, `/albums/`, nested `/albums/.../`, and the
 legacy `/search` redirect. Go serves the filtered catalog API at
