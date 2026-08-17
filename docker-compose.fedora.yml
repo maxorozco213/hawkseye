@@ -18,6 +18,10 @@ services:
       - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
       - generator_state:/state
 
+  alloy:
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro,Z
+
   garage:
     volumes:
       - garage_data:/var/lib/garage

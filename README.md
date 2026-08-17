@@ -97,6 +97,19 @@ The generator emits structured JSON. `info` reports lifecycle, targeted scope,
 scan/generation progress, publication, and failures. Set
 `GENERATOR_LOG_LEVEL=debug` for per-photo scan, media, and staging events.
 
+Local Alloy log collection is opt-in so normal development does not require a
+Loki instance. To enable it, point `LOKI_URL` at the full Loki push endpoint
+and start the `observability` Compose profile:
+
+```bash
+LOKI_URL=http://host.docker.internal:3100/loki/api/v1/push \
+COMPOSE_PROFILES=observability ./scripts/docker-up.sh --build -d
+```
+
+The local collector filters for the `photo-portfolio-dev` Compose project and
+uses the same optional tenant and Basic Auth variables as production. Its
+default URL assumes Loki is listening on port `3100` on the Docker host.
+
 ## How photo sync works
 
 The import tree is the source of truth. A host-side transfer (normally `rsync`

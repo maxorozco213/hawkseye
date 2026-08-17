@@ -3,18 +3,18 @@ logging {
 	format = "logfmt"
 }
 
-discovery.docker "prod" {
+discovery.docker "containers" {
 	host = "unix:///var/run/docker.sock"
 }
 
-// Keep this collector scoped to the Compose project on this host. The Docker
-// socket may expose containers belonging to other applications as well.
-discovery.relabel "prod" {
-	targets = discovery.docker.prod.targets
+// Keep this collector scoped to the configured Compose project on this host.
+// The Docker socket may expose containers belonging to other applications.
+discovery.relabel "compose" {
+	targets = discovery.docker.containers.targets
 
 	rule {
 		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
-		regex         = "photo-portfolio-prod"
+		regex         = sys.env("ALLOY_DOCKER_PROJECT")
 		action        = "keep"
 	}
 }
@@ -35,10 +35,10 @@ discovery.relabel "logs" {
 	}
 }
 
-loki.source.docker "prod" {
+loki.source.docker "compose" {
 	host          = "unix:///var/run/docker.sock"
-	targets       = discovery.relabel.prod.output
-	labels        = {"environment" = "production", "job" = "docker"}
+	targets       = discovery.relabel.compose.output
+	labels        = {"environment" = sys.env("ALLOY_ENVIRONMENT"), "job" = "docker"}
 	relabel_rules = discovery.relabel.logs.rules
 	forward_to    = [loki.write.remote.receiver]
 }

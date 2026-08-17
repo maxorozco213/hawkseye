@@ -126,6 +126,8 @@ services:
       - --disable-reporting
       - /etc/alloy/config.alloy
     environment:
+      ALLOY_DOCKER_PROJECT: ${ALLOY_DOCKER_PROJECT:-photo-portfolio-prod}
+      ALLOY_ENVIRONMENT: ${ALLOY_ENVIRONMENT:-production}
       LOKI_URL: ${LOKI_URL:?Set LOKI_URL in the deployment environment}
       LOKI_TENANT_ID: ${LOKI_TENANT_ID:-}
       LOKI_USERNAME: ${LOKI_USERNAME:-}
