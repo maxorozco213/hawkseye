@@ -80,7 +80,6 @@ services:
     restart: unless-stopped
 
   alloy:
-    profiles: ["observability"]
     image: grafana/alloy:v1.18.0
     restart: unless-stopped
     # The Docker socket is equivalent to host-level Docker control.
@@ -97,11 +96,9 @@ services:
     environment:
       ALLOY_DOCKER_PROJECT: ${ALLOY_DOCKER_PROJECT:-photo-portfolio-dev}
       ALLOY_ENVIRONMENT: ${ALLOY_ENVIRONMENT:-development}
-      LOKI_URL: ${LOKI_URL:-http://host.docker.internal:3100/loki/api/v1/push}
-      LOKI_TENANT_ID: ${LOKI_TENANT_ID:-}
-      LOKI_USERNAME: ${LOKI_USERNAME:-}
-      LOKI_PASSWORD: ${LOKI_PASSWORD:-}
-      LOKI_HOST_LABEL: ${LOKI_HOST_LABEL:-photo-portfolio-dev}
+      SYSTEM_HEALTH_HUB_CONNECTION_URL: ${SYSTEM_HEALTH_HUB_CONNECTION_URL:-http://host.docker.internal:5000/api/ingest/loki}
+      SYSTEM_HEALTH_HUB_API_KEY: ${SYSTEM_HEALTH_HUB_API_KEY:-}
+      ALLOY_HOST_LABEL: ${ALLOY_HOST_LABEL:-photo-portfolio-dev}
     volumes:
       - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - alloy_data:/var/lib/alloy/data

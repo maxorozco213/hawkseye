@@ -33,10 +33,12 @@ service is Nginx on port `4321`; it proxies to the Astro SSR `astro` service,
 also on port `4321`. Cloudflare Tunnel must target `http://frontend:4321`.
 Go, Postgres, Garage, the Sharp generator, and Grafana Alloy stay on the
 Compose network. Alloy reads the host Docker socket and forwards this Compose
-project's container logs to the remote Loki push URL in `LOKI_URL`.
+project's container logs to the connection URL in
+`SYSTEM_HEALTH_HUB_CONNECTION_URL` using `SYSTEM_HEALTH_HUB_API_KEY`.
 
 For a manual deployment, put the three image references,
-`PHOTO_IMPORT_DIRECTORY`, and `LOKI_URL` in the remote `.env`, then run:
+`PHOTO_IMPORT_DIRECTORY`, `SYSTEM_HEALTH_HUB_CONNECTION_URL`, and
+`SYSTEM_HEALTH_HUB_API_KEY` in the remote `.env`, then run:
 
 ```bash
 ./scripts/prod-docker-up.sh --pull

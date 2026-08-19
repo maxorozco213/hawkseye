@@ -51,6 +51,7 @@ describe('Astro components', () => {
       const html = await container.renderToString(HawkDrawing)
 
       expect(html).toMatch(/src="\/hawk-line-art\.svg\?animation=\d+"/)
+      expect(html).not.toContain('prefers-reduced-motion')
    })
 
    it('renders album details with an accessible missing-cover fallback', async () => {

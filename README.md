@@ -67,11 +67,9 @@ PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha25
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:...
 PHOTO_IMPORT_DIRECTORY=/absolute/path/to/photo-portfolio/imports
 GENERATOR_LOG_LEVEL=info
-LOKI_URL=https://loki.example.com/loki/api/v1/push
-LOKI_HOST_LABEL=photo-portfolio-prod
-# LOKI_TENANT_ID=photo-portfolio-prod
-# LOKI_USERNAME=replace-me
-# LOKI_PASSWORD=replace-me
+SYSTEM_HEALTH_HUB_CONNECTION_URL=https://health.example.com/api/ingest/loki
+SYSTEM_HEALTH_HUB_API_KEY=replace-me
+ALLOY_HOST_LABEL=photo-portfolio-prod
 ```
 
 ## Development
@@ -98,17 +96,20 @@ scan/generation progress, publication, and failures. Set
 `GENERATOR_LOG_LEVEL=debug` for per-photo scan, media, and staging events.
 
 Local Alloy log collection is opt-in so normal development does not require a
-Loki instance. To enable it, point `LOKI_URL` at the full Loki push endpoint
-and start the `observability` Compose profile:
+remote Loki instance. To enable it, point `SYSTEM_HEALTH_HUB_CONNECTION_URL`
+at the SystemHealthHub Loki-compatible ingestion endpoint and start the
+`observability` Compose profile:
 
 ```bash
-LOKI_URL=http://host.docker.internal:3100/loki/api/v1/push \
+SYSTEM_HEALTH_HUB_CONNECTION_URL=http://host.docker.internal:5000/api/ingest/loki \
+SYSTEM_HEALTH_HUB_API_KEY=local-test-key \
 COMPOSE_PROFILES=observability ./scripts/docker-up.sh --build -d
 ```
 
 The local collector filters for the `photo-portfolio-dev` Compose project and
-uses the same optional tenant and Basic Auth variables as production. Its
-default URL assumes Loki is listening on port `3100` on the Docker host.
+uses the System Health Hub API key as a bearer token. Its default URL targets
+the hub ingestion endpoint on port `5000` of the Docker host. The hub stores
+frontend, backend, generator, and other Docker services as separate streams.
 
 ## How photo sync works
 
@@ -196,11 +197,11 @@ catalog immediately while the generator reconciles the import directory.
 
 Alloy reads Docker container logs through the host Docker socket, keeps its log
 positions in the `alloy_data` volume, and sends only containers from the
-`photo-portfolio-prod` Compose project to the full Loki push URL in `LOKI_URL`.
-Use HTTPS or a private network for the remote endpoint. Set the optional tenant
-and Basic Auth variables when the Loki deployment requires them. The Docker
-socket is equivalent to host-level Docker control, so keep the Alloy service
-and its Loki credentials limited to this trusted production host.
+`photo-portfolio-prod` Compose project to the connection URL in
+`SYSTEM_HEALTH_HUB_CONNECTION_URL`. Use HTTPS or a private network for the
+remote endpoint. The Docker socket is equivalent to host-level Docker control,
+so keep the Alloy service and its System Health Hub API key limited to this
+trusted production host.
 
 Production Compose includes Fedora/SELinux volume labels because production
 runs on Fedora CoreOS. Local Fedora development keeps its separate
