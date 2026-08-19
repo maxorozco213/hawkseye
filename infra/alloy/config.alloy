@@ -20,7 +20,7 @@ discovery.relabel "compose" {
 }
 
 // These rules turn Docker metadata into Loki labels on each log entry.
-discovery.relabel "logs" {
+	discovery.relabel "logs" {
 	targets = []
 
 	rule {
@@ -32,6 +32,27 @@ discovery.relabel "logs" {
 		source_labels = ["__meta_docker_container_name"]
 		regex         = "/(.*)"
 		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "frontend|astro"
+		target_label  = "stream"
+		replacement   = "frontend"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "backend"
+		target_label  = "stream"
+		replacement   = "backend"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "generator"
+		target_label  = "stream"
+		replacement   = "generator"
 	}
 }
 
@@ -45,18 +66,15 @@ loki.source.docker "compose" {
 
 loki.write "remote" {
 	external_labels = {
-		"host" = sys.env("LOKI_HOST_LABEL"),
+		"host" = sys.env("ALLOY_HOST_LABEL"),
 	}
 
 	endpoint {
-		url       = sys.env("LOKI_URL")
-		tenant_id = sys.env("LOKI_TENANT_ID")
+		url = sys.env("SYSTEM_HEALTH_HUB_CONNECTION_URL")
 
-		// Leave the credentials empty for an unauthenticated Loki endpoint. Set
-		// LOKI_USERNAME and LOKI_PASSWORD for a Basic Auth protected endpoint.
-		basic_auth {
-			username = sys.env("LOKI_USERNAME")
-			password = sys.env("LOKI_PASSWORD")
+		authorization {
+			type        = "Bearer"
+			credentials = sys.env("SYSTEM_HEALTH_HUB_API_KEY")
 		}
 	}
 }

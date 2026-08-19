@@ -128,11 +128,9 @@ services:
     environment:
       ALLOY_DOCKER_PROJECT: ${ALLOY_DOCKER_PROJECT:-photo-portfolio-prod}
       ALLOY_ENVIRONMENT: ${ALLOY_ENVIRONMENT:-production}
-      LOKI_URL: ${LOKI_URL:?Set LOKI_URL in the deployment environment}
-      LOKI_TENANT_ID: ${LOKI_TENANT_ID:-}
-      LOKI_USERNAME: ${LOKI_USERNAME:-}
-      LOKI_PASSWORD: ${LOKI_PASSWORD:?LOKI_PASSWORD is required}
-      LOKI_HOST_LABEL: ${LOKI_HOST_LABEL:-photo-portfolio-prod}
+      SYSTEM_HEALTH_HUB_CONNECTION_URL: ${SYSTEM_HEALTH_HUB_CONNECTION_URL:?Set SYSTEM_HEALTH_HUB_CONNECTION_URL in the deployment environment}
+      SYSTEM_HEALTH_HUB_API_KEY: ${SYSTEM_HEALTH_HUB_API_KEY:?Set SYSTEM_HEALTH_HUB_API_KEY in the deployment environment}
+      ALLOY_HOST_LABEL: ${ALLOY_HOST_LABEL:-photo-portfolio-prod}
     volumes:
       - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro,Z
       - alloy_data:/var/lib/alloy/data

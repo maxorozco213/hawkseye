@@ -35,14 +35,11 @@ run_docker() {
     if [[ -v PHOTO_PORTFOLIO_FRONTEND_IMAGE ]]; then
       forwarded_env+=("PHOTO_PORTFOLIO_FRONTEND_IMAGE=$PHOTO_PORTFOLIO_FRONTEND_IMAGE")
     fi
-    if [[ -v LOKI_URL ]]; then
-      forwarded_env+=("LOKI_URL=$LOKI_URL")
+    if [[ -v SYSTEM_HEALTH_HUB_CONNECTION_URL ]]; then
+      forwarded_env+=("SYSTEM_HEALTH_HUB_CONNECTION_URL=$SYSTEM_HEALTH_HUB_CONNECTION_URL")
     fi
-    if [[ -v LOKI_TENANT_ID ]]; then
-      forwarded_env+=("LOKI_TENANT_ID=$LOKI_TENANT_ID")
-    fi
-    if [[ -v LOKI_HOST_LABEL ]]; then
-      forwarded_env+=("LOKI_HOST_LABEL=$LOKI_HOST_LABEL")
+    if [[ -v ALLOY_HOST_LABEL ]]; then
+      forwarded_env+=("ALLOY_HOST_LABEL=$ALLOY_HOST_LABEL")
     fi
     sudo -n env "${forwarded_env[@]}" docker "$@"
     return
