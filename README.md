@@ -111,6 +111,74 @@ uses the System Health Hub API key as a bearer token. Its default URL targets
 the hub ingestion endpoint on port `5000` of the Docker host. The hub stores
 frontend, backend, generator, and other Docker services as separate streams.
 
+## Local WSL publisher
+
+The existing production generator remains in place, and its normal watch-mode
+path is unchanged. A separate one-shot publisher can read the Windows photo
+library directly through WSL. Its default top-level scopes are `California`,
+`Family`, `Other`, `Travel`, and `Washington`. Other sibling folders, including
+`$Temp`, are not scanned unless they are explicitly added.
+
+The default command is read-only. It verifies the WSL path and prints a count
+for every included folder:
+
+```bash
+./scripts/publish-local-photos.sh
+```
+
+Add one or more top-level folders from the command line (quote names containing
+spaces):
+
+```bash
+publish-photos --add Oregon "New York"
+publish-photos
+```
+
+`--add` validates that each folder exists, saves the additions in the ignored
+`.local/publisher-directories` file, and exits without contacting the backend.
+The following `publish-photos` command is still a read-only inventory check.
+The original five scopes remain configured, duplicate additions are ignored,
+and no `.bashrc` edit is needed for future folders.
+
+The configured default root is:
+
+```text
+/mnt/c/path/to/photos
+```
+
+Override it with `LOCAL_PHOTO_ROOT` if the Windows library moves. Publisher
+state is stored in the ignored `.local/generator-state` directory by default.
+
+Publication is deliberately explicit and requires a backend URL that reaches
+the Go backend directly over a private network or SSH tunnel:
+
+```bash
+LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1 \
+  GENERATOR_BACKEND_URL=http://127.0.0.1:44000 \
+  ./scripts/publish-local-photos.sh --publish
+```
+
+`SITE_PASSWORD` is read from the environment or the ignored root `.env`; it is
+never printed. The publisher defaults to `GENERATOR_LOG_LEVEL=debug`, so it
+reports per-scope counts and per-photo scan, upload/reuse, and staging events.
+Before the first write it loads and preserves the current featured settings,
+then compares each remote scope with the local files. It refuses publication if
+any cataloged photo is missing locally. This local command is therefore for
+insertions and non-removing updates; it does not perform removals or renames.
+
+Only one generator may own a catalog scope. Keep the production generator's
+service definition and code, but pause that service before assigning the
+configured scopes to the WSL publisher and leave it paused while WSL remains
+authoritative.
+Otherwise a later production reconciliation against its older `/imports` tree
+could remove locally published entries. The additional
+`LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1` gate makes that handoff explicit; the
+script never stops or changes the production service itself.
+
+Do not expose `/private/v1/*` publicly. Establish the private tunnel separately
+and pass its loopback URL as `GENERATOR_BACKEND_URL`; this repository does not
+change production port bindings or ingress for the local publisher.
+
 ## How photo sync works
 
 The import tree is the source of truth. A host-side transfer (normally `rsync`

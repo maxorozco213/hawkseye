@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
+import { BackendClient, type PublishSettings } from './backend-client.js'
 import { PhotoGenerator } from './generator.js'
 import { sourceFingerprint } from './scanner.js'
 import type { CatalogPhoto, GeneratorConfig } from './types.js'
@@ -23,6 +24,7 @@ interface BackendFixture {
   generationScopes: string[]
   publishedSources: string[][]
   publishedFeaturedPaths: string[][]
+  publishedSettings: PublishSettings[]
   publishedAlbums: string[][]
   get catalog(): CatalogPhoto[]
   failNextPhotoStage: boolean
@@ -64,7 +66,13 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
   const generationScopes: string[] = []
   const publishedSources: string[][] = []
   const publishedFeaturedPaths: string[][] = []
+  const publishedSettings: PublishSettings[] = []
   const publishedAlbums: string[][] = []
+  let currentSettings: PublishSettings = {
+    title: 'Featured',
+    subtitle: 'A little bit of this, a little bit of that.',
+    photos: [],
+  }
   let activeGenerationScope = ''
   let failNextPhotoStage = false
   let stagedAlbums = new Set<string>()
@@ -73,6 +81,12 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const requestURL = new URL(request.url || '/', 'http://fixture')
     const segments = requestURL.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+
+    if (segments.join('/') === 'api/v1/portfolio/home' && request.method === 'GET') {
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({ settings: currentSettings, photos: [] }))
+      return
+    }
 
     if (segments.join('/') === 'private/v1/catalog/photos' && request.method === 'GET') {
       const directory = requestURL.searchParams.get('directory') || ''
@@ -144,7 +158,7 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
         return
       }
       if (request.method === 'POST' && action === 'publish') {
-        const payload = JSON.parse(Buffer.concat(chunks).toString()) as { photos?: unknown }
+        const payload = JSON.parse(Buffer.concat(chunks).toString()) as PublishSettings
         const inScope = (sourcePath: string) => activeGenerationScope === ''
           ? true
           : activeGenerationScope === '.'
@@ -154,6 +168,8 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
           ? [...stagedPhotos.values()]
           : [...catalog.filter((photo) => !inScope(photo.sourcePath || '')), ...stagedPhotos.values()]
         publishedSources.push([...stagedPhotos.values()].map((photo) => photo.sourcePath || '').sort())
+        currentSettings = payload
+        publishedSettings.push(payload)
         publishedFeaturedPaths.push(Array.isArray(payload.photos)
           ? payload.photos.filter((entry): entry is string => typeof entry === 'string')
           : [])
@@ -183,6 +199,7 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     generationScopes,
     publishedSources,
     publishedFeaturedPaths,
+    publishedSettings,
     publishedAlbums,
     get catalog() { return catalog },
     get failNextPhotoStage() { return failNextPhotoStage },
@@ -216,6 +233,18 @@ async function fixture() {
 }
 
 describe('PhotoGenerator', () => {
+  it('loads the existing site settings for a local publisher preflight', async () => {
+    const { config } = await fixture()
+
+    const settings = await new BackendClient(config).siteSettings()
+
+    expect(settings).toEqual({
+      title: 'Featured',
+      subtitle: 'A little bit of this, a little bit of that.',
+      photos: [],
+    })
+  })
+
   it('publishes ordered configured paths and skips invalid neighboring entries', async () => {
     const { backend, config, directory } = await fixture()
     await mkdir(join(directory, 'Walla Walla, WA'))
@@ -252,6 +281,19 @@ describe('PhotoGenerator', () => {
     expect(backend.counters.originalUploads).toBe(originalUploads)
     expect(backend.counters.thumbnailUploads).toBe(thumbnailUploads)
     expect(backend.catalog.filter((photo) => photo.sourcePath === 'portraits/person.jpg')).toHaveLength(1)
+  })
+
+  it('preserves supplied site settings without changing normal generator defaults', async () => {
+    const { backend, config } = await fixture()
+    const settings: PublishSettings = {
+      title: 'Current selection',
+      subtitle: 'Keep this text.',
+      photos: ['outside-this-scope/photo.jpg', 'lake.jpg'],
+    }
+
+    await new PhotoGenerator(config).reconcile(['.'], settings)
+
+    expect(backend.publishedSettings.at(-1)).toEqual(settings)
   })
 
   it('treats a featured directory as an ordinary album and ignores sidecar flags', async () => {

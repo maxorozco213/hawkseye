@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
-import { BackendClient } from './backend-client.js'
+import { BackendClient, type PublishSettings } from './backend-client.js'
 import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
 import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
 import {
@@ -208,13 +208,21 @@ export class PhotoGenerator {
       : new Set()
   }
 
-  async reconcile(targetDirectories?: string[]): Promise<{ changed: boolean; photos: number; generationID?: string }> {
+  async reconcile(
+    targetDirectories?: string[],
+    preservedSettings?: PublishSettings,
+  ): Promise<{ changed: boolean; photos: number; generationID?: string }> {
     if (!existsSync(this.config.imageDirectory)) {
       throw new Error(`Image directory does not exist: ${this.config.imageDirectory}`)
     }
     await mkdir(this.config.stateDirectory, { recursive: true })
     const state = await loadState(this.stateFile)
-    const featuredConfig = await readFeaturedConfig(this.config.imageDirectory, this.logger)
+    const featuredConfig = preservedSettings
+      ? {
+          paths: preservedSettings.photos,
+          fingerprint: createHash('sha256').update(JSON.stringify(preservedSettings)).digest('hex'),
+        }
+      : await readFeaturedConfig(this.config.imageDirectory, this.logger)
     const configuredFeaturedPaths = featuredConfig.paths
     this.logger.info('reconcile-start', {
       mode: targetDirectories ? 'targeted' : 'automatic',
@@ -247,12 +255,14 @@ export class PhotoGenerator {
     const previousStatePhotos = Object.values(state.photos)
     const plans = await this.buildPlans(scopes, state)
     const desired = this.desiredPhotos(state, plans)
-    const featuredPaths = selectKnownFeaturedPaths(
-      configuredFeaturedPaths,
-      new Set(desired.keys()),
-      this.config.imageDirectory,
-      this.logger,
-    )
+    const featuredPaths = preservedSettings
+      ? preservedSettings.photos
+      : selectKnownFeaturedPaths(
+          configuredFeaturedPaths,
+          new Set(desired.keys()),
+          this.config.imageDirectory,
+          this.logger,
+        )
     const oldRecords = [
       ...previousStatePhotos,
       ...plans.flatMap((plan) => plan.catalog),
@@ -315,7 +325,15 @@ export class PhotoGenerator {
           albums: albumPaths.size,
         })
 
-        await this.client.publish(plan.generationID, featuredPaths)
+        if (preservedSettings) {
+          await this.client.publishWithSettings(plan.generationID, {
+            title: preservedSettings.title,
+            subtitle: preservedSettings.subtitle,
+            photos: featuredPaths,
+          })
+        } else {
+          await this.client.publish(plan.generationID, featuredPaths)
+        }
         this.logger.info('generation-published', {
           scopePath: plan.scopePath,
           generationID: plan.generationID,
