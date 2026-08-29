@@ -16,7 +16,7 @@ Usage:
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
 
   --check    Read-only inventory of the configured Windows photo folders (default).
-  --publish  Run the existing generator once for every configured folder.
+  --publish  Open the production SSH tunnel and run the generator once.
   --add      Persist additional top-level folders locally without publishing.
 
 Quote directory names containing spaces. The five original folders always remain
@@ -202,12 +202,59 @@ if [[ -z ${SITE_PASSWORD:-} ]]; then
   exit 1
 fi
 if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
-  GENERATOR_BACKEND_URL=$(read_env_value GENERATOR_BACKEND_URL || true)
-fi
-if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
-  echo "GENERATOR_BACKEND_URL is required for --publish." >&2
-  echo "Use a private or SSH-forwarded backend URL; do not expose /private/v1 publicly." >&2
-  exit 1
+  for command in ssh tailscale; do
+    if ! command -v "$command" >/dev/null 2>&1; then
+      echo "Required command is missing: $command" >&2
+      exit 1
+    fi
+  done
+
+  ssh_target=${LOCAL_PUBLISH_SSH_TARGET:-deploy@portfolio-host}
+  local_backend_port=${LOCAL_PUBLISH_LOCAL_PORT:-44000}
+  remote_backend_port=${LOCAL_PUBLISH_REMOTE_PORT:-44000}
+  for port in "$local_backend_port" "$remote_backend_port"; do
+    if [[ ! "$port" =~ ^[0-9]+$ ]] || ((10#$port < 1 || 10#$port > 65535)); then
+      echo "Publisher SSH ports must be integers from 1 through 65535: $port" >&2
+      exit 1
+    fi
+  done
+
+  tunnel_directory=$(mktemp -d "${TMPDIR:-/tmp}/photo-publish-ssh.XXXXXX")
+  tunnel_socket="$tunnel_directory/control"
+  tunnel_started=0
+  cleanup_tunnel() {
+    if [[ "$tunnel_started" -eq 1 ]]; then
+      env -u SITE_PASSWORD ssh \
+        -S "$tunnel_socket" \
+        -o CanonicalizeHostname=no \
+        -o "ProxyCommand=tailscale nc %h %p" \
+        -O exit \
+        "$ssh_target" >/dev/null 2>&1 || true
+    fi
+    rm -f -- "$tunnel_socket"
+    rmdir -- "$tunnel_directory" 2>/dev/null || true
+  }
+  trap cleanup_tunnel EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  echo "Opening production SSH tunnel through $ssh_target"
+  env -u SITE_PASSWORD ssh \
+    -fNT \
+    -M \
+    -S "$tunnel_socket" \
+    -o ControlPersist=no \
+    -o CanonicalizeHostname=no \
+    -o ExitOnForwardFailure=yes \
+    -o "ProxyCommand=tailscale nc %h %p" \
+    -o ServerAliveInterval=30 \
+    -o ServerAliveCountMax=3 \
+    -L "127.0.0.1:$local_backend_port:127.0.0.1:$remote_backend_port" \
+    "$ssh_target"
+  tunnel_started=1
+  GENERATOR_BACKEND_URL="http://127.0.0.1:$local_backend_port"
+  echo "Production SSH tunnel is ready and will close when publication finishes."
 fi
 
 echo "  Backend: $GENERATOR_BACKEND_URL"

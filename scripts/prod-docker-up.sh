@@ -72,6 +72,9 @@ fi
 
 compose config --quiet
 
+echo "Stopping the production generator without removing its container or state..."
+compose stop generator
+
 if [[ "$pull_images" -eq 1 ]]; then
   echo "Pulling production images..."
   compose pull backend generator frontend astro alloy
@@ -84,13 +87,10 @@ fi
 echo "Starting Postgres, Garage, Go API, Nginx, and Astro SSR frontend..."
 compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 
-echo "Starting the generator in the background..."
-compose up -d --no-build --no-deps --force-recreate generator
-
 echo "Starting the log collector and tunnel..."
 compose up -d --no-build --remove-orphans alloy cloudflared
 
-for service in backend frontend astro generator alloy cloudflared; do
+for service in backend frontend astro alloy cloudflared; do
   container=$(compose ps -q "$service")
   if [[ -z "$container" || "$(run_docker inspect --format '{{.State.Running}}' "$container")" != "true" ]]; then
     echo "Deployment failed: $service is not running" >&2
@@ -100,5 +100,12 @@ for service in backend frontend astro generator alloy cloudflared; do
   fi
 done
 
-compose ps frontend astro backend generator alloy cloudflared
-echo "Deployment verified: Nginx, Astro SSR frontend, Go API, Sharp generator, Alloy, and the tunnel are running."
+generator_container=$(compose ps -a -q generator)
+if [[ -n "$generator_container" && "$(run_docker inspect --format '{{.State.Running}}' "$generator_container")" != "false" ]]; then
+  echo "Deployment failed: generator is still running" >&2
+  compose ps -a generator >&2 || true
+  exit 1
+fi
+
+compose ps -a frontend astro backend generator alloy cloudflared
+echo "Deployment verified: Nginx, Astro SSR frontend, Go API, Alloy, and the tunnel are running; the generator is stopped and retained."

@@ -26,7 +26,12 @@ async function run() {
   try {
     logger.debug('reconcile-trigger', { directories: directories ?? [] })
     const result = await generator.reconcile(directories)
-    logger.info('reconcile-complete', result)
+    logger.info('reconcile-complete', {
+      changed: result.changed,
+      photos: result.photos,
+      generationID: result.generationID,
+      uploadedOriginals: result.uploadedPhotos.length,
+    })
   } catch (error) {
     logger.error('reconcile-run-failed', errorFields(error))
   } finally {

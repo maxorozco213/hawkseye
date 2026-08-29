@@ -367,6 +367,7 @@ describe('PhotoGenerator', () => {
 
     const first = await new PhotoGenerator(config).reconcile()
     expect(first.changed).toBe(true)
+    expect(first.uploadedPhotos).toEqual(['lake.jpg'])
     expect(backend.counters.originalUploads).toBe(1)
     expect(backend.counters.thumbnailUploads).toBe(1)
     expect(backend.counters.publications).toBe(1)
@@ -375,6 +376,7 @@ describe('PhotoGenerator', () => {
     expect(stateDetails.size).toBeGreaterThan(0)
     const second = await new PhotoGenerator(config).reconcile()
     expect(second.changed).toBe(false)
+    expect(second.uploadedPhotos).toEqual([])
     expect(backend.counters.originalUploads).toBe(1)
     expect(backend.counters.thumbnailUploads).toBe(1)
     expect(backend.counters.publications).toBe(1)
@@ -469,6 +471,7 @@ describe('PhotoGenerator', () => {
     const result = await new PhotoGenerator(config).reconcile()
 
     expect(result.changed).toBe(true)
+    expect(result.uploadedPhotos).toEqual(['lake.jpg'])
     expect(backend.counters.originalUploads).toBe(2)
     expect(backend.counters.thumbnailUploads).toBe(2)
     expect(backend.counters.originalDeletes).toBe(1)
@@ -491,6 +494,7 @@ describe('PhotoGenerator', () => {
     const result = await new PhotoGenerator(config).reconcile()
 
     expect(result.changed).toBe(true)
+    expect(result.uploadedPhotos).toEqual([])
     expect(backend.counters.originalUploads).toBe(1)
     expect(backend.counters.thumbnailUploads).toBe(1)
     expect(backend.counters.originalDeletes).toBe(0)

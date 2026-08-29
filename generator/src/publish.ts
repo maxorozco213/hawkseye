@@ -21,6 +21,28 @@ export function missingCatalogPaths(localPaths: ReadonlySet<string>, catalogPath
   return catalogPaths.filter((path) => !localPaths.has(path))
 }
 
+export function formatUploadedPhotoSummary(sourcePaths: string[]) {
+  if (sourcePaths.length === 0) return ['New original uploads: none']
+
+  const uniqueSourcePaths = [...new Set(sourcePaths)].sort((left, right) =>
+    left.localeCompare(right),
+  )
+  const grouped = new Map<string, string[]>()
+  for (const sourcePath of uniqueSourcePaths) {
+    const separator = sourcePath.lastIndexOf('/')
+    const directory = separator < 0 ? '(root)' : sourcePath.slice(0, separator)
+    const filename = separator < 0 ? sourcePath : sourcePath.slice(separator + 1)
+    grouped.set(directory, [...(grouped.get(directory) ?? []), filename])
+  }
+
+  const lines = [`New original uploads (${uniqueSourcePaths.length}):`]
+  for (const [directory, filenames] of [...grouped].sort(([left], [right]) => left.localeCompare(right))) {
+    lines.push(`  ${directory} (${filenames.length})`)
+    for (const filename of filenames) lines.push(`    ${filename}`)
+  }
+  return lines
+}
+
 async function validateLocalTargets(root: string, targets: string[]) {
   for (const target of targets) {
     const details = await stat(join(root, target))
@@ -85,7 +107,13 @@ async function main() {
   await assertNoCatalogRemovals(config.imageDirectory, targets, client, logger)
 
   const result = await new PhotoGenerator(config).reconcile(targets, settings)
-  logger.info('local-publisher-complete', result)
+  for (const line of formatUploadedPhotoSummary(result.uploadedPhotos)) console.log(line)
+  logger.info('local-publisher-complete', {
+    changed: result.changed,
+    photos: result.photos,
+    generationID: result.generationID,
+    uploadedOriginals: result.uploadedPhotos.length,
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

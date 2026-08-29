@@ -211,7 +211,7 @@ export class PhotoGenerator {
   async reconcile(
     targetDirectories?: string[],
     preservedSettings?: PublishSettings,
-  ): Promise<{ changed: boolean; photos: number; generationID?: string }> {
+  ): Promise<{ changed: boolean; photos: number; generationID?: string; uploadedPhotos: string[] }> {
     if (!existsSync(this.config.imageDirectory)) {
       throw new Error(`Image directory does not exist: ${this.config.imageDirectory}`)
     }
@@ -249,7 +249,7 @@ export class PhotoGenerator {
         reason: 'no-divergence',
         photos: Object.keys(state.photos).length,
       })
-      return { changed: false, photos: Object.keys(state.photos).length }
+      return { changed: false, photos: Object.keys(state.photos).length, uploadedPhotos: [] }
     }
 
     const previousStatePhotos = Object.values(state.photos)
@@ -268,6 +268,7 @@ export class PhotoGenerator {
       ...plans.flatMap((plan) => plan.catalog),
     ]
     let activePlan: ScopePlan | undefined
+    const uploadedPhotos: string[] = []
 
     state.published = false
     state.lastError = undefined
@@ -287,7 +288,7 @@ export class PhotoGenerator {
 
         let stagedPhotos = 0
         for (const photo of plan.photos) {
-          await this.reconcileMedia(photo, state)
+          if (await this.reconcileMedia(photo, state)) uploadedPhotos.push(photo.sourceRelativePath)
           await this.client.stagePhoto(plan.generationID, photo.id, photoPayload(photo))
           const stagedState = photoState(photo)
           state.photos[photo.sourceRelativePath] = stagedState
@@ -372,6 +373,7 @@ export class PhotoGenerator {
         changed: true,
         photos: desired.size,
         generationID: plans.at(-1)?.generationID,
+        uploadedPhotos: [...new Set(uploadedPhotos)].sort((left, right) => left.localeCompare(right)),
       }
     } catch (error) {
       state.published = false
@@ -636,16 +638,19 @@ export class PhotoGenerator {
 
   private async reconcileMedia(photo: DiscoveredPhoto, state: GeneratorState) {
     const previous = state.photos[photo.sourceRelativePath]
+    let originalUploaded = false
     let originalAction = 'reused'
     if (photo.needsOriginalUpload) {
       if (!(await this.client.headOriginal(photo.originalKey))) {
         await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+        originalUploaded = true
         originalAction = 'uploaded'
       } else {
         originalAction = 'already-present'
       }
     } else if (!(previous?.originalUploaded ?? false) && !(await this.client.headOriginal(photo.originalKey))) {
       await this.client.uploadOriginal(photo.originalKey, await readFile(photo.sourcePath), photo.contentType)
+      originalUploaded = true
       originalAction = 'uploaded'
     } else if (!(previous?.originalUploaded ?? false)) {
       originalAction = 'already-present'
@@ -671,6 +676,7 @@ export class PhotoGenerator {
       original: originalAction,
       thumbnail: thumbnailAction,
     })
+    return originalUploaded
   }
 
   private async removeStaleObjects(oldRecords: Array<CatalogPhoto | GeneratorPhotoState>, current: GeneratorPhotoState[]) {

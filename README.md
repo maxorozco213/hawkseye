@@ -149,35 +149,41 @@ The configured default root is:
 Override it with `LOCAL_PHOTO_ROOT` if the Windows library moves. Publisher
 state is stored in the ignored `.local/generator-state` directory by default.
 
-Publication is deliberately explicit and requires a backend URL that reaches
-the Go backend directly over a private network or SSH tunnel:
+Publication is deliberately explicit. By default, the script opens an SSH
+tunnel to `deploy@portfolio-host`, publishes, and closes the tunnel before returning:
 
 ```bash
-LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1 \
-  GENERATOR_BACKEND_URL=http://127.0.0.1:44000 \
-  ./scripts/publish-local-photos.sh --publish
+LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1 ./scripts/publish-local-photos.sh --publish
 ```
 
 `SITE_PASSWORD` is read from the environment or the ignored root `.env`; it is
 never printed. The publisher defaults to `GENERATOR_LOG_LEVEL=debug`, so it
 reports per-scope counts and per-photo scan, upload/reuse, and staging events.
+After a successful run, it also prints the original files actually uploaded,
+grouped by their source directory; reused and already-present objects are omitted.
 Before the first write it loads and preserves the current featured settings,
 then compares each remote scope with the local files. It refuses publication if
 any cataloged photo is missing locally. This local command is therefore for
 insertions and non-removing updates; it does not perform removals or renames.
 
-Only one generator may own a catalog scope. Keep the production generator's
-service definition and code, but pause that service before assigning the
-configured scopes to the WSL publisher and leave it paused while WSL remains
+Only one generator may own a catalog scope. The production deployment wrapper
+stops the production generator without removing its container, image, service
+definition, or state volume, and leaves it stopped while WSL remains
 authoritative.
 Otherwise a later production reconciliation against its older `/imports` tree
 could remove locally published entries. The additional
 `LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1` gate makes that handoff explicit; the
-script never stops or changes the production service itself.
+local publication script never stops or changes the production service itself.
 
-Do not expose `/private/v1/*` publicly. Establish the private tunnel separately
-and pass its loopback URL as `GENERATOR_BACKEND_URL`; this repository does not
-change production port bindings or ingress for the local publisher.
+Production Compose publishes the backend only on production host loopback port
+`44000`; it is not reachable through public ingress. The managed SSH tunnel
+forwards local loopback port `44000` to that remote loopback port. Override the
+defaults with `LOCAL_PUBLISH_SSH_TARGET`, `LOCAL_PUBLISH_LOCAL_PORT`, and
+`LOCAL_PUBLISH_REMOTE_PORT`. If the production port changes, set
+`PHOTO_PORTFOLIO_BACKEND_BIND_PORT` in the production environment and use the
+same value for `LOCAL_PUBLISH_REMOTE_PORT`. Supplying `GENERATOR_BACKEND_URL`
+explicitly bypasses SSH for an already-private direct connection. Never expose
+`/private/v1/*` through public ingress.
 
 ## How photo sync works
 
@@ -257,11 +263,12 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:
 ```
 
 Production runs Nginx (`frontend`) in front of the Astro Node SSR service
-(`astro`), Go API (`backend`), Sharp generator, Postgres, Garage, Grafana Alloy,
-and Cloudflare Tunnel. Cloudflare reaches Nginx at `frontend:4321`; Nginx
-proxies HTML requests to Astro at `astro:4321`. There is no static generation,
-photo bundle, or `static_site` volume. Astro renders the existing active
-catalog immediately while the generator reconciles the import directory.
+(`astro`), Go API (`backend`), Postgres, Garage, Grafana Alloy, and Cloudflare
+Tunnel. The retained Sharp generator service is stopped while the local WSL
+publisher owns the catalog scopes. Cloudflare reaches Nginx at `frontend:4321`;
+Nginx proxies HTML requests to Astro at `astro:4321`. There is no static
+generation, photo bundle, or `static_site` volume. Astro renders the existing
+active catalog, which the manually triggered local publisher updates.
 
 Alloy reads Docker container logs through the host Docker socket, keeps its log
 positions in the `alloy_data` volume, and sends only containers from the
@@ -293,6 +300,16 @@ environment and pulls them; `--build` uses local backend, generator, and Astro
 image tags while still pulling the Nginx image. The production image variables
 refer to the Astro `astro` service; the
 public `frontend` service is the fixed Nginx proxy.
+
+Each production deployment issues `docker compose stop generator`; this keeps
+an existing generator container and the `generator_state` volume intact. To
+return source authority to production later, first synchronize `/imports`, then
+explicitly recreate the service:
+
+```bash
+docker compose -f docker-compose.prod.yml \
+  up -d --no-build --no-deps --force-recreate generator
+```
 
 The GitHub Actions `Build, publish, and deploy containers` workflow is manual
 and must run from `master`. It builds backend, generator, and Astro images,

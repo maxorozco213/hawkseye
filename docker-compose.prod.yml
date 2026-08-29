@@ -66,6 +66,8 @@ services:
       GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
     expose:
       - "4000"
+    ports:
+      - "127.0.0.1:${PHOTO_PORTFOLIO_BACKEND_BIND_PORT:-44000}:4000"
     volumes:
       - ./config:/config:ro,Z
     depends_on:
