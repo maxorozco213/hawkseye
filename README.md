@@ -8,10 +8,13 @@ background.
 ## Runtime architecture
 
 ```text
-./imports ──> generator (Sharp + Chokidar)
-                 ├── originals/thumbnails ──> Garage
-                 ├── staged metadata ───────> Postgres
-                 └── atomic generation publish
+SMB client ── Tailscale ──> smb ── write ──> $PHOTO_IMPORT_DIRECTORY
+                                                │ read-only
+                                                ▼
+                                      generator (Sharp + Chokidar)
+                                         ├── originals/thumbnails ──> Garage
+                                         ├── staged metadata ───────> Postgres
+                                         └── atomic generation publish
 
 browser ──> Astro SSR ──> Go JSON API ──> Postgres catalog
    │             │              └──────> Garage media objects
@@ -31,9 +34,11 @@ generation is published.
 ## Requirements
 
 - Docker Engine with the Compose plugin
-- A directory of supported images; `./imports` is the default
+- A directory of supported images; development defaults to `./imports`, while
+  production requires an existing absolute host path outside the checkout
 - Node.js 22 and Go 1.26 only for local checks outside Docker
 - `rsync` and SSH for the optional production import sync
+- Tailscale on the production host and SMB client for private SMB uploads
 - A Cloudflare Tunnel token for production
 
 Create an ignored `.env` in the repository root:
@@ -50,6 +55,7 @@ GARAGE_RPC_SECRET=replace-with-a-64-character-hex-secret
 GARAGE_ADMIN_TOKEN=replace-me
 GARAGE_METRICS_TOKEN=replace-me
 CLOUDFLARE_TUNNEL_TOKEN=replace-me
+SMB_PASSWORD=replace-with-an-independent-random-password
 ```
 
 Generate independent random values for every password, token, and secret. For
@@ -65,7 +71,8 @@ URL:
 PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:...
 PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha256:...
 PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:...
-PHOTO_IMPORT_DIRECTORY=/absolute/path/to/photo-portfolio/imports
+PHOTO_IMPORT_DIRECTORY=/var/mnt/photo-portfolio-imports
+SMB_UID=1000
 GENERATOR_LOG_LEVEL=info
 SYSTEM_HEALTH_HUB_CONNECTION_URL=https://health.example.com/api/ingest/loki
 SYSTEM_HEALTH_HUB_API_KEY=replace-me
@@ -185,12 +192,62 @@ same value for `LOCAL_PUBLISH_REMOTE_PORT`. Supplying `GENERATOR_BACKEND_URL`
 explicitly bypasses SSH for an already-private direct connection. Never expose
 `/private/v1/*` through public ingress.
 
+## SMB uploads over Tailscale
+
+Production includes an authenticated `photos` SMB share backed by the same
+external host directory that the retained production generator reads. The SMB
+container mounts it read-write at `/shares`; the generator mounts it read-only
+at `/imports`. The directory is not a Docker volume and does not live in the
+Git checkout.
+
+Create the persistent directory once on the Fedora CoreOS VM. It may also be a
+mount point for attached storage, as long as it exists before Compose starts:
+
+```bash
+sudo install -d -o core -g core -m 0770 /var/mnt/photo-portfolio-imports
+id -u core
+```
+
+Set `PHOTO_IMPORT_DIRECTORY` to that absolute path, set `SMB_UID` to the UID
+printed by `id`, and put an independent `SMB_PASSWORD` in the ignored production
+`.env`. The SMB username is fixed to `photos`. `SMB_UID` makes files created
+through the share belong to the host account that owns the external directory.
+
+`./scripts/prod-docker-up.sh` reads the VM's current address from
+`tailscale ip -4`, verifies any supplied `TAILSCALE_IPV4` against the addresses
+actually assigned to the host, and publishes only TCP port `445` on that
+Tailscale address. NetBIOS discovery is disabled; port `139` and UDP ports
+`137-138` are not published. Ensure the tailnet policy allows the intended
+client to reach this VM on TCP `445`.
+
+From Windows Explorer, connect directly with the VM's Tailscale MagicDNS name
+or Tailscale IPv4 address and sign in as `photos`:
+
+```text
+\\portfolio-host\photos
+\\100.x.y.z\photos
+```
+
+Copying files changes only the external import tree. It does not silently take
+catalog authority away from the local WSL publisher: normal production deploys
+continue to stop and retain the production generator. When the SMB tree is a
+complete source of truth and local publication is paused, explicitly return
+authority to the production watcher:
+
+```bash
+docker compose -f docker-compose.prod.yml \
+  up -d --no-build --no-deps --force-recreate generator
+```
+
+Before publishing from WSL again, stop the production generator. Only one
+generator may own a catalog scope at a time.
+
 ## How photo sync works
 
-The import tree is the source of truth. A host-side transfer (normally `rsync`
-over SSH) copies source files into `PHOTO_IMPORT_DIRECTORY`; it does not write
-to Garage or Postgres directly. Preserve relative paths, sidecar JSON files,
-and the root `featured.json`:
+The import tree is the source of truth. A host-side transfer, either the SMB
+share above or `rsync` over SSH, copies source files into
+`PHOTO_IMPORT_DIRECTORY`; it does not write to Garage or Postgres directly.
+Preserve relative paths, sidecar JSON files, and the root `featured.json`:
 
 ```bash
 rsync -a --no-owner --no-group --partial --protect-args --info=progress2 \
@@ -263,12 +320,13 @@ PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:
 ```
 
 Production runs Nginx (`frontend`) in front of the Astro Node SSR service
-(`astro`), Go API (`backend`), Postgres, Garage, Grafana Alloy, and Cloudflare
-Tunnel. The retained Sharp generator service is stopped while the local WSL
-publisher owns the catalog scopes. Cloudflare reaches Nginx at `frontend:4321`;
-Nginx proxies HTML requests to Astro at `astro:4321`. There is no static
-generation, photo bundle, or `static_site` volume. Astro renders the existing
-active catalog, which the manually triggered local publisher updates.
+(`astro`), Go API (`backend`), Postgres, Garage, the Tailscale-bound SMB service,
+Grafana Alloy, and Cloudflare Tunnel. The retained Sharp generator service is
+stopped while the local WSL publisher owns the catalog scopes. Cloudflare
+reaches Nginx at `frontend:4321`; Nginx proxies HTML requests to Astro at
+`astro:4321`. There is no static generation, photo bundle, or `static_site`
+volume. Astro renders the existing active catalog, which the manually triggered
+local publisher updates.
 
 Alloy reads Docker container logs through the host Docker socket, keeps its log
 positions in the `alloy_data` volume, and sends only containers from the
@@ -279,8 +337,10 @@ so keep the Alloy service and its System Health Hub API key limited to this
 trusted production host.
 
 Production Compose includes Fedora/SELinux volume labels because production
-runs on Fedora CoreOS. Local Fedora development keeps its separate
-`docker-compose.fedora.yml` override.
+runs on Fedora CoreOS. The external import directory uses the shared `z` label
+because both SMB and the generator mount it; the generator's mount remains
+read-only. Local Fedora development keeps its separate `docker-compose.fedora.yml`
+override.
 
 The deployment wrapper supports immutable images supplied by CI or a manual
 environment:

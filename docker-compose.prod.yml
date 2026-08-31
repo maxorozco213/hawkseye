@@ -89,7 +89,13 @@ services:
       context: ./generator
       dockerfile: Dockerfile
     volumes:
-      - ${PHOTO_IMPORT_DIRECTORY:-./imports}:/imports:ro,Z
+      - type: bind
+        source: ${PHOTO_IMPORT_DIRECTORY:?Set PHOTO_IMPORT_DIRECTORY to an existing external host directory}
+        target: /imports
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
       - generator_state:/state
     environment:
       IMAGE_DIRECTORY: /imports
@@ -108,6 +114,38 @@ services:
       timeout: 3s
       retries: 360
       start_period: 10s
+
+  smb:
+    image: ghcr.io/servercontainers/samba:smbd-only-a3.24.1-s4.23.8-r0
+    restart: unless-stopped
+    hostname: photo-portfolio-smb
+    environment:
+      FAIL_FAST: "1"
+      NETBIOS_DISABLE: "1"
+      ACCOUNT_photos: "${SMB_PASSWORD:?Set SMB_PASSWORD in the deployment environment}"
+      UID_photos: "${SMB_UID:-1000}"
+      SAMBA_CONF_SERVER_STRING: Photo Portfolio Imports
+      SAMBA_VOLUME_CONFIG_photos: >-
+        [photos];
+        path = /shares;
+        valid users = photos;
+        guest ok = no;
+        read only = no;
+        browseable = yes;
+        force user = photos;
+        create mask = 0664;
+        directory mask = 0775
+    ports:
+      # The deployment wrapper replaces the safe loopback fallback with the
+      # IPv4 address reported by `tailscale ip -4` and verifies the match.
+      - "${TAILSCALE_IPV4:-127.0.0.1}:445:445/tcp"
+    volumes:
+      - type: bind
+        source: ${PHOTO_IMPORT_DIRECTORY:?Set PHOTO_IMPORT_DIRECTORY to an existing external host directory}
+        target: /shares
+        bind:
+          create_host_path: false
+          selinux: z
 
   cloudflared:
     image: cloudflare/cloudflared:latest

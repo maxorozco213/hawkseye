@@ -32,13 +32,16 @@ Production uses `docker-compose.prod.yml` on Fedora CoreOS. The `frontend`
 service is Nginx on port `4321`; it proxies to the Astro SSR `astro` service,
 also on port `4321`. Cloudflare Tunnel must target `http://frontend:4321`.
 Go, Postgres, Garage, the Sharp generator, and Grafana Alloy stay on the
-Compose network. Alloy reads the host Docker socket and forwards this Compose
-project's container logs to the connection URL in
+Compose network. The authenticated SMB service publishes TCP `445` only on the
+host's verified Tailscale IPv4 address and writes to the external import bind
+mount. Alloy reads the host Docker socket and forwards this Compose project's
+container logs to the connection URL in
 `SYSTEM_HEALTH_HUB_CONNECTION_URL` using `SYSTEM_HEALTH_HUB_API_KEY`.
 
-For a manual deployment, put the three image references,
-`PHOTO_IMPORT_DIRECTORY`, `SYSTEM_HEALTH_HUB_CONNECTION_URL`, and
-`SYSTEM_HEALTH_HUB_API_KEY` in the remote `.env`, then run:
+For a manual deployment, create the external import directory first, then put
+the three image references, `PHOTO_IMPORT_DIRECTORY`, `SMB_PASSWORD`,
+`SMB_UID`, `SYSTEM_HEALTH_HUB_CONNECTION_URL`, and
+`SYSTEM_HEALTH_HUB_API_KEY` in the remote `.env`. Run:
 
 ```bash
 ./scripts/prod-docker-up.sh --pull
@@ -69,9 +72,12 @@ sudo chown -R deploy-user:deploy-user /var/home/deploy-user/photo-portfolio
 Use the root [photo sync documentation](../README.md#how-photo-sync-works) for
 the host-side transfer, dry-run/delete precautions, and generator lifecycle.
 The production destination is the host path in `PHOTO_IMPORT_DIRECTORY`, which
-is mounted read-only at `/imports` in the generator. After transfer, wait for
-`published: true`, `manifestReady: true`, and no `lastError` in the generator
-state before treating the sync as complete.
+is mounted read-write in SMB and read-only at `/imports` in the generator.
+Normal deployments leave the production generator stopped while the local WSL
+publisher is authoritative. After a complete SMB or rsync transfer, explicitly
+hand authority back to the production generator, then wait until its state
+reports `published: true`, `manifestReady: true`, and no `lastError` before
+treating the sync as complete.
 
 ## Restart behavior
 
