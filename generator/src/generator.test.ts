@@ -660,6 +660,36 @@ describe('PhotoGenerator', () => {
     expect(backend.objects.size).toBe(0)
   })
 
+  it('removes an excluded subtree from production without deleting local files', async () => {
+    const { backend, config, directory } = await fixture()
+    const privateDirectory = join(directory, 'Travel', 'Private')
+    const publicPath = join(directory, 'Travel', 'public.jpg')
+    const privatePath = join(privateDirectory, 'hidden.jpg')
+    await mkdir(privateDirectory, { recursive: true })
+    await Promise.all([
+      sharp({ create: { width: 80, height: 60, channels: 3, background: '#336699' } })
+        .jpeg().toFile(publicPath),
+      sharp({ create: { width: 80, height: 60, channels: 3, background: '#663399' } })
+        .jpeg().toFile(privatePath),
+    ])
+    await new PhotoGenerator(config).reconcile(['Travel'])
+    expect(backend.catalog.map((photo) => photo.sourcePath).sort()).toEqual([
+      'Travel/Private/hidden.jpg',
+      'Travel/public.jpg',
+    ])
+
+    const result = await new PhotoGenerator({
+      ...config,
+      excludedDirectories: ['Travel/Private'],
+    }).reconcile(['Travel'])
+
+    expect(result.changed).toBe(true)
+    expect(backend.catalog.map((photo) => photo.sourcePath)).toEqual(['Travel/public.jpg'])
+    expect(backend.counters.originalDeletes).toBe(1)
+    expect(backend.counters.thumbnailDeletes).toBe(1)
+    await expect(stat(privatePath)).resolves.toMatchObject({})
+  })
+
   it('does not upload or regenerate an unchanged migrated 1,746-photo library after restart', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'portfolio-generator-migrated-'))
     const template = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } }).jpeg().toBuffer()

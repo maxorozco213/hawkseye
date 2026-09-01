@@ -38,13 +38,20 @@ const knownSidecarFields = new Set([
   'metadata',
 ])
 
-export async function discoverImages(directory: string): Promise<string[]> {
+export async function discoverImages(
+  directory: string,
+  root = directory,
+  ignoredDirectories: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true })
   const images: string[] = []
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue
     const fullPath = join(directory, entry.name)
-    if (entry.isDirectory()) images.push(...(await discoverImages(fullPath)))
+    if (entry.isDirectory()) {
+      if (ignoredDirectories.has(relativePath(root, fullPath))) continue
+      images.push(...(await discoverImages(fullPath, root, ignoredDirectories)))
+    }
     if (
       entry.isFile() &&
       supportedExtensions.has(extname(entry.name).toLowerCase())

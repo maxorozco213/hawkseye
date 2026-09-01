@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathIsExcluded } from './exclusions.js'
 import { discoverImages, relativePath } from './scanner.js'
 import type { CatalogPhoto } from './types.js'
 
@@ -14,6 +15,7 @@ export interface TargetInventory {
   target: string
   localPhotos: number
   newPhotos: number
+  productionRemovals: number
 }
 
 export function formatInventorySummary(
@@ -23,12 +25,16 @@ export function formatInventorySummary(
   const lines = [`Production manifest synced: ${manifest.syncedAt}`]
   let localPhotos = 0
   let newPhotos = 0
+  let productionRemovals = 0
   for (const target of inventory) {
     localPhotos += target.localPhotos
     newPhotos += target.newPhotos
-    lines.push(`  ${target.target}: ${target.localPhotos} local, ${target.newPhotos} new`)
+    productionRemovals += target.productionRemovals
+    const removalLabel = `${target.productionRemovals} production removal${target.productionRemovals === 1 ? '' : 's'}`
+    lines.push(`  ${target.target}: ${target.localPhotos} local, ${target.newPhotos} new, ${removalLabel}`)
   }
-  lines.push(`  Total: ${localPhotos} local, ${newPhotos} new`)
+  const removalLabel = `${productionRemovals} production removal${productionRemovals === 1 ? '' : 's'}`
+  lines.push(`  Total: ${localPhotos} local, ${newPhotos} new, ${removalLabel}`)
   return lines
 }
 
@@ -96,18 +102,28 @@ export async function inventoryAgainstManifest(
   photoRoot: string,
   targets: string[],
   manifest: ProductionManifest,
+  excludedDirectories: ReadonlySet<string> = new Set(),
 ): Promise<TargetInventory[]> {
   const productionPaths = new Set(manifest.sourcePaths)
   const inventory: TargetInventory[] = []
 
   for (const target of targets) {
-    const localPaths = (await discoverImages(join(photoRoot, target)))
+    const localPaths = (await discoverImages(
+      join(photoRoot, target),
+      photoRoot,
+      excludedDirectories,
+    ))
       .map((path) => relativePath(photoRoot, path))
     const newPhotos = localPaths.filter((path) => !productionPaths.has(path)).length
+    const productionRemovals = manifest.sourcePaths.filter((path) => (
+      (path === target || path.startsWith(`${target}/`)) &&
+      pathIsExcluded(path, excludedDirectories)
+    )).length
     inventory.push({
       target,
       localPhotos: localPaths.length,
       newPhotos,
+      productionRemovals,
     })
   }
 

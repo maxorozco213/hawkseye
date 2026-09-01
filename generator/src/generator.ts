@@ -5,6 +5,7 @@ import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient, type PublishSettings } from './backend-client.js'
 import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
+import { parseExcludedDirectories, pathIsExcluded } from './exclusions.js'
 import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
 import {
   directoryPath,
@@ -196,16 +197,20 @@ export class PhotoGenerator {
   private readonly client: BackendClient
   private readonly stateFile: string
   private readonly ignoredDirectories: ReadonlySet<string>
+  private readonly excludedDirectories: ReadonlySet<string>
   private readonly logger: GeneratorLogger
 
   constructor(private readonly config: GeneratorConfig, client?: BackendClient) {
     this.logger = createLogger(config.logLevel ?? 'info')
     this.client = client ?? new BackendClient(config)
     this.stateFile = statePath(config)
+    this.excludedDirectories = new Set(config.excludedDirectories ?? [])
     const stateRelativePath = pathRelative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
-    this.ignoredDirectories = stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..'
-      ? new Set([stateRelativePath])
-      : new Set()
+    const ignoredDirectories = new Set(this.excludedDirectories)
+    if (stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..') {
+      ignoredDirectories.add(stateRelativePath)
+    }
+    this.ignoredDirectories = ignoredDirectories
   }
 
   async reconcile(
@@ -434,6 +439,9 @@ export class PhotoGenerator {
 
   private async snapshotsForScope(scopePath: string) {
     try {
+      if (pathIsExcluded(scopePath, this.excludedDirectories)) {
+        return new Map<string, DirectorySnapshot>()
+      }
       if (scopePath === '') return snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
       return snapshotDirectory(this.config.imageDirectory, scopePath === '.' ? '' : scopePath, scopePath !== '.', this.ignoredDirectories)
     } catch (error) {
@@ -717,6 +725,7 @@ export function configFromEnvironment(environment: NodeJS.ProcessEnv = process.e
   return {
     imageDirectory,
     stateDirectory: environment.GENERATOR_STATE_DIRECTORY?.trim() || '/state',
+    excludedDirectories: parseExcludedDirectories(environment.GENERATOR_EXCLUDED_DIRECTORIES),
     backendURL: environment.GENERATOR_BACKEND_URL?.trim() || 'http://backend:4000',
     sitePassword,
     thumbnailVersion: environment.THUMBNAIL_VERSION?.trim() || 'sharp-webp-v1',

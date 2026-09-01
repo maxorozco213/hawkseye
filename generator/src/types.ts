@@ -149,6 +149,7 @@ export interface GenerationAlbumPayload {
 export interface GeneratorConfig {
   imageDirectory: string
   stateDirectory: string
+  excludedDirectories?: string[]
   backendURL: string
   sitePassword: string
   thumbnailVersion: string

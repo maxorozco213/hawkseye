@@ -53,6 +53,39 @@ describe('production manifest inventory', () => {
         target: 'California',
         localPhotos: 2,
         newPhotos: 1,
+        productionRemovals: 0,
+      },
+    ])
+  })
+
+  it('skips excluded subtrees and counts matching production removals', async () => {
+    const photoRoot = await temporaryDirectory()
+    await mkdir(join(photoRoot, 'California', 'Private'), { recursive: true })
+    await Promise.all([
+      writeFile(join(photoRoot, 'California', 'public.jpg'), ''),
+      writeFile(join(photoRoot, 'California', 'Private', 'hidden.jpg'), ''),
+    ])
+    const manifest: ProductionManifest = {
+      version: 1,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T12:00:00.000Z',
+      sourcePaths: [
+        'California/public.jpg',
+        'California/Private/hidden.jpg',
+      ],
+    }
+
+    await expect(inventoryAgainstManifest(
+      photoRoot,
+      ['California'],
+      manifest,
+      new Set(['California/Private']),
+    )).resolves.toEqual([
+      {
+        target: 'California',
+        localPhotos: 1,
+        newPhotos: 0,
+        productionRemovals: 1,
       },
     ])
   })
@@ -121,17 +154,19 @@ describe('production manifest inventory', () => {
         target: 'California',
         localPhotos: 2,
         newPhotos: 1,
+        productionRemovals: 1,
       },
       {
         target: 'Family',
         localPhotos: 3,
         newPhotos: 0,
+        productionRemovals: 0,
       },
     ])).toEqual([
       'Production manifest synced: 2026-08-30T15:00:00.000Z',
-      '  California: 2 local, 1 new',
-      '  Family: 3 local, 0 new',
-      '  Total: 5 local, 1 new',
+      '  California: 2 local, 1 new, 1 production removal',
+      '  Family: 3 local, 0 new, 0 production removals',
+      '  Total: 5 local, 1 new, 1 production removal',
     ])
   })
 

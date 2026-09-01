@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BackendClient } from './backend-client.js'
 import { configFromEnvironment, PhotoGenerator } from './generator.js'
+import { pathIsExcluded } from './exclusions.js'
 import { createLogger, errorFields } from './logger.js'
 import { discoverImages, relativePath } from './scanner.js'
 
@@ -19,6 +20,20 @@ export function cleanTargets(values: string[]) {
 
 export function missingCatalogPaths(localPaths: ReadonlySet<string>, catalogPaths: string[]) {
   return catalogPaths.filter((path) => !localPaths.has(path))
+}
+
+export function classifyCatalogPaths(
+  localPaths: ReadonlySet<string>,
+  catalogPaths: string[],
+  excludedDirectories: ReadonlySet<string>,
+) {
+  const missing: string[] = []
+  const excluded: string[] = []
+  for (const path of missingCatalogPaths(localPaths, catalogPaths)) {
+    if (pathIsExcluded(path, excludedDirectories)) excluded.push(path)
+    else missing.push(path)
+  }
+  return { excluded, missing }
 }
 
 export function formatUploadedPhotoSummary(sourcePaths: string[]) {
@@ -55,27 +70,36 @@ async function assertNoCatalogRemovals(
   targets: string[],
   client: BackendClient,
   logger: ReturnType<typeof createLogger>,
+  excludedDirectories: ReadonlySet<string>,
 ) {
   const missing: string[] = []
+  const excluded: string[] = []
   for (const target of targets) {
     const [localFiles, catalog] = await Promise.all([
-      discoverImages(join(root, target)),
+      discoverImages(join(root, target), root, excludedDirectories),
       client.catalog(target),
     ])
     const localPaths = new Set(localFiles.map((path) => relativePath(root, path)))
     const catalogPaths = catalog
       .map((photo) => photo.sourcePath)
       .filter((path): path is string => Boolean(path))
-    const targetMissing = missingCatalogPaths(localPaths, catalogPaths)
-    missing.push(...targetMissing)
+    const classification = classifyCatalogPaths(
+      localPaths,
+      catalogPaths,
+      excludedDirectories,
+    )
+    missing.push(...classification.missing)
+    excluded.push(...classification.excluded)
     logger.info('local-publisher-scope-preflight', {
       scopePath: target,
       localPhotos: localPaths.size,
       catalogPhotos: catalogPaths.length,
       newPhotos: [...localPaths].filter((path) => !catalogPaths.includes(path)).length,
-      missingCatalogPhotos: targetMissing.length,
+      excludedProductionPhotos: classification.excluded.length,
+      missingCatalogPhotos: classification.missing.length,
     })
   }
+  console.log(`Production removals from exclusions: ${excluded.length}`)
   if (missing.length > 0) {
     const sample = missing.slice(0, 20).join(', ')
     const remainder = missing.length > 20 ? `, and ${missing.length - 20} more` : ''
@@ -99,13 +123,20 @@ async function main() {
 
   await validateLocalTargets(config.imageDirectory, targets)
   const client = new BackendClient(config)
+  const excludedDirectories = new Set(config.excludedDirectories ?? [])
   await client.withPublicationLease(async () => {
     const settings = await client.siteSettings()
     logger.info('local-publisher-settings-preserved', {
       title: settings.title,
       featuredPhotos: settings.photos.length,
     })
-    await assertNoCatalogRemovals(config.imageDirectory, targets, client, logger)
+    await assertNoCatalogRemovals(
+      config.imageDirectory,
+      targets,
+      client,
+      logger,
+      excludedDirectories,
+    )
 
     const result = await new PhotoGenerator(config, client).reconcile(targets, settings)
     for (const line of formatUploadedPhotoSummary(result.uploadedPhotos)) console.log(line)

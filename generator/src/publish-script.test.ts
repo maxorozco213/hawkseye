@@ -23,6 +23,7 @@ async function publisherFixture() {
   const binaryDirectory = join(root, 'bin')
   const stateDirectory = join(root, 'state')
   const directoryConfigFile = join(root, 'directories')
+  const excludeConfigFile = join(root, 'exclusions')
   await Promise.all([
     ...['California', 'Family', 'Other', 'Travel', 'Washington']
       .map((directory) => mkdir(join(photoRoot, directory), { recursive: true })),
@@ -54,6 +55,7 @@ async function publisherFixture() {
     LOCAL_PHOTO_ROOT: photoRoot,
     LOCAL_GENERATOR_STATE_DIRECTORY: stateDirectory,
     LOCAL_PHOTO_DIRECTORY_FILE: directoryConfigFile,
+    LOCAL_PHOTO_EXCLUDE_FILE: excludeConfigFile,
     SITE_PASSWORD: 'test-password',
     TEST_BACKEND_URL_LOG: backendURLLog,
     TEST_NODE_STDERR: nodeStderr,
@@ -68,6 +70,7 @@ async function publisherFixture() {
     backendURLLog,
     directoryConfigFile,
     environment,
+    excludeConfigFile,
     photoRoot,
     pnpmLog,
     sshLog,
@@ -83,6 +86,20 @@ afterEach(async () => {
 })
 
 describe('local publisher SSH tunnel', () => {
+  it('persists a root-relative subfolder exclusion without connecting', async () => {
+    const fixture = await publisherFixture()
+    await mkdir(join(fixture.photoRoot, 'Travel', 'Private'), { recursive: true })
+
+    const result = await execFileAsync(publishScript, ['--exclude', 'Travel/Private'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Excluded photo subfolder: Travel/Private')
+    expect(await readFile(fixture.excludeConfigFile, 'utf8')).toBe('Travel/Private\n')
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('keeps the default inventory check offline', async () => {
     const fixture = await publisherFixture()
 
@@ -149,6 +166,37 @@ describe('local publisher SSH tunnel', () => {
     expect(result.stdout).toContain('Production manifest synced: 2026-08-30T15:00:00.000Z')
     expect(result.stdout).toContain('California: 2 local, 1 new')
     expect(result.stdout).toContain('Total: 2 local, 1 new')
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('excludes a subtree and reports the production photos it will remove', async () => {
+    const fixture = await publisherFixture()
+    await Promise.all([
+      mkdir(join(fixture.photoRoot, 'California', 'Private'), { recursive: true }),
+      mkdir(fixture.stateDirectory, { recursive: true }),
+    ])
+    await Promise.all([
+      writeFile(join(fixture.photoRoot, 'California', 'public.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'California', 'Private', 'hidden.jpg'), ''),
+      writeFile(fixture.excludeConfigFile, 'California/Private\n'),
+      writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
+        version: 1,
+        source: 'production-catalog',
+        syncedAt: '2026-08-30T15:00:00.000Z',
+        sourcePaths: [
+          'California/public.jpg',
+          'California/Private/hidden.jpg',
+        ],
+      })),
+    ])
+
+    const result = await execFileAsync(publishScript, ['--check'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('California: 1 local, 0 new, 1 production removal')
+    expect(result.stdout).toContain('Total: 1 local, 0 new, 1 production removal')
     await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -242,12 +290,41 @@ describe('local publisher SSH tunnel', () => {
 
     expect(result.stdout).toContain('Refreshing the local production manifest')
     expect(result.stdout).toContain('Local production manifest refreshed')
+    expect(result.stdout).toContain('Local comparison skipped because the photo root is unavailable')
     const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
     expect(pnpmCalls).toHaveLength(1)
     expect(pnpmCalls[0]).toContain('run sync-manifest')
     expect(pnpmCalls[0]).not.toContain('run publish')
     const sshCalls = (await readFile(fixture.sshLog, 'utf8')).trim().split('\n')
     expect(sshCalls).toHaveLength(2)
+  })
+
+  it('prints an exclusion-aware local comparison after a manual manifest refresh', async () => {
+    const fixture = await publisherFixture()
+    await Promise.all([
+      mkdir(join(fixture.photoRoot, 'Other', 'Private'), { recursive: true }),
+      mkdir(fixture.stateDirectory, { recursive: true }),
+    ])
+    await Promise.all([
+      writeFile(join(fixture.photoRoot, 'Other', 'public.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'Other', 'Private', 'hidden.jpg'), ''),
+      writeFile(fixture.excludeConfigFile, 'Other/Private\n'),
+      writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
+        version: 1,
+        source: 'production-catalog',
+        syncedAt: '2026-09-01T18:00:00.000Z',
+        sourcePaths: [],
+      })),
+    ])
+
+    const result = await execFileAsync(publishScript, ['--sync-manifest'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Local comparison against the refreshed production manifest')
+    expect(result.stdout).toContain('Other: 1 local, 1 new, 0 production removals')
+    expect(result.stdout).toContain('Total: 1 local, 1 new, 0 production removals')
   })
 
   it('manually refreshes the manifest without loading local scope configuration', async () => {

@@ -1,369 +1,146 @@
-# Photo Portfolio Operator Guide
+# Photo Portfolio Developer Notes
 
-Use this guide when you need to remember how the project works or publish new
-photos from WSL.
+Standalone memory jog for architecture, access, setup, publishing, and
+deployment.
 
-## Quick recovery
+## Architecture
 
-Run these commands when the check reports `new unknown` and the SSH tunnel is
-unavailable:
+```text
+browser -> Cloudflare Tunnel -> Nginx -> Astro SSR -> Go API -> Postgres
+                                  |             |          -> Garage
+                                  +-- /media/* -+
+
+Windows library -> WSL publisher -> SSH tunnel -> Go API
+imports         -> Node/Sharp generator -----------^
+```
+
+Astro and React render the site. Go owns authentication, catalog APIs, and
+media. Postgres stores catalog state; Garage stores originals and thumbnails.
+Production uses the WSL publisher and keeps its watch generator stopped.
+
+## Setup
+
+Local development needs Docker Compose. WSL publishing needs Node.js 22,
+pnpm 9, OpenSSH, and a Tailscale route to production.
 
 ```bash
 cd /path/to/photo-portfolio
-ssh deploy@portfolio-host true
-./scripts/publish-local-photos.sh --sync-manifest
-./scripts/publish-local-photos.sh --check
+mkdir -p imports config
+pnpm --dir generator install --frozen-lockfile
+./scripts/docker-up.sh --build -d
 ```
 
-The publisher uses the same OpenSSH configuration as the terminal command. It
-does not reuse an already-open interactive SSH process; it opens and closes its
-own forwarding connection.
+Create an ignored root `.env`.
 
-The `new unknown` result means the local production manifest is missing or
-invalid. The sync command downloads a new manifest from the production catalog.
+| Core variable          | Value/default       | Purpose                    |
+| ---------------------- | ------------------- | -------------------------- |
+| `POSTGRES_USER`        | `photo_portfolio`   | Database user              |
+| `POSTGRES_PASSWORD`    | Required            | Database password          |
+| `POSTGRES_DB`          | `photo_portfolio`   | Database name              |
+| `SITE_PASSWORD`        | Required            | Owner/publisher credential |
+| `ACCESS_COOKIE_SECRET` | Required, 32+ chars | Stable cookie signing      |
+| `GARAGE_ACCESS_KEY`    | Required            | Garage access key          |
+| `GARAGE_SECRET_KEY`    | Required            | Garage secret key          |
+| `GARAGE_RPC_SECRET`    | Required, 64 hex    | Garage RPC                 |
+| `GARAGE_ADMIN_TOKEN`   | Required            | Garage administration      |
+| `GARAGE_METRICS_TOKEN` | Required            | Garage metrics             |
 
-## Project overview
+| Production variable                 | Purpose/default                  |
+| ----------------------------------- | -------------------------------- |
+| `CLOUDFLARE_TUNNEL_TOKEN`           | Public tunnel                    |
+| `SYSTEM_HEALTH_HUB_CONNECTION_URL`  | Alloy destination                |
+| `SYSTEM_HEALTH_HUB_API_KEY`         | Alloy bearer token               |
+| `PHOTO_PORTFOLIO_BACKEND_IMAGE`     | Backend image digest             |
+| `PHOTO_PORTFOLIO_GENERATOR_IMAGE`   | Generator image digest           |
+| `PHOTO_PORTFOLIO_FRONTEND_IMAGE`    | Frontend image digest            |
+| `PHOTO_IMPORT_DIRECTORY`            | Import path; `./imports`         |
+| `PHOTO_PORTFOLIO_BACKEND_BIND_PORT` | Private publisher port; `44000`  |
+| `HOST_GID`                          | Album access file group; `1000`  |
+| `GENERATOR_LOG_LEVEL`               | Generator logs; `info`           |
+| `ALLOY_HOST_LABEL`                  | Log host; `photo-portfolio-prod` |
 
-This project is a private, server-rendered photo portfolio.
+Keep `.env` and `config/album-access.json` private.
 
-```text
-Windows photo library
-        |
-        | local WSL publisher
-        | Host SSH connection and tunnel
-        v
-Go backend API ----------> Postgres catalog
-        |
-        +-----------------> Garage originals and thumbnails
+## Access
 
-Browser -> Cloudflare -> Nginx -> Astro SSR -> Go backend API
-```
+| Target               | Connection                                           |
+| -------------------- | ---------------------------------------------------- |
+| Local site           | `http://localhost:8080`                              |
+| Local backend health | `http://localhost:4000/healthz`                      |
+| Production site      | Cloudflare Tunnel hostname                           |
+| Production host      | `ssh deploy@portfolio-host` over Tailscale                |
+| Production backend   | Host loopback `44000` through publisher's SSH tunnel |
 
-The main components have these responsibilities:
+`portfolio-host` must resolve on the tailnet. Developer publishing uses normal
+OpenSSH; GitHub Actions joins the tailnet and uses Tailscale SSH for deployment.
+Only the website is public. Use `SITE_PASSWORD` at `/access/login`.
 
-| Component                | Responsibility                                                     |
-| ------------------------ | ------------------------------------------------------------------ |
-| Astro and React          | Render the site and provide gallery interactions.                  |
-| Go backend               | Authenticate requests and serve catalog and media APIs.            |
-| Postgres                 | Store the active catalog, generation state, and publication lease. |
-| Garage                   | Store original images and generated WebP thumbnails.               |
-| Node and Sharp generator | Scan photos, create thumbnails, and publish catalog generations.   |
-| Local WSL publisher      | Run one explicit generation from the Windows photo library.        |
+CI needs `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `TS_DEPLOY_HOST`, and
+`TS_DEPLOY_PATH`.
 
-Production serves only a fully published generation. A failed generation does
-not replace the active catalog.
+## Publish photos
 
-The production catalog is authoritative for local comparisons. The local
-manifest is only an offline cache of production source paths.
-
-## Important locations
-
-| Purpose                    | Default location                                      |
-| -------------------------- | ----------------------------------------------------- |
-| Repository                 | `/path/to/photo-portfolio`   |
-| Windows photo root         | `/mnt/c/path/to/photos` |
-| Publisher script           | `scripts/publish-local-photos.sh`                     |
-| Local production manifest  | `.local/generator-state/production-manifest.json`     |
-| Added folder configuration | `.local/publisher-directories`                        |
-| Secrets and local settings | `.env`                                                |
-
-The five default photo folders are `California`, `Family`, `Other`, `Travel`,
-and `Washington`.
-
-The scanner includes every nested directory inside each configured folder. It
-does not scan unconfigured sibling folders.
-
-Supported image extensions are JPG, JPEG, PNG, WebP, AVIF, and GIF.
-
-## One-time local setup
-
-### 1. Install generator dependencies
-
-```bash
-cd /path/to/photo-portfolio/generator
-pnpm install --frozen-lockfile
-```
-
-The script requires Node.js, `pnpm`, SSH, and standard Linux tools. The default
-target is `deploy@portfolio-host`; make sure that target works from the same WSL
-shell, including any key or agent requirements.
-
-### 2. Configure the site password
-
-Set `SITE_PASSWORD` in the repository root `.env` file. The script also accepts
-an exported `SITE_PASSWORD` value.
-
-Do not commit `.env`. Do not paste its contents into logs or issues.
-
-### 3. Optionally create the short command
-
-The repository script is the canonical command:
-
-```bash
-./scripts/publish-local-photos.sh --check
-```
-
-For the shorter command, add this alias to your shell configuration:
+Default root:
+`/mnt/c/path/to/photos`. Default scopes:
+`California`, `Family`, `Other`, `Travel`, and `Washington`.
 
 ```bash
 alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 ```
 
-After you add the alias to `~/.bashrc`, reload the shell:
-
-```bash
-source ~/.bashrc
-```
-
-The examples below use `publish-photos`. Use the full script path if the alias
-is unavailable.
-
-### 4. Verify the production SSH connection
-
-```bash
-ssh deploy@portfolio-host true
-```
-
-The publisher invokes OpenSSH with `deploy@portfolio-host` and lets your normal
-`~/.ssh/config`, key, agent, DNS, and routing settings select the connection.
-An SSH session opened in Windows or another WSL instance is not automatically
-available to this script.
-
-### 5. Create the first local manifest
+| Command                                     | Result                             |
+| ------------------------------------------- | ---------------------------------- |
+| `publish-photos` or `--check`               | Offline cached comparison          |
+| `publish-photos --sync-manifest`            | Refresh production manifest        |
+| `publish-photos --publish`                  | Validate, upload, publish, refresh |
+| `publish-photos --add Oregon "New York"`    | Add top-level scopes               |
+| `publish-photos --exclude "Travel/Private"` | Exclude and unpublish a subtree    |
 
 ```bash
 publish-photos --sync-manifest
 publish-photos --check
-```
-
-The first command reads production. It does not scan or publish local photos.
-The second command stays offline and uses the downloaded manifest.
-
-## Normal publishing workflow
-
-### Check the local library
-
-```bash
-publish-photos --check
-```
-
-Running `publish-photos` without an argument performs the same offline check.
-
-The check performs these actions:
-
-1. It scans every nested folder under each configured top-level folder.
-2. It loads the cached production manifest.
-3. It compares source-relative paths.
-4. It prints local and new-photo counts for each top-level folder.
-5. It prints the total count and manifest synchronization time.
-
-The check makes no network connection. It does not upload or change anything.
-
-A photo is `new` when its source-relative path is absent from the cached
-production manifest. A changed existing photo can still show as zero new. The
-publisher detects changed contents separately during publication.
-
-### Add another top-level folder
-
-```bash
-publish-photos --add Oregon "New York"
-```
-
-The command verifies each folder and updates `.local/publisher-directories`.
-It does not contact production or publish photos.
-
-### Publish the configured folders
-
-```bash
 publish-photos --publish
-```
-
-The publish command performs these actions:
-
-1. It verifies the configured folders and prints recursive photo counts.
-2. It opens an SSH tunnel to the private production backend.
-3. It acquires the global production publication lease.
-4. It checks production for missing local photos, then publishes changes.
-5. It refreshes the local production manifest after success.
-
-Run `publish-photos --check` and review its counts before you start publication.
-The publish command also refuses publication when a production photo is missing
-from its local scope.
-
-This publisher supports insertions and non-removing updates. Do not use it for
-intentional removals or renames.
-
-### Refresh the manifest without publishing
-
-```bash
-publish-photos --sync-manifest
-```
-
-Use this command after you correct a connection or wrap-up failure. It reads the
-complete production catalog and atomically replaces the local manifest.
-
-The command does not need the Windows photo root. It does not upload, delete,
-or publish photos.
-
-## Publication safety
-
-The backend grants only one global publication lease. A second publisher gets
-an immediate conflict before it can upload.
-
-The active publisher renews its lease every 30 seconds. The lease expires after
-five minutes without a successful renewal.
-
-Every catalog mutation and media write requires the lease token. The publisher
-attempts a bounded release after success or failure.
-
-Lease expiry permits recovery after a failed release or publisher crash.
-Database fencing prevents takeover while an earlier backend write is still
-running.
-
-You do not call the lease APIs yourself. The publisher calls them through its
-managed SSH tunnel.
-
-The offline check does not need a lease. Manifest synchronization is read-only
-and does not need a lease.
-
-The production generator must remain stopped while the WSL publisher owns these
-catalog scopes. Otherwise, the production import tree can overwrite the local
-publication during a later reconciliation.
-
-The deployed backend must include the publication lease migration and API.
-Otherwise, the updated publisher fails safely before its first upload.
-
-## Troubleshooting
-
-### SSH connection times out
-
-Test the exact target from the same WSL shell:
-
-```bash
-ssh -vv -o ConnectTimeout=10 deploy@portfolio-host true
-```
-
-If this fails, fix the host route, SSH service, key, or agent first. If it works
-interactively but the publisher fails, compare the target and SSH configuration;
-the publisher starts a separate non-interactive forwarding session and cannot
-use credentials or a connection that exist only in another terminal.
-
-### Local port `44000` is already in use
-
-Inspect the listener:
-
-```bash
-ss -ltnp 'sport = :44000'
-```
-
-Use another local port when the existing listener is intentional:
-
-```bash
-LOCAL_PUBLISH_LOCAL_PORT=45123 publish-photos --sync-manifest
-LOCAL_PUBLISH_LOCAL_PORT=45123 publish-photos --publish
-```
-
-This override changes only the local tunnel endpoint. Production remains on
-remote port `44000` unless you also override `LOCAL_PUBLISH_REMOTE_PORT`.
-
-### The check reports `new unknown`
-
-The local manifest is missing or invalid. Restore it with:
-
-```bash
-publish-photos --sync-manifest
 publish-photos --check
 ```
 
-The check cannot calculate a new-photo count without a production baseline.
-It stays offline by design and does not fetch one automatically.
+Production is authoritative; the local manifest is only a cache. Exclusions
+remove production objects, not local files. If the post-publish refresh fails,
+run `--sync-manifest` instead of publishing again.
 
-### Publication succeeds but manifest refresh fails
+Key overrides:
 
-Production can succeed before the local wrap-up step fails. Do not immediately
-publish again. Correct the reported connection or authentication problem first.
+| Variable                          | Default                        |
+| --------------------------------- | ------------------------------ |
+| `LOCAL_PHOTO_ROOT`                | Windows library path above     |
+| `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state`       |
+| `LOCAL_PHOTO_DIRECTORY_FILE`      | `.local/publisher-directories` |
+| `LOCAL_PHOTO_EXCLUDE_FILE`        | `.local/publisher-excludes`    |
+| `LOCAL_PUBLISH_SSH_TARGET`        | `deploy@portfolio-host`             |
+| `LOCAL_PUBLISH_LOCAL_PORT`        | `44000`                        |
 
-Then run:
+### Featured/home page
 
-```bash
-publish-photos --sync-manifest
-publish-photos --check
+Add ordered, import-root-relative photo paths to
+`<PHOTO_IMPORT_DIRECTORY>/featured.json`:
+
+```json
+["Travel/Japan/temple.jpg", "Family/portrait.jpg"]
 ```
 
-### Publication reports another publisher
+The watch generator applies this file; array order is home-page order. The WSL
+publisher preserves production featured settings and does not apply the file.
 
-Another publisher holds the global lease. The command fails immediately and
-does not wait.
+## Deploy
 
-Let the active publisher finish. An abandoned lease expires after five minutes.
-Do not bypass the lease.
+Run the GitHub Actions workflow `Build, publish, and deploy containers` from
+`master`. It deploys pinned image digests through Tailscale SSH.
 
-### Publication lease API returns `404`
-
-Deploy the updated backend and database migration before using the updated
-local publisher. The backend creates the lease table during migration startup.
-
-### The script reports a missing folder
-
-Confirm that the Windows drive is mounted in WSL. Then confirm the configured
-photo root and folder names.
-
-Use `LOCAL_PHOTO_ROOT` if the library moved.
-
-## Configuration overrides
-
-| Variable                          | Purpose                                      | Default                                               |
-| --------------------------------- | -------------------------------------------- | ----------------------------------------------------- |
-| `LOCAL_PHOTO_ROOT`                | Windows photo library root                   | `/mnt/c/path/to/photos` |
-| `LOCAL_GENERATOR_STATE_DIRECTORY` | Local state and manifest directory           | `.local/generator-state`                              |
-| `LOCAL_PHOTO_DIRECTORY_FILE`      | Added top-level folder list                  | `.local/publisher-directories`                        |
-| `LOCAL_PUBLISH_SSH_TARGET`        | SSH tunnel destination                       | `deploy@portfolio-host`                                    |
-| `LOCAL_PUBLISH_LOCAL_PORT`        | Local tunnel port                            | `44000`                                               |
-| `LOCAL_PUBLISH_REMOTE_PORT`       | Production backend port                      | `44000`                                               |
-| `GENERATOR_BACKEND_URL`           | Private direct backend URL that bypasses SSH | unset                                                 |
-| `GENERATOR_LOG_LEVEL`             | Generator logging detail                     | `debug` for local publication                         |
-| `SITE_PASSWORD`                   | Backend operator password                    | `.env` or environment                                 |
-
-Do not expose `/private/v1/*` through public ingress. The production backend
-binds its publisher endpoint to host loopback.
-
-## Development and production reminder
-
-Start the complete local development stack with:
-
-```bash
-cd /path/to/photo-portfolio
-./scripts/docker-up.sh --build -d
-```
-
-Open `http://localhost:8080`. Follow backend and generator logs with:
-
-```bash
-docker compose logs -f backend generator
-```
-
-Production runs Nginx, Astro, Go, Postgres, Garage, Alloy, and Cloudflare
-Tunnel. The production Compose project is named `photo-portfolio-prod`.
-
-The deployment wrapper uses immutable backend, generator, and frontend image
-references:
+Manual production start:
 
 ```bash
 ./scripts/prod-docker-up.sh --pull
+docker compose -f docker-compose.prod.yml ps -a
 ```
 
-See `README.md` for required image variables, secret variables, import format,
-sidecar metadata, observability, and the full production deployment process.
-
-## Short checklist
-
-Before publication:
-
-1. Confirm `ssh deploy@portfolio-host true` works from this WSL shell.
-2. Run `publish-photos --check`.
-3. Confirm that the new-photo counts match your expectation.
-4. Confirm that the production generator remains stopped.
-5. Run `publish-photos --publish`.
-
-After publication, confirm that the automatic manifest refresh succeeds. Then
-run `publish-photos --check`; the expected new-photo count is zero.
+Keep `generator` stopped in production. Never expose `/private/v1/*` or port
+`44000`. Preserve `auth_db_data`, `garage_data`, and `generator_state`.
