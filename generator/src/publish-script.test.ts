@@ -21,6 +21,8 @@ async function publisherFixture() {
   temporaryDirectories.push(root)
   const photoRoot = join(root, 'photos')
   const binaryDirectory = join(root, 'bin')
+  const stateDirectory = join(root, 'state')
+  const directoryConfigFile = join(root, 'directories')
   await Promise.all([
     ...['California', 'Family', 'Other', 'Travel', 'Washington']
       .map((directory) => mkdir(join(photoRoot, directory), { recursive: true })),
@@ -28,14 +30,23 @@ async function publisherFixture() {
   ])
 
   const sshLog = join(root, 'ssh.log')
+  const nodeStdout = join(root, 'node.stdout')
+  const nodeStderr = join(root, 'node.stderr')
   const backendURLLog = join(root, 'backend-url.log')
+  const pnpmLog = join(root, 'pnpm.log')
   await writeExecutable(
     join(binaryDirectory, 'ssh'),
     '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$TEST_SSH_LOG"\n',
   )
   await writeExecutable(
     join(binaryDirectory, 'pnpm'),
-    '#!/usr/bin/env bash\nprintf \'%s\\n\' "$GENERATOR_BACKEND_URL" > "$TEST_BACKEND_URL_LOG"\nexit "${TEST_PNPM_EXIT:-0}"\n',
+    '#!/usr/bin/env bash\nprintf \'%s\\n\' "$GENERATOR_BACKEND_URL" > "$TEST_BACKEND_URL_LOG"\nprintf \'%s\\n\' "$*" >> "$TEST_PNPM_LOG"\nif [[ "$*" == *"run publish"* ]]; then exit "${TEST_PUBLISH_EXIT:-${TEST_PNPM_EXIT:-0}}"; fi\nif [[ "$*" == *"run sync-manifest"* ]]; then\n  if [[ -n ${TEST_SYNC_SIGNAL:-} ]]; then kill -s "$TEST_SYNC_SIGNAL" "$PPID"; exit 143; fi\n  exit "${TEST_SYNC_MANIFEST_EXIT:-${TEST_PNPM_EXIT:-0}}"\nfi\nexit "${TEST_PNPM_EXIT:-0}"\n',
+  )
+  // Vitest does not forward stdout from a Node grandchild through the tested
+  // Bash script. Replay it through Bash so execFile observes production output.
+  await writeExecutable(
+    join(binaryDirectory, 'node'),
+    '#!/usr/bin/env bash\n"$TEST_REAL_NODE" "$@" > "$TEST_NODE_STDOUT" 2> "$TEST_NODE_STDERR"\nstatus=$?\ncat "$TEST_NODE_STDOUT"\ncat "$TEST_NODE_STDERR" >&2\nexit "$status"\n',
   )
   await writeExecutable(join(binaryDirectory, 'tailscale'), '#!/usr/bin/env bash\nexit 0\n')
 
@@ -43,16 +54,28 @@ async function publisherFixture() {
     ...process.env,
     PATH: `${binaryDirectory}:${process.env.PATH ?? ''}`,
     LOCAL_PHOTO_ROOT: photoRoot,
-    LOCAL_GENERATOR_STATE_DIRECTORY: join(root, 'state'),
-    LOCAL_PHOTO_DIRECTORY_FILE: join(root, 'directories'),
+    LOCAL_GENERATOR_STATE_DIRECTORY: stateDirectory,
+    LOCAL_PHOTO_DIRECTORY_FILE: directoryConfigFile,
     LOCAL_PUBLISH_AUTHORITY_CONFIRMED: '1',
     SITE_PASSWORD: 'test-password',
     TEST_BACKEND_URL_LOG: backendURLLog,
+    TEST_NODE_STDERR: nodeStderr,
+    TEST_NODE_STDOUT: nodeStdout,
+    TEST_PNPM_LOG: pnpmLog,
+    TEST_REAL_NODE: process.execPath,
     TEST_SSH_LOG: sshLog,
   }
   delete environment.GENERATOR_BACKEND_URL
 
-  return { backendURLLog, environment, sshLog }
+  return {
+    backendURLLog,
+    directoryConfigFile,
+    environment,
+    photoRoot,
+    pnpmLog,
+    sshLog,
+    stateDirectory,
+  }
 }
 
 afterEach(async () => {
@@ -76,6 +99,62 @@ describe('local publisher SSH tunnel', () => {
     await expect(readFile(fixture.backendURLLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('reports local counts as unknown when no production manifest exists', async () => {
+    const fixture = await publisherFixture()
+    await mkdir(join(fixture.photoRoot, 'California', 'Trips'), { recursive: true })
+    await writeFile(join(fixture.photoRoot, 'California', 'Trips', 'new.jpg'), '')
+
+    const result = await execFileAsync(publishScript, ['--check'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Production manifest unavailable:')
+    expect(result.stdout).toContain('California: 1 local, new unknown')
+    expect(result.stdout).toContain('Total: 1 local, new unknown')
+  })
+
+  it('rejects a missing configured folder during an offline check', async () => {
+    const fixture = await publisherFixture()
+    await rm(join(fixture.photoRoot, 'Family'), { recursive: true })
+
+    await expect(execFileAsync(publishScript, ['--check'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('Required photo folder is missing:'),
+    })
+  })
+
+  it('reports nested new photos from the cached production manifest', async () => {
+    const fixture = await publisherFixture()
+    await Promise.all([
+      mkdir(join(fixture.photoRoot, 'California', 'Trips'), { recursive: true }),
+      mkdir(fixture.stateDirectory, { recursive: true }),
+    ])
+    await Promise.all([
+      writeFile(join(fixture.photoRoot, 'California', 'existing.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'California', 'Trips', 'new.jpg'), ''),
+      writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
+        version: 1,
+        source: 'production-catalog',
+        syncedAt: '2026-08-30T15:00:00.000Z',
+        sourcePaths: ['California/existing.jpg'],
+      })),
+    ])
+
+    const result = await execFileAsync(publishScript, ['--check'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Production manifest synced: 2026-08-30T15:00:00.000Z')
+    expect(result.stdout).toContain('California: 2 local, 1 new')
+    expect(result.stdout).toContain('Total: 2 local, 1 new')
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('opens and closes the production tunnel around publication', async () => {
     const fixture = await publisherFixture()
 
@@ -92,6 +171,88 @@ describe('local publisher SSH tunnel', () => {
     expect(sshCalls[0]).toContain('ProxyCommand=tailscale nc %h %p')
     expect(sshCalls[0]).toMatch(/deploy@portfolio-host$/)
     expect(sshCalls[1]).toContain('-O exit deploy@portfolio-host')
+  })
+
+  it('refreshes the production manifest after a successful publication', async () => {
+    const fixture = await publisherFixture()
+
+    const result = await execFileAsync(publishScript, ['--publish'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Refreshing the local production manifest after successful publication')
+    const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
+    expect(pnpmCalls).toHaveLength(2)
+    expect(pnpmCalls[0]).toContain('run publish')
+    expect(pnpmCalls[1]).toContain('run sync-manifest')
+  })
+
+  it('reports partial success when the post-publication manifest refresh fails', async () => {
+    const fixture = await publisherFixture()
+    fixture.environment.TEST_SYNC_MANIFEST_EXIT = '9'
+
+    await expect(execFileAsync(publishScript, ['--publish'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining(
+        'Production publication succeeded, but the local production manifest refresh failed.',
+      ),
+    })
+    const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
+    expect(pnpmCalls).toHaveLength(2)
+    expect(pnpmCalls[0]).toContain('run publish')
+    expect(pnpmCalls[1]).toContain('run sync-manifest')
+  })
+
+  it('reports manifest recovery when post-publication synchronization is interrupted', async () => {
+    const fixture = await publisherFixture()
+    fixture.environment.TEST_SYNC_SIGNAL = 'TERM'
+    fixture.environment.GENERATOR_BACKEND_URL = 'http://private-backend:4000'
+
+    await expect(execFileAsync(publishScript, ['--publish'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })).rejects.toMatchObject({
+      stderr: expect.stringContaining(
+        'Production publication succeeded, but the local production manifest refresh failed.',
+      ),
+    })
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('manually refreshes the manifest without publishing or requiring the photo root', async () => {
+    const fixture = await publisherFixture()
+    fixture.environment.LOCAL_PHOTO_ROOT = join(fixture.photoRoot, 'missing')
+    delete fixture.environment.LOCAL_PUBLISH_AUTHORITY_CONFIRMED
+
+    const result = await execFileAsync(publishScript, ['--sync-manifest'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Refreshing the local production manifest')
+    expect(result.stdout).toContain('Local production manifest refreshed')
+    const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
+    expect(pnpmCalls).toHaveLength(1)
+    expect(pnpmCalls[0]).toContain('run sync-manifest')
+    expect(pnpmCalls[0]).not.toContain('run publish')
+    const sshCalls = (await readFile(fixture.sshLog, 'utf8')).trim().split('\n')
+    expect(sshCalls).toHaveLength(2)
+  })
+
+  it('manually refreshes the manifest without loading local scope configuration', async () => {
+    const fixture = await publisherFixture()
+    await writeFile(fixture.directoryConfigFile, '../invalid-local-scope\n')
+
+    await expect(execFileAsync(publishScript, ['--sync-manifest'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })).resolves.toMatchObject({
+      stdout: expect.stringContaining('Local production manifest refreshed'),
+    })
   })
 
   it('supports a different target and ports', async () => {

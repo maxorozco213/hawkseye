@@ -8,16 +8,53 @@ state_directory=${LOCAL_GENERATOR_STATE_DIRECTORY:-"$project_directory/.local/ge
 directory_config_file=${LOCAL_PHOTO_DIRECTORY_FILE:-"$project_directory/.local/publisher-directories"}
 default_target_directories=(California Family Other Travel Washington)
 target_directories=()
+publication_succeeded=0
+manifest_synchronized=0
+partial_success_reported=0
+tunnel_started=0
+tunnel_socket=''
+tunnel_directory=''
+ssh_target=''
+
+report_manifest_recovery() {
+  if [[ "$publication_succeeded" -eq 1 && "$manifest_synchronized" -eq 0 && "$partial_success_reported" -eq 0 ]]; then
+    echo "Production publication succeeded, but the local production manifest refresh failed." >&2
+    echo "Correct the error, then run: publish-photos --sync-manifest" >&2
+    partial_success_reported=1
+  fi
+}
+
+cleanup_tunnel() {
+  if [[ "$tunnel_started" -eq 1 ]]; then
+    env -u SITE_PASSWORD ssh \
+      -S "$tunnel_socket" \
+      -o CanonicalizeHostname=no \
+      -o "ProxyCommand=tailscale nc %h %p" \
+      -O exit \
+      "$ssh_target" >/dev/null 2>&1 || true
+  fi
+  [[ -z "$tunnel_socket" ]] || rm -f -- "$tunnel_socket"
+  [[ -z "$tunnel_directory" ]] || rmdir -- "$tunnel_directory" 2>/dev/null || true
+}
+
+on_exit() {
+  local status=$?
+  trap - EXIT
+  report_manifest_recovery
+  cleanup_tunnel
+  exit "$status"
+}
 
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/publish-local-photos.sh [--check|--publish]
+  ./scripts/publish-local-photos.sh [--check|--publish|--sync-manifest]
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
 
-  --check    Read-only inventory of the configured Windows photo folders (default).
-  --publish  Open the production SSH tunnel and run the generator once.
-  --add      Persist additional top-level folders locally without publishing.
+  --check          Offline inventory compared with the cached production manifest (default).
+  --publish        Open the production SSH tunnel and run the generator once.
+  --sync-manifest  Refresh the local manifest from production without publishing.
+  --add            Persist additional top-level folders locally without publishing.
 
 Quote directory names containing spaces. The five original folders always remain
 configured; --add entries are stored in the ignored .local directory.
@@ -60,7 +97,7 @@ load_target_directories() {
 
 action=${1:---check}
 case "$action" in
-  --check|--publish)
+  --check|--publish|--sync-manifest)
     if [[ "$#" -gt 1 ]]; then
       usage >&2
       exit 2
@@ -77,7 +114,14 @@ case "$action" in
   *) usage >&2; exit 2 ;;
 esac
 
-load_target_directories
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [[ "$action" != "--sync-manifest" ]]; then
+  load_target_directories
+fi
 
 if [[ "$action" == "--add" ]]; then
   if [[ ! -d "$photo_root" ]]; then
@@ -123,7 +167,7 @@ if [[ "$action" == "--add" ]]; then
   exit 0
 fi
 
-for command in node pnpm find; do
+for command in node pnpm; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Required command is missing: $command" >&2
     exit 1
@@ -133,46 +177,62 @@ if [[ ! -x "$project_directory/generator/node_modules/.bin/tsx" ]]; then
   echo "Generator dependencies are missing. Run: cd generator && pnpm install --frozen-lockfile" >&2
   exit 1
 fi
-if [[ ! -d "$photo_root" ]]; then
-  echo "Windows photo root is unavailable in WSL: $photo_root" >&2
-  exit 1
-fi
-
-echo "Local photo publisher preflight"
-echo "  Mode: $action"
-echo "  Photo root: $photo_root"
-echo "  Included folders (${#target_directories[@]}):"
-for directory in "${target_directories[@]}"; do
-  echo "    $directory"
-done
-echo "  Excluded siblings: every folder not explicitly configured"
-
-total=0
-for directory in "${target_directories[@]}"; do
-  source_directory="$photo_root/$directory"
-  if [[ ! -d "$source_directory" ]]; then
-    echo "Required photo folder is missing: $source_directory" >&2
+if [[ "$action" != "--sync-manifest" ]]; then
+  if ! command -v find >/dev/null 2>&1; then
+    echo "Required command is missing: find" >&2
     exit 1
   fi
-  count=$(find "$source_directory" -type f \( \
-    -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
-    -iname '*.webp' -o -iname '*.avif' -o -iname '*.gif' \
-  \) -printf '.' | wc -c)
-  total=$((total + count))
-  printf '  %-12s %5d supported photos\n' "$directory" "$count"
-done
-echo "  Total: $total supported photos"
+  if [[ ! -d "$photo_root" ]]; then
+    echo "Windows photo root is unavailable in WSL: $photo_root" >&2
+    exit 1
+  fi
 
-if [[ "$action" == "--check" ]]; then
-  echo "Read-only check complete. No backend connection was made and nothing was changed."
-  exit 0
-fi
+  echo "Local photo publisher preflight"
+  echo "  Mode: $action"
+  echo "  Photo root: $photo_root"
+  echo "  Included folders (${#target_directories[@]}):"
+  for directory in "${target_directories[@]}"; do
+    echo "    $directory"
+  done
+  echo "  Excluded siblings: every folder not explicitly configured"
 
-if [[ ${LOCAL_PUBLISH_AUTHORITY_CONFIRMED:-} != 1 ]]; then
-  echo "Refusing to publish without source-authority confirmation." >&2
-  echo "The production generator must be paused while this publisher owns the listed scopes." >&2
-  echo "After confirming that, rerun with LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1." >&2
-  exit 1
+  for directory in "${target_directories[@]}"; do
+    source_directory="$photo_root/$directory"
+    if [[ ! -d "$source_directory" ]]; then
+      echo "Required photo folder is missing: $source_directory" >&2
+      exit 1
+    fi
+  done
+
+  if [[ "$action" == "--check" ]]; then
+    (
+      cd "$project_directory/generator"
+      IMAGE_DIRECTORY=$photo_root \
+      GENERATOR_STATE_DIRECTORY=$state_directory \
+        node --import tsx src/check-production-manifest.ts "${target_directories[@]}"
+    )
+    echo "Read-only check complete. No backend connection was made and nothing was changed."
+    exit 0
+  fi
+
+  total=0
+  for directory in "${target_directories[@]}"; do
+    source_directory="$photo_root/$directory"
+    count=$(find "$source_directory" -type f \( \
+      -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
+      -iname '*.webp' -o -iname '*.avif' -o -iname '*.gif' \
+    \) -printf '.' | wc -c)
+    total=$((total + count))
+    printf '  %-12s %5d supported photos\n' "$directory" "$count"
+  done
+  echo "  Total: $total supported photos"
+
+  if [[ ${LOCAL_PUBLISH_AUTHORITY_CONFIRMED:-} != 1 ]]; then
+    echo "Refusing to publish without source-authority confirmation." >&2
+    echo "The production generator must be paused while this publisher owns the listed scopes." >&2
+    echo "After confirming that, rerun with LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1." >&2
+    exit 1
+  fi
 fi
 
 read_env_value() {
@@ -221,23 +281,6 @@ if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
 
   tunnel_directory=$(mktemp -d "${TMPDIR:-/tmp}/photo-publish-ssh.XXXXXX")
   tunnel_socket="$tunnel_directory/control"
-  tunnel_started=0
-  cleanup_tunnel() {
-    if [[ "$tunnel_started" -eq 1 ]]; then
-      env -u SITE_PASSWORD ssh \
-        -S "$tunnel_socket" \
-        -o CanonicalizeHostname=no \
-        -o "ProxyCommand=tailscale nc %h %p" \
-        -O exit \
-        "$ssh_target" >/dev/null 2>&1 || true
-    fi
-    rm -f -- "$tunnel_socket"
-    rmdir -- "$tunnel_directory" 2>/dev/null || true
-  }
-  trap cleanup_tunnel EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
 
   echo "Opening production SSH tunnel through $ssh_target"
   env -u SITE_PASSWORD ssh \
@@ -254,19 +297,35 @@ if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
     "$ssh_target"
   tunnel_started=1
   GENERATOR_BACKEND_URL="http://127.0.0.1:$local_backend_port"
-  echo "Production SSH tunnel is ready and will close when publication finishes."
+  echo "Production SSH tunnel is ready and will close when this command finishes."
 fi
 
 echo "  Backend: $GENERATOR_BACKEND_URL"
 echo "  State: $state_directory"
 echo "  Log level: ${GENERATOR_LOG_LEVEL:-debug}"
-echo "Starting explicit publication. The remote catalog is checked for removals before any write."
 
-export IMAGE_DIRECTORY=$photo_root
 export GENERATOR_STATE_DIRECTORY=$state_directory
 export GENERATOR_BACKEND_URL
 export GENERATOR_LOG_LEVEL=${GENERATOR_LOG_LEVEL:-debug}
 export SITE_PASSWORD
 export VIPS_NOVECTOR=1
 
+if [[ "$action" == "--sync-manifest" ]]; then
+  echo "Refreshing the local production manifest from the authoritative catalog."
+  pnpm --dir "$project_directory/generator" run sync-manifest
+  echo "Local production manifest refreshed."
+  exit 0
+fi
+
+echo "Starting explicit publication. The remote catalog is checked for removals before any write."
+export IMAGE_DIRECTORY=$photo_root
+
 pnpm --dir "$project_directory/generator" run publish "${target_directories[@]}"
+publication_succeeded=1
+echo "Refreshing the local production manifest after successful publication."
+if ! pnpm --dir "$project_directory/generator" run sync-manifest; then
+  report_manifest_recovery
+  exit 1
+fi
+manifest_synchronized=1
+echo "Local production manifest refreshed."
