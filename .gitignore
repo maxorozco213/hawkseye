@@ -23,6 +23,7 @@ pnpm-debug.log*
 # local agent/tool state
 /.agents/
 /.codex/
+/.local/
 
 # macOS-specific files
 .DS_Store

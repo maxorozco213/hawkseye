@@ -5,6 +5,12 @@ import type {
   GeneratorConfig,
 } from './types.js'
 
+export interface PublishSettings {
+  title: string
+  subtitle: string
+  photos: string[]
+}
+
 export class BackendClient {
   private readonly baseURL: string
   private readonly headers: HeadersInit
@@ -40,6 +46,25 @@ export class BackendClient {
     return payload.photos ?? []
   }
 
+  async siteSettings(): Promise<PublishSettings> {
+    const response = await this.expect(
+      await this.request('/api/v1/portfolio/home?page=1&pageSize=1'),
+      'load site settings',
+    )
+    const payload = (await response.json()) as { settings?: Partial<PublishSettings> }
+    const settings = payload.settings
+    if (!settings || !Array.isArray(settings.photos)) {
+      throw new Error('load site settings: backend returned an invalid response')
+    }
+    return {
+      title: typeof settings.title === 'string' && settings.title ? settings.title : 'Featured',
+      subtitle: typeof settings.subtitle === 'string'
+        ? settings.subtitle
+        : 'A little bit of this, a little bit of that.',
+      photos: settings.photos.filter((path): path is string => typeof path === 'string'),
+    }
+  }
+
   async beginGeneration(id: string, fingerprint: string, expectedPhotos: number, scopePath = '') {
     await this.expect(await this.request('/private/v1/generations', {
       method: 'POST',
@@ -66,14 +91,18 @@ export class BackendClient {
   }
 
   async publish(generationID: string, featuredPhotos: string[]) {
+    return this.publishWithSettings(generationID, {
+      title: 'Featured',
+      subtitle: 'A little bit of this, a little bit of that.',
+      photos: featuredPhotos,
+    })
+  }
+
+  async publishWithSettings(generationID: string, settings: PublishSettings) {
     await this.expect(await this.request(`/private/v1/generations/${encodeURIComponent(generationID)}/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: 'Featured',
-        subtitle: 'A little bit of this, a little bit of that.',
-        photos: featuredPhotos,
-      }),
+      body: JSON.stringify(settings),
     }), `publish generation ${generationID}`)
   }
 
