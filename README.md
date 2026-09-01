@@ -156,11 +156,18 @@ Override it with `LOCAL_PHOTO_ROOT` if the Windows library moves. Publisher
 state is stored in the ignored `.local/generator-state` directory by default.
 
 Publication is explicit. The script opens an SSH tunnel to `deploy@portfolio-host` by
-default. It publishes the photos and then closes the tunnel.
+default using the normal OpenSSH host configuration. It publishes the photos and
+then closes the tunnel.
 
 ```bash
-LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1 ./scripts/publish-local-photos.sh --publish
+./scripts/publish-local-photos.sh --publish
 ```
+
+The backend grants one global publication lease before the publisher reads the
+production catalog or uploads files. A second publisher receives a conflict and
+exits immediately before uploading. The active publisher renews its five-minute
+lease every 30 seconds and releases it when the run finishes. An abandoned
+lease expires automatically.
 
 The production catalog is authoritative. After a successful publication, the
 publisher fetches the complete catalog. It then atomically replaces the ignored
@@ -178,8 +185,7 @@ publish-photos --check
 
 `--sync-manifest` opens the same production tunnel and downloads the catalog.
 It then closes the tunnel. It does not scan, upload, delete, or publish photos.
-It does not require the Windows photo root. It also does not require
-`LOCAL_PUBLISH_AUTHORITY_CONFIRMED`.
+It does not require the Windows photo root.
 
 `SITE_PASSWORD` is read from the environment or the ignored root `.env`; it is
 never printed. The publisher defaults to `GENERATOR_LOG_LEVEL=debug`, so it
@@ -191,14 +197,12 @@ then compares each remote scope with the local files. It refuses publication if
 any cataloged photo is missing locally. This local command is therefore for
 insertions and non-removing updates; it does not perform removals or renames.
 
-Only one generator may own a catalog scope. The production deployment wrapper
-stops the production generator without removing its container, image, service
-definition, or state volume, and leaves it stopped while WSL remains
-authoritative.
-Otherwise a later production reconciliation against its older `/imports` tree
-could remove locally published entries. The additional
-`LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1` gate makes that handoff explicit; the
-local publication script never stops or changes the production service itself.
+The backend lease prevents concurrent generator uploads and catalog writes.
+The production deployment wrapper also stops the production generator without
+removing its container, image, service definition, or state volume. It leaves
+the generator stopped while WSL remains authoritative. This remains necessary
+because a later reconciliation against an older `/imports` tree could remove
+locally published entries after the lease becomes available.
 
 Production Compose publishes the backend only on production host loopback port
 `44000`; it is not reachable through public ingress. The managed SSH tunnel

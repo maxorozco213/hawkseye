@@ -10,6 +10,9 @@ import { sourceFingerprint } from './scanner.js'
 import type { CatalogPhoto, GeneratorConfig } from './types.js'
 
 interface BackendCounters {
+  leaseAcquisitions: number
+  leaseReleaseAttempts: number
+  leaseReleases: number
   originalUploads: number
   thumbnailUploads: number
   publications: number
@@ -28,6 +31,8 @@ interface BackendFixture {
   publishedAlbums: string[][]
   get catalog(): CatalogPhoto[]
   failNextPhotoStage: boolean
+  leaseHeld: boolean
+  releaseFailuresRemaining: number
   url: string
 }
 
@@ -56,6 +61,9 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
   let catalog = [...initialCatalog]
   const objects = new Set(initialCatalog.flatMap((photo) => [photo.originalKey || photo.key, photo.thumbnailKey]).filter((key): key is string => Boolean(key)))
   const counters: BackendCounters = {
+    leaseAcquisitions: 0,
+    leaseReleaseAttempts: 0,
+    leaseReleases: 0,
     originalUploads: 0,
     thumbnailUploads: 0,
     publications: 0,
@@ -74,13 +82,71 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     photos: [],
   }
   let activeGenerationScope = ''
+  let activeLeaseToken = ''
   let failNextPhotoStage = false
+  let releaseFailuresRemaining = 0
   let stagedAlbums = new Set<string>()
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const requestURL = new URL(request.url || '/', 'http://fixture')
     const segments = requestURL.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+
+    if (segments.join('/') === 'private/v1/publication-lease') {
+      if (request.method === 'POST') {
+        if (activeLeaseToken) {
+          response.statusCode = 409
+          response.end('publication already in progress')
+          return
+        }
+        activeLeaseToken = `fixture-lease-${counters.leaseAcquisitions + 1}`
+        counters.leaseAcquisitions += 1
+        response.statusCode = 201
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify({
+          token: activeLeaseToken,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        }))
+        return
+      }
+      if (request.headers['x-photo-publication-lease'] !== activeLeaseToken) {
+        response.statusCode = 409
+        response.end('publication lease is not held')
+        return
+      }
+      if (request.method === 'PUT') {
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify({
+          token: activeLeaseToken,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        }))
+        return
+      }
+      if (request.method === 'DELETE') {
+        counters.leaseReleaseAttempts += 1
+        if (releaseFailuresRemaining > 0) {
+          releaseFailuresRemaining -= 1
+          response.statusCode = 503
+          response.end('temporary release failure')
+          return
+        }
+        activeLeaseToken = ''
+        counters.leaseReleases += 1
+        response.statusCode = 204
+        response.end()
+        return
+      }
+    }
+
+    const generatorWrite = segments[0] === 'private'
+      && segments[1] === 'v1'
+      && request.method !== 'GET'
+      && request.method !== 'HEAD'
+    if (generatorWrite && request.headers['x-photo-publication-lease'] !== activeLeaseToken) {
+      response.statusCode = 409
+      response.end('publication lease is not held')
+      return
+    }
 
     if (segments.join('/') === 'api/v1/portfolio/home' && request.method === 'GET') {
       response.setHeader('Content-Type', 'application/json')
@@ -204,6 +270,10 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     get catalog() { return catalog },
     get failNextPhotoStage() { return failNextPhotoStage },
     set failNextPhotoStage(value: boolean) { failNextPhotoStage = value },
+    get leaseHeld() { return Boolean(activeLeaseToken) },
+    set leaseHeld(value: boolean) { activeLeaseToken = value ? 'held-by-another-publisher' : '' },
+    get releaseFailuresRemaining() { return releaseFailuresRemaining },
+    set releaseFailuresRemaining(value: number) { releaseFailuresRemaining = value },
     url: `http://127.0.0.1:${address.port}`,
   } satisfies BackendFixture
 }
@@ -233,6 +303,39 @@ async function fixture() {
 }
 
 describe('PhotoGenerator', () => {
+  it('fails before uploading when another publication holds the global lease', async () => {
+    const { backend, config } = await fixture()
+    backend.leaseHeld = true
+
+    await expect(new PhotoGenerator(config).reconcile()).rejects.toThrow(
+      'acquire publication lease: 409 publication already in progress',
+    )
+    expect(backend.counters.originalUploads).toBe(0)
+    expect(backend.counters.thumbnailUploads).toBe(0)
+    expect(backend.counters.publications).toBe(0)
+  })
+
+  it('releases the global lease after publication', async () => {
+    const { backend, config } = await fixture()
+
+    await new PhotoGenerator(config).reconcile()
+
+    expect(backend.counters.leaseAcquisitions).toBe(1)
+    expect(backend.counters.leaseReleases).toBe(1)
+    expect(backend.leaseHeld).toBe(false)
+  })
+
+  it('retries transient publication lease release failures', async () => {
+    const { backend, config } = await fixture()
+    backend.releaseFailuresRemaining = 2
+
+    await new PhotoGenerator(config).reconcile()
+
+    expect(backend.counters.leaseReleaseAttempts).toBe(3)
+    expect(backend.counters.leaseReleases).toBe(1)
+    expect(backend.leaseHeld).toBe(false)
+  })
+
   it('loads the existing site settings for a local publisher preflight', async () => {
     const { config } = await fixture()
 

@@ -48,15 +48,12 @@ async function publisherFixture() {
     join(binaryDirectory, 'node'),
     '#!/usr/bin/env bash\n"$TEST_REAL_NODE" "$@" > "$TEST_NODE_STDOUT" 2> "$TEST_NODE_STDERR"\nstatus=$?\ncat "$TEST_NODE_STDOUT"\ncat "$TEST_NODE_STDERR" >&2\nexit "$status"\n',
   )
-  await writeExecutable(join(binaryDirectory, 'tailscale'), '#!/usr/bin/env bash\nexit 0\n')
-
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: `${binaryDirectory}:${process.env.PATH ?? ''}`,
     LOCAL_PHOTO_ROOT: photoRoot,
     LOCAL_GENERATOR_STATE_DIRECTORY: stateDirectory,
     LOCAL_PHOTO_DIRECTORY_FILE: directoryConfigFile,
-    LOCAL_PUBLISH_AUTHORITY_CONFIRMED: '1',
     SITE_PASSWORD: 'test-password',
     TEST_BACKEND_URL_LOG: backendURLLog,
     TEST_NODE_STDERR: nodeStderr,
@@ -168,9 +165,20 @@ describe('local publisher SSH tunnel', () => {
     const sshCalls = (await readFile(fixture.sshLog, 'utf8')).trim().split('\n')
     expect(sshCalls).toHaveLength(2)
     expect(sshCalls[0]).toContain('-L 127.0.0.1:44000:127.0.0.1:44000')
-    expect(sshCalls[0]).toContain('ProxyCommand=tailscale nc %h %p')
+    expect(sshCalls[0]).not.toContain('ProxyCommand=')
     expect(sshCalls[0]).toMatch(/deploy@portfolio-host$/)
     expect(sshCalls[1]).toContain('-O exit deploy@portfolio-host')
+  })
+
+  it('publishes without an extra authority confirmation', async () => {
+    const fixture = await publisherFixture()
+
+    await expect(execFileAsync(publishScript, ['--publish'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })).resolves.toMatchObject({
+      stdout: expect.stringContaining('Starting explicit publication'),
+    })
   })
 
   it('refreshes the production manifest after a successful publication', async () => {
@@ -226,7 +234,6 @@ describe('local publisher SSH tunnel', () => {
   it('manually refreshes the manifest without publishing or requiring the photo root', async () => {
     const fixture = await publisherFixture()
     fixture.environment.LOCAL_PHOTO_ROOT = join(fixture.photoRoot, 'missing')
-    delete fixture.environment.LOCAL_PUBLISH_AUTHORITY_CONFIRMED
 
     const result = await execFileAsync(publishScript, ['--sync-manifest'], {
       cwd: projectDirectory,

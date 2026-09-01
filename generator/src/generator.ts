@@ -198,9 +198,9 @@ export class PhotoGenerator {
   private readonly ignoredDirectories: ReadonlySet<string>
   private readonly logger: GeneratorLogger
 
-  constructor(private readonly config: GeneratorConfig) {
+  constructor(private readonly config: GeneratorConfig, client?: BackendClient) {
     this.logger = createLogger(config.logLevel ?? 'info')
-    this.client = new BackendClient(config)
+    this.client = client ?? new BackendClient(config)
     this.stateFile = statePath(config)
     const stateRelativePath = pathRelative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
     this.ignoredDirectories = stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..'
@@ -209,6 +209,16 @@ export class PhotoGenerator {
   }
 
   async reconcile(
+    targetDirectories?: string[],
+    preservedSettings?: PublishSettings,
+  ): Promise<{ changed: boolean; photos: number; generationID?: string; uploadedPhotos: string[] }> {
+    return this.client.withPublicationLease(
+      () => this.reconcileWithPublicationLease(targetDirectories, preservedSettings),
+      (error) => this.logger.error('publication-lease-release-failed', errorFields(error)),
+    )
+  }
+
+  private async reconcileWithPublicationLease(
     targetDirectories?: string[],
     preservedSettings?: PublishSettings,
   ): Promise<{ changed: boolean; photos: number; generationID?: string; uploadedPhotos: string[] }> {

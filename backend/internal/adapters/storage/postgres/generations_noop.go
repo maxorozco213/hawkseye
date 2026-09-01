@@ -3,11 +3,29 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
+	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
 )
 
 var errGenerationRepositoryUnavailable = errors.New("generation repository not available")
+
+func (n *Noop) AcquirePublicationLease(context.Context, string, time.Duration) (models.PublicationLease, error) {
+	return models.PublicationLease{}, errGenerationRepositoryUnavailable
+}
+func (n *Noop) RenewPublicationLease(context.Context, string, time.Duration) (models.PublicationLease, error) {
+	return models.PublicationLease{}, errGenerationRepositoryUnavailable
+}
+func (n *Noop) ValidatePublicationLease(context.Context, string) error {
+	return errGenerationRepositoryUnavailable
+}
+func (n *Noop) ReleasePublicationLease(context.Context, string) error {
+	return errGenerationRepositoryUnavailable
+}
+func (n *Noop) LockPublicationMutation(context.Context, string) (interfaces.PublicationMutationGuard, error) {
+	return nil, errGenerationRepositoryUnavailable
+}
 
 func (n *Noop) BeginGeneration(context.Context, models.Generation) error {
 	return errGenerationRepositoryUnavailable

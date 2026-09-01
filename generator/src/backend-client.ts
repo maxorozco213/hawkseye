@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 import type {
   CatalogPhoto,
   GenerationAlbumPayload,
@@ -11,6 +13,16 @@ export interface PublishSettings {
   photos: string[]
 }
 
+interface PublicationLease {
+  token: string
+  expiresAt: string
+}
+
+const publicationLeaseHeader = 'X-Photo-Publication-Lease'
+const publicationLeaseRenewalMilliseconds = 30_000
+const publicationLeaseRequestTimeoutMilliseconds = 5_000
+const publicationLeaseReleaseAttempts = 3
+
 function isCatalogPhoto(value: unknown): value is CatalogPhoto {
   if (!value || typeof value !== 'object') return false
   const photo = value as Record<string, unknown>
@@ -22,6 +34,8 @@ function isCatalogPhoto(value: unknown): value is CatalogPhoto {
 export class BackendClient {
   private readonly baseURL: string
   private readonly headers: HeadersInit
+  private publicationLeaseToken: string | undefined
+  private publicationLeaseFailure: Error | undefined
 
   constructor(config: Pick<GeneratorConfig, 'backendURL' | 'sitePassword'>) {
     this.baseURL = config.backendURL.replace(/\/$/, '')
@@ -45,6 +59,109 @@ export class BackendClient {
     if (response.ok) return response
     const body = await response.text().catch(() => '')
     throw new Error(`${operation}: ${response.status} ${body}`.trim())
+  }
+
+  private async mutation(path: string, init: RequestInit): Promise<Response> {
+    if (this.publicationLeaseFailure) throw this.publicationLeaseFailure
+    if (!this.publicationLeaseToken) {
+      throw new Error('publication lease is required for backend writes')
+    }
+    const headers = new Headers(init.headers)
+    headers.set(publicationLeaseHeader, this.publicationLeaseToken)
+    return this.request(path, { ...init, headers })
+  }
+
+  private async publicationLease(response: Promise<Response>, operation: string): Promise<PublicationLease> {
+    const payload = await (await this.expect(await response, operation)).json() as Partial<PublicationLease>
+    if (
+      typeof payload.token !== 'string'
+      || payload.token === ''
+      || typeof payload.expiresAt !== 'string'
+      || !Number.isFinite(Date.parse(payload.expiresAt))
+    ) {
+      throw new Error(`${operation}: backend returned an invalid response`)
+    }
+    return { token: payload.token, expiresAt: payload.expiresAt }
+  }
+
+  private acquirePublicationLease() {
+    return this.publicationLease(
+      this.request('/private/v1/publication-lease', {
+        method: 'POST',
+        signal: AbortSignal.timeout(publicationLeaseRequestTimeoutMilliseconds),
+      }),
+      'acquire publication lease',
+    )
+  }
+
+  private renewPublicationLease(token: string) {
+    return this.publicationLease(
+      this.request('/private/v1/publication-lease', {
+        method: 'PUT',
+        headers: { [publicationLeaseHeader]: token },
+        signal: AbortSignal.timeout(publicationLeaseRequestTimeoutMilliseconds),
+      }),
+      'renew publication lease',
+    )
+  }
+
+  private async releasePublicationLease(token: string) {
+    let lastError: unknown
+    for (let attempt = 1; attempt <= publicationLeaseReleaseAttempts; attempt += 1) {
+      try {
+        const response = await this.request('/private/v1/publication-lease', {
+          method: 'DELETE',
+          headers: { [publicationLeaseHeader]: token },
+          signal: AbortSignal.timeout(publicationLeaseRequestTimeoutMilliseconds),
+        })
+        if (response.ok || response.status === 409) return
+        await this.expect(response, 'release publication lease')
+      } catch (error) {
+        lastError = error
+      }
+      if (attempt < publicationLeaseReleaseAttempts) await delay(attempt * 100)
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError))
+  }
+
+  async withPublicationLease<T>(
+    operation: () => Promise<T>,
+    reportReleaseFailure: (error: unknown) => void = () => undefined,
+  ): Promise<T> {
+    if (this.publicationLeaseToken) return operation()
+
+    const lease = await this.acquirePublicationLease()
+    this.publicationLeaseToken = lease.token
+    this.publicationLeaseFailure = undefined
+    let pendingRenewal = Promise.resolve()
+    const renewalTimer = setInterval(() => {
+      pendingRenewal = pendingRenewal.then(async () => {
+        if (this.publicationLeaseFailure) return
+        try {
+          await this.renewPublicationLease(lease.token)
+        } catch (error) {
+          this.publicationLeaseFailure = error instanceof Error
+            ? error
+            : new Error(String(error))
+        }
+      })
+    }, publicationLeaseRenewalMilliseconds)
+    renewalTimer.unref()
+
+    try {
+      return await operation()
+    } finally {
+      clearInterval(renewalTimer)
+      await pendingRenewal
+      try {
+        await this.releasePublicationLease(lease.token)
+      } catch (error) {
+        reportReleaseFailure(error)
+      } finally {
+        this.publicationLeaseToken = undefined
+        this.publicationLeaseFailure = undefined
+      }
+    }
   }
 
   async catalog(directory = ''): Promise<CatalogPhoto[]> {
@@ -77,7 +194,7 @@ export class BackendClient {
   }
 
   async beginGeneration(id: string, fingerprint: string, expectedPhotos: number, scopePath = '') {
-    await this.expect(await this.request('/private/v1/generations', {
+    await this.expect(await this.mutation('/private/v1/generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, fingerprint, expectedPhotos, scopePath, status: 'building' }),
@@ -85,7 +202,7 @@ export class BackendClient {
   }
 
   async stagePhoto(generationID: string, photoID: string, photo: GenerationPhotoPayload) {
-    await this.expect(await this.request(`/private/v1/generations/${encodeURIComponent(generationID)}/photos/${encodeURIComponent(photoID)}`, {
+    await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/photos/${encodeURIComponent(photoID)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(photo),
@@ -94,7 +211,7 @@ export class BackendClient {
 
   async stageAlbum(generationID: string, path: string, album: GenerationAlbumPayload) {
     const encodedPath = path.split('/').map(encodeURIComponent).join('/')
-    await this.expect(await this.request(`/private/v1/generations/${encodeURIComponent(generationID)}/albums/${encodedPath}`, {
+    await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/albums/${encodedPath}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(album),
@@ -110,7 +227,7 @@ export class BackendClient {
   }
 
   async publishWithSettings(generationID: string, settings: PublishSettings) {
-    await this.expect(await this.request(`/private/v1/generations/${encodeURIComponent(generationID)}/publish`, {
+    await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
@@ -118,7 +235,7 @@ export class BackendClient {
   }
 
   async fail(generationID: string, error: unknown) {
-    await this.request(`/private/v1/generations/${encodeURIComponent(generationID)}/fail`, {
+    await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/fail`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ error: String(error) }),
@@ -134,7 +251,7 @@ export class BackendClient {
   }
 
   async uploadOriginal(key: string, contents: Buffer, contentType: string) {
-    await this.expect(await this.request(this.pathForKey('/private/v1/originals', key), {
+    await this.expect(await this.mutation(this.pathForKey('/private/v1/originals', key), {
       method: 'PUT',
       headers: { 'Content-Type': contentType, 'Content-Length': String(contents.byteLength) },
       body: contents as unknown as BodyInit,
@@ -142,7 +259,7 @@ export class BackendClient {
   }
 
   async uploadThumbnail(key: string, contents: Buffer) {
-    await this.expect(await this.request(this.pathForKey('/private/v1/thumbnails', key), {
+    await this.expect(await this.mutation(this.pathForKey('/private/v1/thumbnails', key), {
       method: 'PUT',
       headers: { 'Content-Type': 'image/webp', 'Content-Length': String(contents.byteLength) },
       body: contents as unknown as BodyInit,
@@ -158,7 +275,7 @@ export class BackendClient {
   }
 
   private async delete(path: string, operation: string) {
-    const response = await this.request(path, { method: 'DELETE' })
+    const response = await this.mutation(path, { method: 'DELETE' })
     if (response.ok || response.status === 404) return
     await this.expect(response, operation)
   }

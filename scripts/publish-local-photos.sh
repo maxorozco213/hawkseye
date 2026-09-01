@@ -29,7 +29,6 @@ cleanup_tunnel() {
     env -u SITE_PASSWORD ssh \
       -S "$tunnel_socket" \
       -o CanonicalizeHostname=no \
-      -o "ProxyCommand=tailscale nc %h %p" \
       -O exit \
       "$ssh_target" >/dev/null 2>&1 || true
   fi
@@ -226,13 +225,6 @@ if [[ "$action" != "--sync-manifest" ]]; then
     printf '  %-12s %5d supported photos\n' "$directory" "$count"
   done
   echo "  Total: $total supported photos"
-
-  if [[ ${LOCAL_PUBLISH_AUTHORITY_CONFIRMED:-} != 1 ]]; then
-    echo "Refusing to publish without source-authority confirmation." >&2
-    echo "The production generator must be paused while this publisher owns the listed scopes." >&2
-    echo "After confirming that, rerun with LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1." >&2
-    exit 1
-  fi
 fi
 
 read_env_value() {
@@ -262,7 +254,7 @@ if [[ -z ${SITE_PASSWORD:-} ]]; then
   exit 1
 fi
 if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
-  for command in ssh tailscale; do
+  for command in ssh; do
     if ! command -v "$command" >/dev/null 2>&1; then
       echo "Required command is missing: $command" >&2
       exit 1
@@ -290,7 +282,6 @@ if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
     -o ControlPersist=no \
     -o CanonicalizeHostname=no \
     -o ExitOnForwardFailure=yes \
-    -o "ProxyCommand=tailscale nc %h %p" \
     -o ServerAliveInterval=30 \
     -o ServerAliveCountMax=3 \
     -L "127.0.0.1:$local_backend_port:127.0.0.1:$remote_backend_port" \
