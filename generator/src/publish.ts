@@ -99,21 +99,23 @@ async function main() {
 
   await validateLocalTargets(config.imageDirectory, targets)
   const client = new BackendClient(config)
-  const settings = await client.siteSettings()
-  logger.info('local-publisher-settings-preserved', {
-    title: settings.title,
-    featuredPhotos: settings.photos.length,
-  })
-  await assertNoCatalogRemovals(config.imageDirectory, targets, client, logger)
+  await client.withPublicationLease(async () => {
+    const settings = await client.siteSettings()
+    logger.info('local-publisher-settings-preserved', {
+      title: settings.title,
+      featuredPhotos: settings.photos.length,
+    })
+    await assertNoCatalogRemovals(config.imageDirectory, targets, client, logger)
 
-  const result = await new PhotoGenerator(config).reconcile(targets, settings)
-  for (const line of formatUploadedPhotoSummary(result.uploadedPhotos)) console.log(line)
-  logger.info('local-publisher-complete', {
-    changed: result.changed,
-    photos: result.photos,
-    generationID: result.generationID,
-    uploadedOriginals: result.uploadedPhotos.length,
-  })
+    const result = await new PhotoGenerator(config, client).reconcile(targets, settings)
+    for (const line of formatUploadedPhotoSummary(result.uploadedPhotos)) console.log(line)
+    logger.info('local-publisher-complete', {
+      changed: result.changed,
+      photos: result.photos,
+      generationID: result.generationID,
+      uploadedOriginals: result.uploadedPhotos.length,
+    })
+  }, (error) => logger.error('publication-lease-release-failed', errorFields(error)))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

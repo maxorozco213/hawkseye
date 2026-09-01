@@ -20,9 +20,27 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql", "0007_publication_lease.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
+	}
+}
+
+func TestPublicationLeaseMigrationDefinesOneGlobalLease(t *testing.T) {
+	contents, err := migrationFiles.ReadFile("migrations/0007_publication_lease.sql")
+	if err != nil {
+		t.Fatalf("read publication lease migration: %v", err)
+	}
+	schema := string(contents)
+	for _, required := range []string{
+		"publication_leases",
+		"lease_name TEXT PRIMARY KEY",
+		"token TEXT NOT NULL",
+		"expires_at TIMESTAMPTZ NOT NULL",
+	} {
+		if !strings.Contains(schema, required) {
+			t.Errorf("publication lease migration does not contain %q", required)
+		}
 	}
 }
 

@@ -3,14 +3,133 @@ package httpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
 )
+
+func TestPublicationLeaseFailsFastAndCanBeReleased(t *testing.T) {
+	repository := &generationRepositoryFixture{}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+
+	first := httptest.NewRecorder()
+	mux.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first acquisition status = %d, want 201", first.Code)
+	}
+	var lease struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(first.Body.Bytes(), &lease); err != nil || lease.Token == "" {
+		t.Fatalf("first acquisition body = %q, want lease token", first.Body.String())
+	}
+
+	second := httptest.NewRecorder()
+	mux.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if second.Code != http.StatusConflict {
+		t.Fatalf("second acquisition status = %d, want 409", second.Code)
+	}
+
+	renewRequest := httptest.NewRequest(http.MethodPut, "/private/v1/publication-lease", nil)
+	renewRequest.Header.Set(publicationLeaseHeader, lease.Token)
+	renew := httptest.NewRecorder()
+	mux.ServeHTTP(renew, renewRequest)
+	if renew.Code != http.StatusOK {
+		t.Fatalf("renewal status = %d, want 200", renew.Code)
+	}
+
+	releaseRequest := httptest.NewRequest(http.MethodDelete, "/private/v1/publication-lease", nil)
+	releaseRequest.Header.Set("X-Photo-Publication-Lease", lease.Token)
+	release := httptest.NewRecorder()
+	mux.ServeHTTP(release, releaseRequest)
+	if release.Code != http.StatusNoContent {
+		t.Fatalf("release status = %d, want 204", release.Code)
+	}
+
+	third := httptest.NewRecorder()
+	mux.ServeHTTP(third, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if third.Code != http.StatusCreated {
+		t.Fatalf("post-release acquisition status = %d, want 201", third.Code)
+	}
+}
+
+func TestGeneratorWritesRequirePublicationLease(t *testing.T) {
+	repository := &generationRepositoryFixture{}
+	service := &generationObjectServiceFixture{}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, service, testLogger{})
+
+	begin := httptest.NewRecorder()
+	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"generation-1","fingerprint":"fingerprint-1","expectedPhotos":0}`))
+	beginRequest.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(begin, beginRequest)
+	if begin.Code != http.StatusConflict || repository.begin.ID != "" {
+		t.Fatalf("unleased generation response = %d, generation = %#v, want rejected write", begin.Code, repository.begin)
+	}
+
+	upload := httptest.NewRecorder()
+	uploadRequest := httptest.NewRequest(http.MethodPut, "/private/v1/originals/library/photo.jpg", bytes.NewBufferString("photo"))
+	uploadRequest.Header.Set("Content-Type", "image/jpeg")
+	mux.ServeHTTP(upload, uploadRequest)
+	if upload.Code != http.StatusConflict || service.storedKey != "" {
+		t.Fatalf("unleased upload response = %d, stored key = %q, want rejected write", upload.Code, service.storedKey)
+	}
+}
+
+func TestExpiredLeaseCannotBeReacquiredDuringAnInFlightMutation(t *testing.T) {
+	repository := &generationRepositoryFixture{}
+	storeStarted := make(chan struct{}, 1)
+	allowStore := make(chan struct{})
+	storeReleased := false
+	defer func() {
+		if !storeReleased {
+			close(allowStore)
+		}
+	}()
+	service := &generationObjectServiceFixture{
+		storeStarted: storeStarted,
+		allowStore:   allowStore,
+	}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, service, testLogger{})
+	token := acquireTestPublicationLease(t, mux)
+
+	uploadResponse := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		request := httptest.NewRequest(http.MethodPut, "/private/v1/originals/library/photo.jpg", bytes.NewBufferString("photo"))
+		request.Header.Set("Content-Type", "image/jpeg")
+		setTestPublicationLease(request, token)
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		uploadResponse <- response
+	}()
+	<-storeStarted
+	repository.leaseExpiresAt = time.Now().Add(-time.Second)
+
+	competing := httptest.NewRecorder()
+	mux.ServeHTTP(competing, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if competing.Code != http.StatusConflict {
+		t.Fatalf("in-flight takeover status = %d, want 409", competing.Code)
+	}
+
+	close(allowStore)
+	storeReleased = true
+	if response := <-uploadResponse; response.Code != http.StatusCreated {
+		t.Fatalf("in-flight upload status = %d, want 201", response.Code)
+	}
+	after := httptest.NewRecorder()
+	mux.ServeHTTP(after, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if after.Code != http.StatusCreated {
+		t.Fatalf("post-mutation takeover status = %d, want 201", after.Code)
+	}
+}
 
 type generationRepositoryFixture struct {
 	portfolioCatalogFixture
@@ -22,6 +141,83 @@ type generationRepositoryFixture struct {
 	failMessage       string
 	directoryRequests []string
 	directoryPhotos   []models.CatalogPhoto
+	leaseToken        string
+	leaseExpiresAt    time.Time
+	mutationLocked    bool
+}
+
+func (f *generationRepositoryFixture) AcquirePublicationLease(_ context.Context, token string, ttl time.Duration) (models.PublicationLease, error) {
+	if f.mutationLocked {
+		return models.PublicationLease{}, models.ErrPublicationLeaseHeld
+	}
+	if f.leaseToken != "" && time.Now().Before(f.leaseExpiresAt) {
+		return models.PublicationLease{}, models.ErrPublicationLeaseHeld
+	}
+	f.leaseToken = token
+	f.leaseExpiresAt = time.Now().Add(ttl)
+	return models.PublicationLease{Token: token, ExpiresAt: f.leaseExpiresAt}, nil
+}
+
+func (f *generationRepositoryFixture) RenewPublicationLease(_ context.Context, token string, ttl time.Duration) (models.PublicationLease, error) {
+	if token == "" || token != f.leaseToken || !time.Now().Before(f.leaseExpiresAt) {
+		return models.PublicationLease{}, models.ErrPublicationLeaseLost
+	}
+	f.leaseExpiresAt = time.Now().Add(ttl)
+	return models.PublicationLease{Token: token, ExpiresAt: f.leaseExpiresAt}, nil
+}
+
+func (f *generationRepositoryFixture) ValidatePublicationLease(_ context.Context, token string) error {
+	if token == "" || token != f.leaseToken || !time.Now().Before(f.leaseExpiresAt) {
+		return models.ErrPublicationLeaseLost
+	}
+	return nil
+}
+
+func (f *generationRepositoryFixture) ReleasePublicationLease(_ context.Context, token string) error {
+	if token == "" || token != f.leaseToken {
+		return models.ErrPublicationLeaseLost
+	}
+	f.leaseToken = ""
+	f.leaseExpiresAt = time.Time{}
+	return nil
+}
+
+type generationMutationGuardFixture struct {
+	repository *generationRepositoryFixture
+}
+
+func (guard generationMutationGuardFixture) Release() error {
+	guard.repository.mutationLocked = false
+	return nil
+}
+
+func (f *generationRepositoryFixture) LockPublicationMutation(_ context.Context, token string) (interfaces.PublicationMutationGuard, error) {
+	if f.mutationLocked {
+		return nil, models.ErrPublicationLeaseHeld
+	}
+	if err := f.ValidatePublicationLease(context.Background(), token); err != nil {
+		return nil, err
+	}
+	f.mutationLocked = true
+	return generationMutationGuardFixture{repository: f}, nil
+}
+
+func acquireTestPublicationLease(t *testing.T, mux *http.ServeMux) string {
+	t.Helper()
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
+	if response.Code != http.StatusCreated {
+		t.Fatalf("test lease acquisition status = %d, want 201", response.Code)
+	}
+	var lease models.PublicationLease
+	if err := json.Unmarshal(response.Body.Bytes(), &lease); err != nil || lease.Token == "" {
+		t.Fatalf("test lease acquisition body = %q", response.Body.String())
+	}
+	return lease.Token
+}
+
+func setTestPublicationLease(request *http.Request, token string) {
+	request.Header.Set(publicationLeaseHeader, token)
 }
 
 func (f *generationRepositoryFixture) ListPhotosInDirectory(_ context.Context, path string) ([]models.CatalogPhoto, error) {
@@ -77,6 +273,8 @@ type generationObjectServiceFixture struct {
 	storedContentType string
 	deletedKey        string
 	storeSeekable     bool
+	storeStarted      chan<- struct{}
+	allowStore        <-chan struct{}
 }
 
 func (f *generationObjectServiceFixture) Stat(_ context.Context, key string) (interfaces.BlobInfo, error) {
@@ -94,6 +292,10 @@ func (f *generationObjectServiceFixture) Store(_ context.Context, key string, bo
 	f.storedBody = contents
 	f.storedSize = size
 	f.storedContentType = contentType
+	if f.storeStarted != nil {
+		f.storeStarted <- struct{}{}
+		<-f.allowStore
+	}
 	return models.Photo{Key: key, Size: size, ContentType: contentType}, nil
 }
 
@@ -108,10 +310,12 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+	leaseToken := acquireTestPublicationLease(t, mux)
 
 	begin := httptest.NewRecorder()
 	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"generation-1","fingerprint":"fingerprint-1","expectedPhotos":1,"scopePath":".","status":"published"}`))
 	beginRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(beginRequest, leaseToken)
 	mux.ServeHTTP(begin, beginRequest)
 	if begin.Code != http.StatusAccepted {
 		t.Fatalf("begin status = %d, want 202", begin.Code)
@@ -123,6 +327,7 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	photo := httptest.NewRecorder()
 	photoRequest := httptest.NewRequest(http.MethodPut, "/private/v1/generations/generation-1/photos/photo-1", bytes.NewBufferString(`{"id":"ignored","sourcePath":"albums/photo.jpg","originalKey":"library/photo.jpg","thumbnailKey":"thumbnails/photo.webp","fingerprint":"fingerprint-1","width":800,"height":600,"title":"Photo","alt":"A photo","contentType":"image/jpeg","size":123,"metadata":{"camera":["test"]}}`))
 	photoRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(photoRequest, leaseToken)
 	mux.ServeHTTP(photo, photoRequest)
 	if photo.Code != http.StatusNoContent {
 		t.Fatalf("stage photo status = %d, want 204", photo.Code)
@@ -134,6 +339,7 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	album := httptest.NewRecorder()
 	albumRequest := httptest.NewRequest(http.MethodPut, "/private/v1/generations/generation-1/albums/albums/child", bytes.NewBufferString(`{"title":"Child","parent":"albums","depth":1}`))
 	albumRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(albumRequest, leaseToken)
 	mux.ServeHTTP(album, albumRequest)
 	if album.Code != http.StatusNoContent {
 		t.Fatalf("stage album status = %d, want 204", album.Code)
@@ -145,6 +351,7 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	publish := httptest.NewRecorder()
 	publishRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations/generation-1/publish", bytes.NewBufferString(`{"title":"Selected","subtitle":"Latest","photos":["photo-1"]}`))
 	publishRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(publishRequest, leaseToken)
 	mux.ServeHTTP(publish, publishRequest)
 	if publish.Code != http.StatusNoContent {
 		t.Fatalf("publish status = %d, want 204", publish.Code)
@@ -156,6 +363,7 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	fail := httptest.NewRecorder()
 	failRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations/generation-1/fail", bytes.NewBufferString(`{"error":"thumbnail failed"}`))
 	failRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(failRequest, leaseToken)
 	mux.ServeHTTP(fail, failRequest)
 	if fail.Code != http.StatusNoContent || repository.failMessage != "thumbnail failed" {
 		t.Fatalf("fail response = %d, message = %q", fail.Code, repository.failMessage)
@@ -181,13 +389,16 @@ func TestCatalogRouteForwardsDirectoryScope(t *testing.T) {
 }
 
 func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T) {
+	repository := &generationRepositoryFixture{}
 	service := &generationObjectServiceFixture{mediaServiceFixture: mediaServiceFixture{body: []byte("stored")}}
 	mux := http.NewServeMux()
-	registerGeneratorObjectRoutes(mux, service, testLogger{})
+	registerGenerationRoutes(mux, repository, service, testLogger{})
+	leaseToken := acquireTestPublicationLease(t, mux)
 
 	contents := []byte("original bytes")
 	request := httptest.NewRequest(http.MethodPut, "/private/v1/originals/library/photo.jpg", bytes.NewReader(contents))
 	request.Header.Set("Content-Type", "image/jpeg; charset=binary")
+	setTestPublicationLease(request, leaseToken)
 	response := httptest.NewRecorder()
 	mux.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
@@ -206,6 +417,7 @@ func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T)
 	thumbnail := httptest.NewRecorder()
 	thumbnailRequest := httptest.NewRequest(http.MethodPut, "/private/v1/thumbnails/v1/photo.webp", bytes.NewBufferString("thumbnail"))
 	thumbnailRequest.Header.Set("Content-Type", "image/png")
+	setTestPublicationLease(thumbnailRequest, leaseToken)
 	mux.ServeHTTP(thumbnail, thumbnailRequest)
 	if thumbnail.Code != http.StatusCreated || service.storedContentType != "image/webp" {
 		t.Fatalf("thumbnail response = %d, stored type = %q", thumbnail.Code, service.storedContentType)
@@ -214,6 +426,7 @@ func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T)
 	invalidType := httptest.NewRecorder()
 	invalidTypeRequest := httptest.NewRequest(http.MethodPut, "/private/v1/originals/library/text.txt", bytes.NewBufferString("not an image"))
 	invalidTypeRequest.Header.Set("Content-Type", "text/plain")
+	setTestPublicationLease(invalidTypeRequest, leaseToken)
 	mux.ServeHTTP(invalidType, invalidTypeRequest)
 	if invalidType.Code != http.StatusBadRequest {
 		t.Fatalf("invalid content type status = %d, want 400", invalidType.Code)
@@ -222,6 +435,7 @@ func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T)
 	invalidLength := httptest.NewRecorder()
 	invalidLengthRequest := httptest.NewRequest(http.MethodPut, "/private/v1/originals/library/short.jpg", bytes.NewBufferString("short"))
 	invalidLengthRequest.Header.Set("Content-Type", "image/jpeg")
+	setTestPublicationLease(invalidLengthRequest, leaseToken)
 	invalidLengthRequest.ContentLength++
 	mux.ServeHTTP(invalidLength, invalidLengthRequest)
 	if invalidLength.Code != http.StatusBadRequest {
@@ -229,7 +443,9 @@ func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T)
 	}
 
 	deleteResponse := httptest.NewRecorder()
-	mux.ServeHTTP(deleteResponse, httptest.NewRequest(http.MethodDelete, "/private/v1/originals/library/photo.jpg", nil))
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/private/v1/originals/library/photo.jpg", nil)
+	setTestPublicationLease(deleteRequest, leaseToken)
+	mux.ServeHTTP(deleteResponse, deleteRequest)
 	if deleteResponse.Code != http.StatusNoContent || service.deletedKey != "library/photo.jpg" {
 		t.Fatalf("delete response = %d, deleted key = %q", deleteResponse.Code, service.deletedKey)
 	}
@@ -239,6 +455,7 @@ func TestGenerationRoutesRejectIncompletePayloads(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
 	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+	leaseToken := acquireTestPublicationLease(t, mux)
 
 	for _, test := range []struct {
 		name string
@@ -263,6 +480,7 @@ func TestGenerationRoutesRejectIncompletePayloads(t *testing.T) {
 				request.Method = http.MethodPut
 			}
 			request.Header.Set("Content-Type", "application/json")
+			setTestPublicationLease(request, leaseToken)
 			response := httptest.NewRecorder()
 			mux.ServeHTTP(response, request)
 			if response.Code != http.StatusBadRequest {

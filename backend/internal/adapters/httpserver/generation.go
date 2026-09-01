@@ -2,12 +2,15 @@ package httpserver
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
@@ -16,6 +19,8 @@ import (
 const (
 	maxGeneratorOriginalBytes  = 256 << 20
 	maxGeneratorThumbnailBytes = 32 << 20
+	publicationLeaseHeader     = "X-Photo-Publication-Lease"
+	publicationLeaseTTL        = 5 * time.Minute
 )
 
 func registerGenerationRoutes(
@@ -24,6 +29,8 @@ func registerGenerationRoutes(
 	photoService interfaces.PhotoService,
 	logger Logger,
 ) {
+	registerPublicationLeaseRoutes(mux, repository, logger)
+
 	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, r *http.Request) {
 		directory := strings.TrimSpace(r.URL.Query().Get("directory"))
 		if strings.Contains(directory, "..") || strings.Contains(directory, "\\") {
@@ -60,7 +67,7 @@ func registerGenerationRoutes(
 		writeJSON(w, http.StatusOK, map[string]any{"photos": photos})
 	})
 
-	mux.HandleFunc("POST /private/v1/generations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /private/v1/generations", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var generation models.Generation
 		if err := decodeJSON(w, r, &generation, 1<<20); err != nil {
 			http.Error(w, "invalid generation", http.StatusBadRequest)
@@ -82,7 +89,7 @@ func registerGenerationRoutes(
 			return
 		}
 		writeJSON(w, http.StatusAccepted, generation)
-	})
+	}))
 
 	mux.HandleFunc("GET /private/v1/generations/{generationID}", func(w http.ResponseWriter, r *http.Request) {
 		generation, err := repository.GetGeneration(r.Context(), r.PathValue("generationID"))
@@ -93,7 +100,7 @@ func registerGenerationRoutes(
 		writeJSON(w, http.StatusOK, generation)
 	})
 
-	mux.HandleFunc("PUT /private/v1/generations/{generationID}/photos/{photoID}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /private/v1/generations/{generationID}/photos/{photoID}", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var photo models.GenerationPhoto
 		if err := decodeJSON(w, r, &photo, 10<<20); err != nil {
 			http.Error(w, "invalid generation photo", http.StatusBadRequest)
@@ -110,9 +117,9 @@ func registerGenerationRoutes(
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("PUT /private/v1/generations/{generationID}/albums/{path...}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /private/v1/generations/{generationID}/albums/{path...}", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var album models.GenerationAlbum
 		if err := decodeJSON(w, r, &album, 2<<20); err != nil {
 			http.Error(w, "invalid generation album", http.StatusBadRequest)
@@ -129,9 +136,9 @@ func registerGenerationRoutes(
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("POST /private/v1/generations/{generationID}/publish", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /private/v1/generations/{generationID}/publish", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var settings models.SiteSettings
 		if r.Body != nil && r.ContentLength != 0 {
 			if err := decodeJSON(w, r, &settings, 1<<20); err != nil {
@@ -153,9 +160,9 @@ func registerGenerationRoutes(
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("POST /private/v1/generations/{generationID}/fail", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /private/v1/generations/{generationID}/fail", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Error string `json:"error"`
 		}
@@ -172,12 +179,12 @@ func registerGenerationRoutes(
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	registerGeneratorObjectRoutes(mux, photoService, logger)
+	registerGeneratorObjectRoutes(mux, repository, photoService, logger)
 }
 
-func registerGeneratorObjectRoutes(mux *http.ServeMux, photoService interfaces.PhotoService, logger Logger) {
+func registerGeneratorObjectRoutes(mux *http.ServeMux, repository interfaces.GenerationRepository, photoService interfaces.PhotoService, logger Logger) {
 	for _, route := range []struct {
 		method string
 		path   string
@@ -192,7 +199,7 @@ func registerGeneratorObjectRoutes(mux *http.ServeMux, photoService interfaces.P
 		{method: http.MethodDelete, path: "DELETE /private/v1/thumbnails/{key...}", limit: 0, kind: "thumbnail"},
 	} {
 		route := route
-		mux.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) {
+		handler := func(w http.ResponseWriter, r *http.Request) {
 			key := r.PathValue("key")
 			if route.method == http.MethodHead {
 				info, err := photoService.Stat(r.Context(), key)
@@ -249,8 +256,88 @@ func registerGeneratorObjectRoutes(mux *http.ServeMux, photoService interfaces.P
 				return
 			}
 			w.WriteHeader(http.StatusCreated)
-		})
+		}
+		if route.method == http.MethodHead {
+			mux.HandleFunc(route.path, handler)
+		} else {
+			mux.HandleFunc(route.path, requirePublicationLease(repository, logger, handler))
+		}
 	}
+}
+
+func registerPublicationLeaseRoutes(mux *http.ServeMux, repository interfaces.GenerationRepository, logger Logger) {
+	mux.HandleFunc("POST /private/v1/publication-lease", func(w http.ResponseWriter, r *http.Request) {
+		tokenBytes := make([]byte, 32)
+		if _, err := rand.Read(tokenBytes); err != nil {
+			logger.Warn("publication lease token generation failed", "error", err)
+			http.Error(w, "could not acquire publication lease", http.StatusInternalServerError)
+			return
+		}
+		lease, err := repository.AcquirePublicationLease(r.Context(), hex.EncodeToString(tokenBytes), publicationLeaseTTL)
+		if err != nil {
+			writePublicationLeaseError(w, err, "acquire", logger)
+			return
+		}
+		writeJSON(w, http.StatusCreated, lease)
+	})
+
+	mux.HandleFunc("PUT /private/v1/publication-lease", func(w http.ResponseWriter, r *http.Request) {
+		lease, err := repository.RenewPublicationLease(
+			r.Context(),
+			strings.TrimSpace(r.Header.Get(publicationLeaseHeader)),
+			publicationLeaseTTL,
+		)
+		if err != nil {
+			writePublicationLeaseError(w, err, "renew", logger)
+			return
+		}
+		writeJSON(w, http.StatusOK, lease)
+	})
+
+	mux.HandleFunc("DELETE /private/v1/publication-lease", func(w http.ResponseWriter, r *http.Request) {
+		if err := repository.ReleasePublicationLease(
+			r.Context(),
+			strings.TrimSpace(r.Header.Get(publicationLeaseHeader)),
+		); err != nil {
+			writePublicationLeaseError(w, err, "release", logger)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func requirePublicationLease(
+	repository interfaces.GenerationRepository,
+	logger Logger,
+	next http.HandlerFunc,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimSpace(r.Header.Get(publicationLeaseHeader))
+		if token == "" {
+			http.Error(w, models.ErrPublicationLeaseLost.Error(), http.StatusConflict)
+			return
+		}
+		guard, err := repository.LockPublicationMutation(r.Context(), token)
+		if err != nil {
+			writePublicationLeaseError(w, err, "validate", logger)
+			return
+		}
+		defer func() {
+			if err := guard.Release(); err != nil {
+				logger.Warn("publication mutation lock release failed", "error", err)
+			}
+		}()
+		next(w, r)
+	}
+}
+
+func writePublicationLeaseError(w http.ResponseWriter, err error, operation string, logger Logger) {
+	if errors.Is(err, models.ErrPublicationLeaseHeld) || errors.Is(err, models.ErrPublicationLeaseLost) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	logger.Warn("publication lease operation failed", "operation", operation, "error", err)
+	http.Error(w, "could not "+operation+" publication lease", http.StatusServiceUnavailable)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, value any, limit int64) error {

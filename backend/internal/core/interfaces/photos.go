@@ -3,6 +3,7 @@ package interfaces
 import (
 	"context"
 	"io"
+	"time"
 
 	"photo-portfolio/auth/internal/core/models"
 )
@@ -58,8 +59,17 @@ type PagedPortfolioCatalog interface {
 	SearchPhotosPage(ctx context.Context, query string, limit, offset int) ([]models.CatalogPhoto, error)
 }
 
+type PublicationMutationGuard interface {
+	Release() error
+}
+
 type GenerationRepository interface {
 	PortfolioCatalog
+	AcquirePublicationLease(ctx context.Context, token string, ttl time.Duration) (models.PublicationLease, error)
+	RenewPublicationLease(ctx context.Context, token string, ttl time.Duration) (models.PublicationLease, error)
+	ValidatePublicationLease(ctx context.Context, token string) error
+	ReleasePublicationLease(ctx context.Context, token string) error
+	LockPublicationMutation(ctx context.Context, token string) (PublicationMutationGuard, error)
 	BeginGeneration(ctx context.Context, generation models.Generation) error
 	GetGeneration(ctx context.Context, id string) (models.Generation, error)
 	ListGenerationPhotos(ctx context.Context, id string) ([]models.GenerationPhoto, error)

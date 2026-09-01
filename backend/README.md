@@ -28,6 +28,11 @@ login form; portfolio page HTML and browser JavaScript remain in Astro.
   stage scoped generations and publish them atomically; they are not browser
   APIs.
 
+Generator writes also require the global token returned by
+`POST /private/v1/publication-lease`. The generator renews the token with `PUT`
+and releases it with `DELETE`. A competing acquisition returns `409` without
+waiting. The five-minute Postgres lease expires after an interrupted run.
+
 Every route except `/healthz` and `/access/*` requires authentication. The
 `SITE_PASSWORD` cookie and `X-Portfolio-Password` header retain unrestricted
 operator access. Passwords from `album-access.json` receive an HTTP-only,
@@ -117,6 +122,9 @@ generation-aware schema preserves existing Garage `storage_key` values while
 adding source paths, immutable media keys, fingerprints, dimensions, stable
 photo identities, directory state, and staged generation state. A failed
 generation leaves the previously published catalog active.
+
+The publication-lease migration only adds its lease table. Older binaries
+ignore this table during rollback, so existing catalog data does not change.
 
 The filesystem-album migration backfills existing photos and builds its lookup
 index transactionally. Its lock wait is capped at five seconds and its total
