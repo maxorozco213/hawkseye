@@ -1,0 +1,259 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { once } from 'node:events'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  formatInventorySummary,
+  inventoryAgainstManifest,
+  loadProductionManifest,
+  refreshProductionManifest,
+  type ProductionManifest,
+} from './production-manifest.js'
+
+const temporaryDirectories: string[] = []
+const execFileAsync = promisify(execFile)
+const generatorDirectory = fileURLToPath(new URL('..', import.meta.url))
+
+async function temporaryDirectory() {
+  const directory = await mkdtemp(join(tmpdir(), 'production-manifest-test-'))
+  temporaryDirectories.push(directory)
+  return directory
+}
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((path) => rm(path, {
+    recursive: true,
+    force: true,
+  })))
+})
+
+describe('production manifest inventory', () => {
+  it('counts nested local paths absent from production as new photos', async () => {
+    const photoRoot = await temporaryDirectory()
+    await mkdir(join(photoRoot, 'California', 'Trips'), { recursive: true })
+    await Promise.all([
+      writeFile(join(photoRoot, 'California', 'existing.jpg'), ''),
+      writeFile(join(photoRoot, 'California', 'Trips', 'new.jpg'), ''),
+    ])
+    const manifest: ProductionManifest = {
+      version: 1,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T12:00:00.000Z',
+      sourcePaths: ['California/existing.jpg'],
+    }
+
+    await expect(inventoryAgainstManifest(photoRoot, ['California'], manifest)).resolves.toEqual([
+      {
+        target: 'California',
+        localPhotos: 2,
+        newPhotos: 1,
+      },
+    ])
+  })
+
+  it('refreshes a sorted production snapshot from the complete catalog', async () => {
+    const stateDirectory = await temporaryDirectory()
+
+    const refreshed = await refreshProductionManifest(
+      stateDirectory,
+      async () => [
+        { key: 'travel-b', sourcePath: 'Travel/b.jpg' },
+        { key: 'california-a', sourcePath: 'California/a.jpg' },
+        { key: 'duplicate', sourcePath: 'Travel/b.jpg' },
+        { key: 'legacy-without-source-path' },
+      ],
+      new Date('2026-08-30T13:00:00.000Z'),
+    )
+
+    expect(refreshed).toEqual({
+      version: 1,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T13:00:00.000Z',
+      sourcePaths: ['California/a.jpg', 'Travel/b.jpg'],
+    })
+    await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(refreshed)
+  })
+
+  it('preserves the prior snapshot when the production catalog is invalid', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const prior = await refreshProductionManifest(
+      stateDirectory,
+      async () => [{ key: 'existing', sourcePath: 'Family/existing.jpg' }],
+      new Date('2026-08-30T13:00:00.000Z'),
+    )
+
+    await expect(refreshProductionManifest(
+      stateDirectory,
+      async () => [{ key: 'invalid', sourcePath: '../outside.jpg' }],
+      new Date('2026-08-30T14:00:00.000Z'),
+    )).rejects.toThrow('invalid production catalog source path: ../outside.jpg')
+    await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(prior)
+  })
+
+  it('rejects a malformed local production snapshot', async () => {
+    const stateDirectory = await temporaryDirectory()
+    await writeFile(
+      join(stateDirectory, 'production-manifest.json'),
+      JSON.stringify({ version: 1, source: 'production-catalog', sourcePaths: 'not-an-array' }),
+    )
+
+    await expect(loadProductionManifest(stateDirectory)).rejects.toThrow(
+      'local production manifest is invalid',
+    )
+  })
+
+  it('formats per-folder and total offline new-photo counts', () => {
+    const manifest: ProductionManifest = {
+      version: 1,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T15:00:00.000Z',
+      sourcePaths: ['California/existing.jpg'],
+    }
+
+    expect(formatInventorySummary(manifest, [
+      {
+        target: 'California',
+        localPhotos: 2,
+        newPhotos: 1,
+      },
+      {
+        target: 'Family',
+        localPhotos: 3,
+        newPhotos: 0,
+      },
+    ])).toEqual([
+      'Production manifest synced: 2026-08-30T15:00:00.000Z',
+      '  California: 2 local, 1 new',
+      '  Family: 3 local, 0 new',
+      '  Total: 5 local, 1 new',
+    ])
+  })
+
+  it('synchronizes the local manifest from the production catalog endpoint', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const server = createServer((request, response) => {
+      if (request.url !== '/private/v1/catalog/photos') {
+        response.writeHead(404).end()
+        return
+      }
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({
+        photos: [
+          { key: 'travel', sourcePath: 'Travel/new.jpg' },
+          { key: 'family', sourcePath: 'Family/existing.jpg' },
+        ],
+      }))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+
+    try {
+      const address = server.address() as AddressInfo
+      const result = await execFileAsync(process.execPath, [
+        '--import',
+        'tsx',
+        'src/sync-production-manifest.ts',
+      ], {
+        cwd: generatorDirectory,
+        env: {
+          ...process.env,
+          GENERATOR_BACKEND_URL: `http://127.0.0.1:${address.port}`,
+          GENERATOR_STATE_DIRECTORY: stateDirectory,
+          SITE_PASSWORD: 'test-password',
+        },
+      })
+
+      expect(result.stdout).toContain('Production manifest synchronized: 2 photos')
+      await expect(loadProductionManifest(stateDirectory)).resolves.toMatchObject({
+        sourcePaths: ['Family/existing.jpg', 'Travel/new.jpg'],
+      })
+    } finally {
+      server.close()
+      await once(server, 'close')
+    }
+  })
+
+  it('preserves the local manifest when production returns a malformed catalog', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const prior = await refreshProductionManifest(
+      stateDirectory,
+      async () => [{ key: 'existing', sourcePath: 'Family/existing.jpg' }],
+      new Date('2026-08-30T13:00:00.000Z'),
+    )
+    const server = createServer((_request, response) => {
+      response.setHeader('Content-Type', 'application/json')
+      response.end('{}')
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+
+    try {
+      const address = server.address() as AddressInfo
+      await expect(execFileAsync(process.execPath, [
+        '--import',
+        'tsx',
+        'src/sync-production-manifest.ts',
+      ], {
+        cwd: generatorDirectory,
+        env: {
+          ...process.env,
+          GENERATOR_BACKEND_URL: `http://127.0.0.1:${address.port}`,
+          GENERATOR_STATE_DIRECTORY: stateDirectory,
+          SITE_PASSWORD: 'test-password',
+        },
+      })).rejects.toMatchObject({
+        stderr: expect.stringContaining('backend returned an invalid response'),
+      })
+      await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(prior)
+    } finally {
+      server.close()
+      await once(server, 'close')
+    }
+  })
+
+  it('preserves the local manifest when production returns a malformed catalog entry', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const prior = await refreshProductionManifest(
+      stateDirectory,
+      async () => [{ key: 'existing', sourcePath: 'Family/existing.jpg' }],
+      new Date('2026-08-30T13:00:00.000Z'),
+    )
+    const server = createServer((_request, response) => {
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({
+        photos: [{ sourcePath: 'Family/replacement.jpg' }],
+      }))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+
+    try {
+      const address = server.address() as AddressInfo
+      await expect(execFileAsync(process.execPath, [
+        '--import',
+        'tsx',
+        'src/sync-production-manifest.ts',
+      ], {
+        cwd: generatorDirectory,
+        env: {
+          ...process.env,
+          GENERATOR_BACKEND_URL: `http://127.0.0.1:${address.port}`,
+          GENERATOR_STATE_DIRECTORY: stateDirectory,
+          SITE_PASSWORD: 'test-password',
+        },
+      })).rejects.toMatchObject({
+        stderr: expect.stringContaining('backend returned an invalid response'),
+      })
+      await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(prior)
+    } finally {
+      server.close()
+      await once(server, 'close')
+    }
+  })
+})

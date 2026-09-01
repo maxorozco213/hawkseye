@@ -119,26 +119,32 @@ library directly through WSL. Its default top-level scopes are `California`,
 `Family`, `Other`, `Travel`, and `Washington`. Other sibling folders, including
 `$Temp`, are not scanned unless they are explicitly added.
 
-The default command is read-only. It verifies the WSL path and prints a count
-for every included folder:
+The default command is read-only and fully offline. It scans every nested
+folder under each configured top-level scope. It then compares local paths with
+the cached production manifest. The output shows local and new-photo counts.
+The output also shows the manifest synchronization time.
 
 ```bash
 ./scripts/publish-local-photos.sh
 ```
 
-Add one or more top-level folders from the command line (quote names containing
-spaces):
+Add one or more top-level folders from the command line. Quote names that
+contain spaces.
 
 ```bash
 publish-photos --add Oregon "New York"
 publish-photos
 ```
 
-`--add` validates that each folder exists, saves the additions in the ignored
-`.local/publisher-directories` file, and exits without contacting the backend.
-The following `publish-photos` command is still a read-only inventory check.
-The original five scopes remain configured, duplicate additions are ignored,
-and no `.bashrc` edit is needed for future folders.
+`--add` verifies that each folder exists. It saves additions in the ignored
+`.local/publisher-directories` file. It does not contact the backend. The next
+`publish-photos` command remains a read-only check. The original five scopes
+remain configured, and duplicate additions are ignored. New folders do not
+require a `.bashrc` edit.
+
+A photo is "new" when its source-relative path is absent from the cached
+production catalog. A missing or invalid cache does not stop the local scan.
+The command prints local counts and reports new counts as unknown.
 
 The configured default root is:
 
@@ -149,12 +155,31 @@ The configured default root is:
 Override it with `LOCAL_PHOTO_ROOT` if the Windows library moves. Publisher
 state is stored in the ignored `.local/generator-state` directory by default.
 
-Publication is deliberately explicit. By default, the script opens an SSH
-tunnel to `deploy@portfolio-host`, publishes, and closes the tunnel before returning:
+Publication is explicit. The script opens an SSH tunnel to `deploy@portfolio-host` by
+default. It publishes the photos and then closes the tunnel.
 
 ```bash
 LOCAL_PUBLISH_AUTHORITY_CONFIRMED=1 ./scripts/publish-local-photos.sh --publish
 ```
+
+The production catalog is authoritative. After a successful publication, the
+publisher fetches the complete catalog. It then atomically replaces the ignored
+`.local/generator-state/production-manifest.json` cache. A failed publication
+does not refresh the cache.
+
+The wrap-up step can fail after production succeeds. In this case, the command
+reports partial success and keeps the prior cache. Correct the reported problem.
+Then refresh the cache manually.
+
+```bash
+publish-photos --sync-manifest
+publish-photos --check
+```
+
+`--sync-manifest` opens the same production tunnel and downloads the catalog.
+It then closes the tunnel. It does not scan, upload, delete, or publish photos.
+It does not require the Windows photo root. It also does not require
+`LOCAL_PUBLISH_AUTHORITY_CONFIRMED`.
 
 `SITE_PASSWORD` is read from the environment or the ignored root `.env`; it is
 never printed. The publisher defaults to `GENERATOR_LOG_LEVEL=debug`, so it

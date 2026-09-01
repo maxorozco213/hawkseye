@@ -8,6 +8,7 @@
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
     "publish": "node --import tsx src/publish.ts",
+    "sync-manifest": "node --import tsx src/sync-production-manifest.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

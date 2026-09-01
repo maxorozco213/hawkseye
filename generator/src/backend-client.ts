@@ -11,11 +11,19 @@ export interface PublishSettings {
   photos: string[]
 }
 
+function isCatalogPhoto(value: unknown): value is CatalogPhoto {
+  if (!value || typeof value !== 'object') return false
+  const photo = value as Record<string, unknown>
+  return typeof photo.key === 'string' && (
+    photo.sourcePath === undefined || typeof photo.sourcePath === 'string'
+  )
+}
+
 export class BackendClient {
   private readonly baseURL: string
   private readonly headers: HeadersInit
 
-  constructor(private readonly config: GeneratorConfig) {
+  constructor(config: Pick<GeneratorConfig, 'backendURL' | 'sitePassword'>) {
     this.baseURL = config.backendURL.replace(/\/$/, '')
     this.headers = {
       'X-Portfolio-Password': config.sitePassword,
@@ -42,8 +50,11 @@ export class BackendClient {
   async catalog(directory = ''): Promise<CatalogPhoto[]> {
     const query = directory ? `?directory=${encodeURIComponent(directory)}` : ''
     const response = await this.expect(await this.request(`/private/v1/catalog/photos${query}`), 'load catalog')
-    const payload = (await response.json()) as { photos?: CatalogPhoto[] }
-    return payload.photos ?? []
+    const payload = (await response.json()) as { photos?: unknown }
+    if (!Array.isArray(payload?.photos) || !payload.photos.every(isCatalogPhoto)) {
+      throw new Error('load catalog: backend returned an invalid response')
+    }
+    return payload.photos
   }
 
   async siteSettings(): Promise<PublishSettings> {
