@@ -50,12 +50,14 @@ on_exit() {
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/publish-local-photos.sh [--check|--publish|--sync-manifest]
+  ./scripts/publish-local-photos.sh [--check|--publish|--full-sync|--publish-featured|--sync-manifest]
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
   ./scripts/publish-local-photos.sh --exclude SUBFOLDER [SUBFOLDER...]
 
   --check          Offline inventory compared with the cached production manifest (default).
-  --publish        Open the production SSH tunnel and run the generator once.
+  --publish        Append only new photos; stays connection-free when there are none.
+  --full-sync      Authoritatively add, update, and remove photos in production.
+  --publish-featured  Force the local featured.json selection onto the homepage.
   --sync-manifest  Refresh the manifest, then compare it with local photos.
   --add            Persist additional top-level folders locally without publishing.
   --exclude        Persist root-relative subfolders to remove from publication.
@@ -176,6 +178,16 @@ run_local_manifest_check() {
   )
 }
 
+run_append_publish_plan() {
+  (
+    cd "$project_directory/generator"
+    IMAGE_DIRECTORY=$photo_root \
+    GENERATOR_STATE_DIRECTORY=$state_directory \
+    GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories \
+      node --import tsx src/plan-publish.ts "${target_directories[@]}"
+  )
+}
+
 print_refreshed_local_comparison() {
   local directory source_directory
   if [[ ! -d "$photo_root" ]]; then
@@ -200,7 +212,7 @@ print_refreshed_local_comparison() {
 
 action=${1:---check}
 case "$action" in
-  --check|--publish|--sync-manifest)
+  --check|--publish|--full-sync|--publish-featured|--sync-manifest)
     if [[ "$#" -gt 1 ]]; then
       usage >&2
       exit 2
@@ -330,7 +342,26 @@ if [[ ! -x "$project_directory/generator/node_modules/.bin/tsx" ]]; then
   echo "Generator dependencies are missing. Run: cd generator && pnpm install --frozen-lockfile" >&2
   exit 1
 fi
-if [[ "$action" != "--sync-manifest" ]]; then
+if [[ "$action" == "--publish-featured" ]]; then
+  if [[ ! -d "$photo_root" ]]; then
+    echo "Windows photo root is unavailable in WSL: $photo_root" >&2
+    exit 1
+  fi
+  echo "Local featured publication preflight"
+  echo "  Mode: $action"
+  echo "  Photo root: $photo_root"
+  if [[ "${#excluded_directories[@]}" -eq 0 ]]; then
+    echo "  Excluded subfolders: none"
+  else
+    echo "  Excluded subfolders (${#excluded_directories[@]}):"
+    for directory in "${excluded_directories[@]}"; do
+      echo "    $directory"
+    done
+  fi
+  set_generator_excluded_directories
+fi
+
+if [[ "$action" != "--sync-manifest" && "$action" != "--publish-featured" ]]; then
   if ! command -v find >/dev/null 2>&1; then
     echo "Required command is missing: find" >&2
     exit 1
@@ -391,6 +422,16 @@ if [[ "$action" != "--sync-manifest" ]]; then
     printf '  %-12s %5d supported photos\n' "$directory" "$count"
   done
   echo "  Total: $total supported photos"
+
+  if [[ "$action" == "--publish" ]]; then
+    plan_output=$(run_append_publish_plan)
+    printf '%s\n' "$plan_output"
+    new_count=$(printf '%s\n' "$plan_output" | awk -F= '/^PUBLISH_NEW_COUNT=/{print $2}')
+    if [[ "$new_count" == "0" ]]; then
+      echo "No new photos to publish. No backend connection was made."
+      exit 0
+    fi
+  fi
 fi
 
 read_env_value() {
@@ -476,15 +517,26 @@ if [[ "$action" == "--sync-manifest" ]]; then
   exit 0
 fi
 
-echo "Starting explicit publication. The remote catalog is checked for removals before any write."
+if [[ "$action" == "--publish-featured" ]]; then
+  unset GENERATOR_PUBLISH_MODE
+  echo "Starting forced homepage featured publication from featured.json."
+  export IMAGE_DIRECTORY=$photo_root
+  pnpm --dir "$project_directory/generator" run publish-featured
+  publication_succeeded=1
+  manifest_synchronized=1
+  echo "Homepage featured settings updated from featured.json."
+  exit 0
+elif [[ "$action" == "--publish" ]]; then
+  GENERATOR_PUBLISH_MODE=append
+  echo "Starting append publication for new photos only."
+else
+  GENERATOR_PUBLISH_MODE=full
+  echo "Starting full authoritative synchronization (add, update, remove)."
+fi
+export GENERATOR_PUBLISH_MODE
 export IMAGE_DIRECTORY=$photo_root
 
 pnpm --dir "$project_directory/generator" run publish "${target_directories[@]}"
 publication_succeeded=1
-echo "Refreshing the local production manifest after successful publication."
-if ! pnpm --dir "$project_directory/generator" run sync-manifest; then
-  report_manifest_recovery
-  exit 1
-fi
 manifest_synchronized=1
-echo "Local production manifest refreshed."
+echo "Local production manifest updated from the delta response."

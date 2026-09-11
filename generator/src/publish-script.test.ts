@@ -35,13 +35,14 @@ async function publisherFixture() {
   const nodeStderr = join(root, 'node.stderr')
   const backendURLLog = join(root, 'backend-url.log')
   const pnpmLog = join(root, 'pnpm.log')
+  const modeLog = join(root, 'mode.log')
   await writeExecutable(
     join(binaryDirectory, 'ssh'),
     '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$TEST_SSH_LOG"\n',
   )
   await writeExecutable(
     join(binaryDirectory, 'pnpm'),
-    '#!/usr/bin/env bash\nprintf \'%s\\n\' "$GENERATOR_BACKEND_URL" > "$TEST_BACKEND_URL_LOG"\nprintf \'%s\\n\' "$*" >> "$TEST_PNPM_LOG"\nif [[ "$*" == *"run publish"* ]]; then exit "${TEST_PUBLISH_EXIT:-${TEST_PNPM_EXIT:-0}}"; fi\nif [[ "$*" == *"run sync-manifest"* ]]; then\n  if [[ -n ${TEST_SYNC_SIGNAL:-} ]]; then kill -s "$TEST_SYNC_SIGNAL" "$PPID"; exit 143; fi\n  exit "${TEST_SYNC_MANIFEST_EXIT:-${TEST_PNPM_EXIT:-0}}"\nfi\nexit "${TEST_PNPM_EXIT:-0}"\n',
+    '#!/usr/bin/env bash\nprintf \'%s\\n\' "$GENERATOR_BACKEND_URL" > "$TEST_BACKEND_URL_LOG"\nprintf \'%s\\n\' "$*" >> "$TEST_PNPM_LOG"\nprintf \'%s\\n\' "${GENERATOR_PUBLISH_MODE:-}" >> "$TEST_MODE_LOG"\nif [[ "$*" == *"run publish"* ]]; then exit "${TEST_PUBLISH_EXIT:-${TEST_PNPM_EXIT:-0}}"; fi\nif [[ "$*" == *"run sync-manifest"* ]]; then\n  if [[ -n ${TEST_SYNC_SIGNAL:-} ]]; then kill -s "$TEST_SYNC_SIGNAL" "$PPID"; exit 143; fi\n  exit "${TEST_SYNC_MANIFEST_EXIT:-${TEST_PNPM_EXIT:-0}}"\nfi\nexit "${TEST_PNPM_EXIT:-0}"\n',
   )
   // Vitest does not forward stdout from a Node grandchild through the tested
   // Bash script. Replay it through Bash so execFile observes production output.
@@ -61,6 +62,7 @@ async function publisherFixture() {
     TEST_NODE_STDERR: nodeStderr,
     TEST_NODE_STDOUT: nodeStdout,
     TEST_PNPM_LOG: pnpmLog,
+    TEST_MODE_LOG: modeLog,
     TEST_REAL_NODE: process.execPath,
     TEST_SSH_LOG: sshLog,
   }
@@ -73,9 +75,35 @@ async function publisherFixture() {
     excludeConfigFile,
     photoRoot,
     pnpmLog,
+    modeLog,
     sshLog,
     stateDirectory,
   }
+}
+
+async function writeV2Manifest(
+  fixture: Awaited<ReturnType<typeof publisherFixture>>,
+  sourcePaths: string[] = [],
+) {
+  await mkdir(fixture.stateDirectory, { recursive: true })
+  await writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
+    version: 2,
+    source: 'production-catalog',
+    syncedAt: '2026-08-30T15:00:00.000Z',
+    revision: 1,
+    entries: sourcePaths.map((sourcePath) => ({
+      sourcePath,
+      originalKey: `library/${sourcePath}`,
+      thumbnailKey: `thumbnails/sharp-webp-v1/${sourcePath}.webp`,
+      fingerprint: 'known',
+      thumbnailVersion: 'sharp-webp-v1',
+    })),
+  }))
+}
+
+async function prepareAppendPublish(fixture: Awaited<ReturnType<typeof publisherFixture>>) {
+  await writeFile(join(fixture.photoRoot, 'California', 'new.jpg'), 'photo')
+  await writeV2Manifest(fixture)
 }
 
 afterEach(async () => {
@@ -86,6 +114,48 @@ afterEach(async () => {
 })
 
 describe('local publisher SSH tunnel', () => {
+  it('does not connect when append publish has no new paths', async () => {
+    const fixture = await publisherFixture()
+    await writeV2Manifest(fixture)
+
+    const result = await execFileAsync(publishScript, ['--publish'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('No new photos to publish')
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(fixture.pnpmLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('routes full sync to the generator full mode', async () => {
+    const fixture = await publisherFixture()
+    await writeV2Manifest(fixture)
+
+    const result = await execFileAsync(publishScript, ['--full-sync'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Starting full authoritative synchronization')
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run publish')
+    expect(await readFile(fixture.modeLog, 'utf8')).toContain('full')
+  })
+
+  it('routes a manual featured.json update without entering photo publish mode', async () => {
+    const fixture = await publisherFixture()
+    await writeFile(join(fixture.photoRoot, 'featured.json'), '["Travel/photo.jpg"]')
+
+    const result = await execFileAsync(publishScript, ['--publish-featured'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Starting forced homepage featured publication')
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run publish-featured')
+    expect((await readFile(fixture.modeLog, 'utf8')).trim()).toBe('')
+  })
+
   it('persists a root-relative subfolder exclusion without connecting', async () => {
     const fixture = await publisherFixture()
     await mkdir(join(fixture.photoRoot, 'Travel', 'Private'), { recursive: true })
@@ -202,6 +272,7 @@ describe('local publisher SSH tunnel', () => {
 
   it('opens and closes the production tunnel around publication', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
 
     const result = await execFileAsync(publishScript, ['--publish'], {
       cwd: projectDirectory,
@@ -220,62 +291,54 @@ describe('local publisher SSH tunnel', () => {
 
   it('publishes without an extra authority confirmation', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
 
-    await expect(execFileAsync(publishScript, ['--publish'], {
+    const result = await execFileAsync(publishScript, ['--publish'], {
       cwd: projectDirectory,
       env: fixture.environment,
-    })).resolves.toMatchObject({
-      stdout: expect.stringContaining('Starting explicit publication'),
     })
+    expect(result.stdout).toContain('Starting append publication for new photos only')
+    expect(result.stderr).not.toContain('local production manifest refresh failed')
   })
 
   it('refreshes the production manifest after a successful publication', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
 
     const result = await execFileAsync(publishScript, ['--publish'], {
       cwd: projectDirectory,
       env: fixture.environment,
     })
 
-    expect(result.stdout).toContain('Refreshing the local production manifest after successful publication')
+    expect(result.stdout).toContain('Local production manifest updated from the delta response')
     const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
-    expect(pnpmCalls).toHaveLength(2)
+    expect(pnpmCalls).toHaveLength(1)
     expect(pnpmCalls[0]).toContain('run publish')
-    expect(pnpmCalls[1]).toContain('run sync-manifest')
   })
 
-  it('reports partial success when the post-publication manifest refresh fails', async () => {
+  it('does not run a second manifest refresh after delta publication', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
     fixture.environment.TEST_SYNC_MANIFEST_EXIT = '9'
 
     await expect(execFileAsync(publishScript, ['--publish'], {
       cwd: projectDirectory,
       env: fixture.environment,
-    })).rejects.toMatchObject({
-      code: 1,
-      stderr: expect.stringContaining(
-        'Production publication succeeded, but the local production manifest refresh failed.',
-      ),
-    })
+    })).resolves.toBeDefined()
     const pnpmCalls = (await readFile(fixture.pnpmLog, 'utf8')).trim().split('\n')
-    expect(pnpmCalls).toHaveLength(2)
+    expect(pnpmCalls).toHaveLength(1)
     expect(pnpmCalls[0]).toContain('run publish')
-    expect(pnpmCalls[1]).toContain('run sync-manifest')
   })
 
-  it('reports manifest recovery when post-publication synchronization is interrupted', async () => {
+  it('uses the explicit private backend for append publication', async () => {
     const fixture = await publisherFixture()
-    fixture.environment.TEST_SYNC_SIGNAL = 'TERM'
+    await prepareAppendPublish(fixture)
     fixture.environment.GENERATOR_BACKEND_URL = 'http://private-backend:4000'
 
     await expect(execFileAsync(publishScript, ['--publish'], {
       cwd: projectDirectory,
       env: fixture.environment,
-    })).rejects.toMatchObject({
-      stderr: expect.stringContaining(
-        'Production publication succeeded, but the local production manifest refresh failed.',
-      ),
-    })
+    })).resolves.toBeDefined()
     await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -341,6 +404,7 @@ describe('local publisher SSH tunnel', () => {
 
   it('supports a different target and ports', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
     fixture.environment.LOCAL_PUBLISH_SSH_TARGET = 'publisher@photos'
     fixture.environment.LOCAL_PUBLISH_LOCAL_PORT = '45123'
     fixture.environment.LOCAL_PUBLISH_REMOTE_PORT = '45124'
@@ -359,6 +423,7 @@ describe('local publisher SSH tunnel', () => {
 
   it('uses an explicit private backend without opening SSH', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
     fixture.environment.GENERATOR_BACKEND_URL = 'http://private-backend:4000'
 
     await execFileAsync(publishScript, ['--publish'], {
@@ -372,6 +437,7 @@ describe('local publisher SSH tunnel', () => {
 
   it('closes the tunnel when publication fails', async () => {
     const fixture = await publisherFixture()
+    await prepareAppendPublish(fixture)
     fixture.environment.TEST_PNPM_EXIT = '7'
 
     await expect(execFileAsync(publishScript, ['--publish'], {

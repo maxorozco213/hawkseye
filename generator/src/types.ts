@@ -39,6 +39,8 @@ export interface DiscoveredPhoto {
   contentType: string
   size: number
   modifiedAtMs: number
+  createdAtMs: number
+  metadataSignature: string
   width: number
   height: number
   format: string
@@ -64,6 +66,8 @@ export interface GeneratorPhotoState {
   thumbnailUploaded: boolean
   fileSize?: number
   modifiedAtMs?: number
+  createdAtMs?: number
+  metadataSignature?: string
 }
 
 export interface GeneratorDirectoryState {
@@ -113,6 +117,21 @@ export interface CatalogPhoto {
   size?: number
   key: string
 }
+
+export interface CatalogManifestEntry {
+  sourcePath: string
+  originalKey?: string
+  thumbnailKey?: string
+  fingerprint?: string
+  thumbnailVersion?: string
+}
+
+export interface CatalogManifest {
+  revision: number
+  photos: CatalogManifestEntry[]
+}
+
+export type GenerationMode = 'replace' | 'append' | 'delta'
 
 export interface GenerationPhotoPayload {
   sourcePath: string

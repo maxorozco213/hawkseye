@@ -98,7 +98,7 @@ export async function snapshotDirectory(
       files[entry.name] = [
         details.size,
         details.mtimeMs,
-        details.ctimeMs,
+        details.birthtimeMs,
         details.mode,
       ].join(':')
       if (supportedExtensions.has(extname(entry.name).toLowerCase())) images.push(fullPath)
@@ -152,6 +152,30 @@ async function readSidecar(root: string, sourcePath: string): Promise<PhotoSidec
     }
   }
   return {}
+}
+
+async function sidecarSignature(root: string, sourcePath: string): Promise<string> {
+  const hash = createHash('sha256')
+  for (const candidate of sidecarCandidates(sourcePath)) {
+    if (candidate === join(root, 'featured.json') || !existsSync(candidate)) continue
+    hash.update(relativePath(root, candidate))
+    hash.update('\0')
+    hash.update(await readFile(candidate))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+export async function sourceMetadataSignature(root: string, sourcePath: string): Promise<string> {
+  const details = await stat(sourcePath)
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify({
+    size: details.size,
+    modifiedAtMs: details.mtimeMs,
+    createdAtMs: details.birthtimeMs,
+    sidecar: await sidecarSignature(root, sourcePath),
+  }))
+  return hash.digest('hex')
 }
 
 export function cleanList(value: unknown): string[] {
@@ -251,6 +275,7 @@ export async function scanPhoto(
   const sidecar = await readSidecar(root, sourcePath)
   const image = sharp(sourcePath)
   const details = await stat(sourcePath)
+  const metadataSignature = await sourceMetadataSignature(root, sourcePath)
   const metadata = await image.metadata()
   const format = metadata.format ?? ''
   const extension = extname(sourcePath).toLowerCase()
@@ -298,6 +323,8 @@ export async function scanPhoto(
     contentType: contentType(format),
     size: details.size,
     modifiedAtMs: details.mtimeMs,
+    createdAtMs: details.birthtimeMs,
+    metadataSignature,
     width: metadata.width,
     height: metadata.height,
     format,

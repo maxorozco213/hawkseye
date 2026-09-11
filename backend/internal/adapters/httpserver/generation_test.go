@@ -83,6 +83,33 @@ func TestGeneratorWritesRequirePublicationLease(t *testing.T) {
 	}
 }
 
+func TestFeaturedSettingsWriteRequiresPublicationLease(t *testing.T) {
+	repository := &generationRepositoryFixture{}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+
+	unleased := httptest.NewRecorder()
+	unleasedRequest := httptest.NewRequest(http.MethodPut, "/private/v1/site-settings", bytes.NewBufferString(`{"title":"Featured","subtitle":"Latest","photos":["Travel/photo.jpg"]}`))
+	unleasedRequest.Header.Set("Content-Type", "application/json")
+	mux.ServeHTTP(unleased, unleasedRequest)
+	if unleased.Code != http.StatusConflict || repository.updatedSettings != nil {
+		t.Fatalf("unleased settings response = %d, settings = %#v, want rejected write", unleased.Code, repository.updatedSettings)
+	}
+
+	token := acquireTestPublicationLease(t, mux)
+	request := httptest.NewRequest(http.MethodPut, "/private/v1/site-settings", bytes.NewBufferString(`{"title":"Featured","subtitle":"Latest","photos":["Travel/photo.jpg"]}`))
+	request.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(request, token)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("settings response = %d, want 204", response.Code)
+	}
+	if repository.updatedSettings == nil || repository.updatedSettings.FeaturedSubtitle != "Latest" || len(repository.updatedSettings.FeaturedPhotos) != 1 || repository.updatedSettings.FeaturedPhotos[0] != "Travel/photo.jpg" {
+		t.Fatalf("updated settings = %#v, want featured photo payload", repository.updatedSettings)
+	}
+}
+
 func TestExpiredLeaseCannotBeReacquiredDuringAnInFlightMutation(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	storeStarted := make(chan struct{}, 1)
@@ -138,12 +165,15 @@ type generationRepositoryFixture struct {
 	photo             models.GenerationPhoto
 	album             models.GenerationAlbum
 	settings          models.SiteSettings
+	updatedSettings   *models.SiteSettings
 	failMessage       string
 	directoryRequests []string
 	directoryPhotos   []models.CatalogPhoto
 	leaseToken        string
 	leaseExpiresAt    time.Time
 	mutationLocked    bool
+	manifest          models.CatalogManifest
+	deletions         []models.GenerationDeletion
 }
 
 func (f *generationRepositoryFixture) AcquirePublicationLease(_ context.Context, token string, ttl time.Duration) (models.PublicationLease, error) {
@@ -225,6 +255,13 @@ func (f *generationRepositoryFixture) ListPhotosInDirectory(_ context.Context, p
 	return f.directoryPhotos, nil
 }
 
+func (f *generationRepositoryFixture) CatalogManifest(context.Context) (models.CatalogManifest, error) {
+	if f.manifest.Revision == 0 {
+		return models.CatalogManifest{Revision: 1, Photos: []models.CatalogManifestEntry{}}, nil
+	}
+	return f.manifest, nil
+}
+
 func (f *generationRepositoryFixture) BeginGeneration(_ context.Context, generation models.Generation) error {
 	f.begin = generation
 	return nil
@@ -254,8 +291,18 @@ func (f *generationRepositoryFixture) UpsertGenerationAlbum(_ context.Context, _
 	return nil
 }
 
-func (f *generationRepositoryFixture) PublishGeneration(_ context.Context, _ string, settings models.SiteSettings) error {
+func (f *generationRepositoryFixture) StageGenerationDeletion(_ context.Context, _ string, deletion models.GenerationDeletion) error {
+	f.deletions = append(f.deletions, deletion)
+	return nil
+}
+
+func (f *generationRepositoryFixture) PublishGeneration(_ context.Context, _ string, settings models.SiteSettings) (int64, error) {
 	f.settings = settings
+	return 2, nil
+}
+
+func (f *generationRepositoryFixture) UpdateSiteSettings(_ context.Context, settings models.SiteSettings) error {
+	f.updatedSettings = &settings
 	return nil
 }
 
@@ -353,8 +400,8 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 	publishRequest.Header.Set("Content-Type", "application/json")
 	setTestPublicationLease(publishRequest, leaseToken)
 	mux.ServeHTTP(publish, publishRequest)
-	if publish.Code != http.StatusNoContent {
-		t.Fatalf("publish status = %d, want 204", publish.Code)
+	if publish.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, want 200", publish.Code)
 	}
 	if repository.settings.FeaturedTitle != "Selected" || len(repository.settings.FeaturedPhotos) != 1 || repository.settings.FeaturedPhotos[0] != "photo-1" {
 		t.Fatalf("published settings = %#v, want forwarded settings", repository.settings)
@@ -385,6 +432,109 @@ func TestCatalogRouteForwardsDirectoryScope(t *testing.T) {
 	}
 	if !bytes.Contains(response.Body.Bytes(), []byte("seattle/photo.jpg")) {
 		t.Fatalf("scoped catalog response = %q", response.Body.String())
+	}
+}
+
+func TestCatalogManifestRouteReturnsCompactSnapshot(t *testing.T) {
+	repository := &generationRepositoryFixture{manifest: models.CatalogManifest{
+		Revision: 7,
+		Photos: []models.CatalogManifestEntry{{
+			SourcePath:       "Travel/photo.jpg",
+			OriginalKey:      "library/Travel/photo.jpg",
+			ThumbnailKey:     "thumbnails/v1/photo.webp",
+			Fingerprint:      "fingerprint",
+			ThumbnailVersion: "sharp-webp-v1",
+		}},
+	}}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+
+	request := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/manifest", nil)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("manifest status = %d, want 200", response.Code)
+	}
+	var payload struct {
+		Revision int64 `json:"revision"`
+		Photos   []struct {
+			SourcePath       string `json:"sourcePath"`
+			OriginalKey      string `json:"originalKey"`
+			ThumbnailKey     string `json:"thumbnailKey"`
+			Fingerprint      string `json:"fingerprint"`
+			ThumbnailVersion string `json:"thumbnailVersion"`
+		} `json:"photos"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("manifest response = %q: %v", response.Body.String(), err)
+	}
+	if payload.Revision != 7 || len(payload.Photos) != 1 || payload.Photos[0].SourcePath != "Travel/photo.jpg" {
+		t.Fatalf("manifest payload = %#v, want revision and compact photo", payload)
+	}
+	if payload.Photos[0].OriginalKey != "library/Travel/photo.jpg" || payload.Photos[0].Fingerprint != "fingerprint" {
+		t.Fatalf("manifest entry = %#v, want object fingerprint fields", payload.Photos[0])
+	}
+}
+
+func TestDeltaGenerationRejectsStaleRevisionBeforeWrites(t *testing.T) {
+	repository := &generationRepositoryFixture{}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+	leaseToken := acquireTestPublicationLease(t, mux)
+
+	request := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"delta-1","fingerprint":"fingerprint-1","expectedPhotos":0,"mode":"append","expectedCatalogRevision":999,"expectedDeletions":0}`))
+	request.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(request, leaseToken)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("stale delta status = %d, want 409", response.Code)
+	}
+	if repository.begin.ID != "" {
+		t.Fatalf("stale delta was accepted as %#v", repository.begin)
+	}
+}
+
+func TestDeltaGenerationStagesDeletionAndReturnsRevision(t *testing.T) {
+	repository := &generationRepositoryFixture{manifest: models.CatalogManifest{Revision: 1}}
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+	leaseToken := acquireTestPublicationLease(t, mux)
+
+	begin := httptest.NewRecorder()
+	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"delta-1","fingerprint":"fingerprint-1","expectedPhotos":0,"mode":"delta","expectedCatalogRevision":1,"expectedDeletions":1}`))
+	beginRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(beginRequest, leaseToken)
+	mux.ServeHTTP(begin, beginRequest)
+	if begin.Code != http.StatusAccepted {
+		t.Fatalf("delta begin status = %d, want 202", begin.Code)
+	}
+
+	deletion := httptest.NewRecorder()
+	deletionRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations/delta-1/deletions", bytes.NewBufferString(`{"sourcePath":"Travel/old.jpg"}`))
+	deletionRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(deletionRequest, leaseToken)
+	mux.ServeHTTP(deletion, deletionRequest)
+	if deletion.Code != http.StatusNoContent {
+		t.Fatalf("deletion stage status = %d, want 204", deletion.Code)
+	}
+
+	publish := httptest.NewRecorder()
+	publishRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations/delta-1/publish", bytes.NewBufferString(`{}`))
+	publishRequest.Header.Set("Content-Type", "application/json")
+	setTestPublicationLease(publishRequest, leaseToken)
+	mux.ServeHTTP(publish, publishRequest)
+	if publish.Code != http.StatusOK {
+		t.Fatalf("delta publish status = %d, want 200", publish.Code)
+	}
+	var payload struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := json.Unmarshal(publish.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("delta publish response = %q: %v", publish.Body.String(), err)
+	}
+	if payload.Revision != 2 {
+		t.Fatalf("published revision = %d, want 2", payload.Revision)
 	}
 }
 

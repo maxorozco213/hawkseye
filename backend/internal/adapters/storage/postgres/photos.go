@@ -227,11 +227,45 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 			return fmt.Errorf("index featured settings: %w", err)
 		}
 	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE catalog_revision SET revision = revision + 1 WHERE id = 1
+	`); err != nil {
+		return fmt.Errorf("advance catalog revision: %w", err)
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit photo index: %w", err)
 	}
 	return nil
+}
+
+func (r *Repository) CatalogManifest(ctx context.Context) (models.CatalogManifest, error) {
+	var manifest models.CatalogManifest
+	if err := r.db.QueryRowContext(ctx, "SELECT revision FROM catalog_revision WHERE id = 1").Scan(&manifest.Revision); err != nil {
+		return models.CatalogManifest{}, fmt.Errorf("load catalog revision: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT source_path, original_key, thumbnail_key, source_fingerprint, thumbnail_version
+		FROM photos
+		WHERE source_path <> ''
+		ORDER BY source_path
+	`)
+	if err != nil {
+		return models.CatalogManifest{}, fmt.Errorf("load catalog manifest: %w", err)
+	}
+	defer rows.Close()
+	manifest.Photos = make([]models.CatalogManifestEntry, 0)
+	for rows.Next() {
+		var entry models.CatalogManifestEntry
+		if err := rows.Scan(&entry.SourcePath, &entry.OriginalKey, &entry.ThumbnailKey, &entry.Fingerprint, &entry.ThumbnailVersion); err != nil {
+			return models.CatalogManifest{}, fmt.Errorf("scan catalog manifest: %w", err)
+		}
+		manifest.Photos = append(manifest.Photos, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return models.CatalogManifest{}, fmt.Errorf("iterate catalog manifest: %w", err)
+	}
+	return manifest, nil
 }
 
 func (r *Repository) ListPhotos(ctx context.Context) ([]models.CatalogPhoto, error) {

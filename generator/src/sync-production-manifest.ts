@@ -11,10 +11,11 @@ async function main() {
   })
   const manifest = await refreshProductionManifest(
     stateDirectory,
-    () => client.catalog(),
+    () => client.catalogManifest(),
   )
+  const count = manifest.version === 2 ? manifest.entries.length : manifest.sourcePaths.length
   console.log(
-    `Production manifest synchronized: ${manifest.sourcePaths.length} photos at ${manifest.syncedAt}`,
+    `Production manifest synchronized: ${count} photos at ${manifest.syncedAt}${manifest.version === 2 ? ` (revision ${manifest.revision})` : ''}`,
   )
 }
 

@@ -12,6 +12,9 @@ import {
   formatInventorySummary,
   inventoryAgainstManifest,
   loadProductionManifest,
+  manifestRevision,
+  mergeProductionManifest,
+  requireManifestRevision,
   refreshProductionManifest,
   type ProductionManifest,
 } from './production-manifest.js'
@@ -141,6 +144,73 @@ describe('production manifest inventory', () => {
     )
   })
 
+  it('loads revisioned compact entries and rejects a path-only manifest for publishing', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const manifest: ProductionManifest = {
+      version: 2,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T15:00:00.000Z',
+      revision: 12,
+      entries: [{
+        sourcePath: 'Travel/photo.jpg',
+        originalKey: 'library/Travel/photo.jpg',
+        thumbnailKey: 'thumbnails/v1/photo.webp',
+        fingerprint: 'fingerprint',
+        thumbnailVersion: 'sharp-webp-v1',
+      }],
+    }
+    await writeFile(join(stateDirectory, 'production-manifest.json'), JSON.stringify(manifest))
+    await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(manifest)
+    expect(manifestRevision(manifest)).toBe(12)
+    expect(requireManifestRevision(manifest)).toBe(12)
+    const pathOnly: ProductionManifest = {
+      version: 1,
+      source: 'production-catalog',
+      syncedAt: manifest.syncedAt,
+      sourcePaths: ['Travel/photo.jpg'],
+    }
+    expect(manifestRevision(pathOnly)).toBeUndefined()
+    expect(() => requireManifestRevision(pathOnly)).toThrow('run --sync-manifest')
+  })
+
+  it('merges confirmed delta entries and removals at the returned revision', async () => {
+    const stateDirectory = await temporaryDirectory()
+    const prior: ProductionManifest = {
+      version: 2,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T15:00:00.000Z',
+      revision: 12,
+      entries: [{
+        sourcePath: 'Travel/old.jpg',
+        originalKey: 'library/Travel/old.jpg',
+        thumbnailKey: 'thumbnails/v1/old.webp',
+        fingerprint: 'old',
+        thumbnailVersion: 'sharp-webp-v1',
+      }],
+    }
+    const merged = await mergeProductionManifest(stateDirectory, prior, [{
+      sourcePath: 'Travel/new.jpg',
+      originalKey: 'library/Travel/new.jpg',
+      thumbnailKey: 'thumbnails/v1/new.webp',
+      fingerprint: 'new',
+      thumbnailVersion: 'sharp-webp-v1',
+    }], ['Travel/old.jpg'], 13, new Date('2026-08-30T16:00:00.000Z'))
+    expect(merged).toEqual({
+      version: 2,
+      source: 'production-catalog',
+      syncedAt: '2026-08-30T16:00:00.000Z',
+      revision: 13,
+      entries: [{
+        sourcePath: 'Travel/new.jpg',
+        originalKey: 'library/Travel/new.jpg',
+        thumbnailKey: 'thumbnails/v1/new.webp',
+        fingerprint: 'new',
+        thumbnailVersion: 'sharp-webp-v1',
+      }],
+    })
+    await expect(loadProductionManifest(stateDirectory)).resolves.toEqual(merged)
+  })
+
   it('formats per-folder and total offline new-photo counts', () => {
     const manifest: ProductionManifest = {
       version: 1,
@@ -173,15 +243,28 @@ describe('production manifest inventory', () => {
   it('synchronizes the local manifest from the production catalog endpoint', async () => {
     const stateDirectory = await temporaryDirectory()
     const server = createServer((request, response) => {
-      if (request.url !== '/private/v1/catalog/photos') {
+      if (request.url !== '/private/v1/catalog/manifest') {
         response.writeHead(404).end()
         return
       }
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({
+        revision: 4,
         photos: [
-          { key: 'travel', sourcePath: 'Travel/new.jpg' },
-          { key: 'family', sourcePath: 'Family/existing.jpg' },
+          {
+            sourcePath: 'Travel/new.jpg',
+            originalKey: 'library/Travel/new.jpg',
+            thumbnailKey: 'thumbnails/v1/travel.webp',
+            fingerprint: 'travel-fingerprint',
+            thumbnailVersion: 'sharp-webp-v1',
+          },
+          {
+            sourcePath: 'Family/existing.jpg',
+            originalKey: 'library/Family/existing.jpg',
+            thumbnailKey: 'thumbnails/v1/family.webp',
+            fingerprint: 'family-fingerprint',
+            thumbnailVersion: 'sharp-webp-v1',
+          },
         ],
       }))
     })
@@ -206,7 +289,11 @@ describe('production manifest inventory', () => {
 
       expect(result.stdout).toContain('Production manifest synchronized: 2 photos')
       await expect(loadProductionManifest(stateDirectory)).resolves.toMatchObject({
-        sourcePaths: ['Family/existing.jpg', 'Travel/new.jpg'],
+        revision: 4,
+        entries: [
+          { sourcePath: 'Family/existing.jpg', fingerprint: 'family-fingerprint' },
+          { sourcePath: 'Travel/new.jpg', fingerprint: 'travel-fingerprint' },
+        ],
       })
     } finally {
       server.close()
@@ -262,7 +349,8 @@ describe('production manifest inventory', () => {
     const server = createServer((_request, response) => {
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({
-        photos: [{ sourcePath: 'Family/replacement.jpg' }],
+        revision: 4,
+        photos: [{ sourcePath: 42 }],
       }))
     })
     server.listen(0, '127.0.0.1')

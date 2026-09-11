@@ -162,7 +162,9 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 | ------------------------------------------- | --------------------------------------------------- |
 | `publish-photos` or `--check`               | Offline counts against the cached manifest          |
 | `publish-photos --sync-manifest`            | Refresh the manifest and print a local comparison   |
-| `publish-photos --publish`                  | Validate, upload, publish, and refresh the manifest |
+| `publish-photos --publish`                  | Append only new photos; no-op offline when none     |
+| `publish-photos --full-sync`                 | Authoritative additions, updates, and removals      |
+| `publish-photos --publish-featured`          | Force local `featured.json` onto the homepage       |
 | `publish-photos --add Oregon "New York"`    | Add top-level folders locally                       |
 | `publish-photos --exclude "Travel/Private"` | Exclude a subtree locally                           |
 
@@ -193,23 +195,49 @@ publish-photos --check
 
 `--check` never connects to production. A missing cache reports new and removal
 counts as unknown. `--sync-manifest` remains read-only and skips its local
-comparison when the Windows photo root is unavailable.
+comparison when the Windows photo root is unavailable. `--publish` stages only
+paths absent from the cached revision; with zero new paths it exits before
+credentials, SSH, HTTP, or lease work. A path-only legacy manifest must be
+refreshed before publishing.
 
-`--exclude` skips one root-relative subtree. The next publish removes matching
+`--full-sync` uses file size, modified/created timestamps, and sidecar metadata
+signatures to avoid opening unchanged images. It stages changed/new paths and
+every production path missing from the included local tree, including excluded
+subtrees. Exclusions keep local files but omit them from the authoritative
+local set, so full sync removes their production rows.
+
+`--publish-featured` manually triggers the paused `featured.json` watcher
+behavior. It updates only homepage featured settings; it does not scan, upload,
+or remove catalog photos.
+
+`--exclude` skips one root-relative subtree. The next full sync removes matching
 catalog rows and Garage objects but never deletes local files. Remove the entry
-from `.local/publisher-excludes` to include the subtree again.
+from `.local/publisher-excludes` to include the subtree again, then run
+`--full-sync`.
 
-Before writing, the publisher preserves featured settings and compares every
-selected scope with production. Missing production photos stop publication
-unless an explicit exclusion covers them.
+The local manifest is atomically merged from the successful delta response. If
+that merge fails, correct the local error and run `--sync-manifest` before
+retrying. The backend rejects stale revisions with a conflict.
 
 The backend allows one publisher through a five-minute renewable lease. A
 second publisher exits before uploading. Successful publication activates one
-complete generation and refreshes the local manifest.
+atomic delta and advances the catalog revision.
 
 The production backend stays on host loopback port `44000`. The publisher opens
 and closes its own tunnel. Never expose port `44000` or `/private/v1/*` through
 public ingress.
+
+Harmless publisher verification uses temporary files and fake local services:
+
+```bash
+pnpm --dir generator test
+(cd backend && GOCACHE=/tmp/photo-portfolio-go-cache go test ./...)
+pnpm --dir generator run typecheck
+bash -n scripts/publish-local-photos.sh
+```
+
+These commands do not use `portfolio-host`, production URLs, credentials, tunnels,
+or volumes.
 
 ## Watch-mode generator
 

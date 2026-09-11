@@ -20,9 +20,29 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql", "0007_publication_lease.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql", "0007_publication_lease.sql", "0008_catalog_revision_delta.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
+	}
+}
+
+func TestCatalogRevisionDeltaMigrationDefinesRevisionFenceAndDeletions(t *testing.T) {
+	contents, err := migrationFiles.ReadFile("migrations/0008_catalog_revision_delta.sql")
+	if err != nil {
+		t.Fatalf("read catalog revision migration: %v", err)
+	}
+	schema := string(contents)
+	for _, required := range []string{
+		"catalog_revision",
+		"revision BIGINT",
+		"generation_deletions",
+		"expected_catalog_revision",
+		"expected_deletions",
+		"generation_mode",
+	} {
+		if !strings.Contains(schema, required) {
+			t.Errorf("catalog revision migration does not contain %q", required)
+		}
 	}
 }
 

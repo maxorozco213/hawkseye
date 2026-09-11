@@ -225,6 +225,20 @@ func (r *Repository) SiteSettings(ctx context.Context) (models.SiteSettings, err
 	return settings, nil
 }
 
+func (r *Repository) UpdateSiteSettings(ctx context.Context, settings models.SiteSettings) error {
+	contents, err := json.Marshal(settings)
+	if err != nil {
+		return fmt.Errorf("encode site settings: %w", err)
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT INTO site_settings (name, value) VALUES ('featured', $1)
+		ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+	`, contents); err != nil {
+		return fmt.Errorf("update site settings: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPhoto, error) {
 	settings, err := r.SiteSettings(ctx)
 	if err != nil {

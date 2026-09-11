@@ -1,10 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type {
+  CatalogManifest,
   CatalogPhoto,
   GenerationAlbumPayload,
   GenerationPhotoPayload,
   GeneratorConfig,
+  GenerationMode,
 } from './types.js'
 
 export interface PublishSettings {
@@ -29,6 +31,23 @@ function isCatalogPhoto(value: unknown): value is CatalogPhoto {
   return typeof photo.key === 'string' && (
     photo.sourcePath === undefined || typeof photo.sourcePath === 'string'
   )
+}
+
+function isCatalogManifestEntry(value: unknown): value is CatalogManifest['photos'][number] {
+  if (!value || typeof value !== 'object') return false
+  const entry = value as Record<string, unknown>
+  if (typeof entry.sourcePath !== 'string' || entry.sourcePath === '') return false
+  return ['originalKey', 'thumbnailKey', 'fingerprint', 'thumbnailVersion']
+    .every((field) => entry[field] === undefined || typeof entry[field] === 'string')
+}
+
+function isCatalogManifest(value: unknown): value is CatalogManifest {
+  if (!value || typeof value !== 'object') return false
+  const manifest = value as Record<string, unknown>
+  return Number.isSafeInteger(manifest.revision)
+    && Number(manifest.revision) >= 1
+    && Array.isArray(manifest.photos)
+    && manifest.photos.every(isCatalogManifestEntry)
 }
 
 export class BackendClient {
@@ -174,6 +193,18 @@ export class BackendClient {
     return payload.photos
   }
 
+  async catalogManifest(): Promise<CatalogManifest> {
+    const response = await this.expect(
+      await this.request('/private/v1/catalog/manifest'),
+      'load catalog manifest',
+    )
+    const payload = await response.json() as unknown
+    if (!isCatalogManifest(payload)) {
+      throw new Error('load catalog manifest: backend returned an invalid response')
+    }
+    return payload
+  }
+
   async siteSettings(): Promise<PublishSettings> {
     const response = await this.expect(
       await this.request('/api/v1/portfolio/home?page=1&pageSize=1'),
@@ -193,11 +224,39 @@ export class BackendClient {
     }
   }
 
-  async beginGeneration(id: string, fingerprint: string, expectedPhotos: number, scopePath = '') {
+  async updateSiteSettings(settings: PublishSettings) {
+    await this.expect(await this.mutation('/private/v1/site-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }), 'update site settings')
+  }
+
+  async beginGeneration(
+    id: string,
+    fingerprint: string,
+    expectedPhotos: number,
+    scopePath = '',
+    options: {
+      mode?: GenerationMode
+      expectedCatalogRevision?: number
+      expectedDeletions?: number
+    } = {},
+  ) {
+    const mode = options.mode ?? 'replace'
     await this.expect(await this.mutation('/private/v1/generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, fingerprint, expectedPhotos, scopePath, status: 'building' }),
+      body: JSON.stringify({
+        id,
+        fingerprint,
+        expectedPhotos,
+        scopePath,
+        status: 'building',
+        mode,
+        expectedCatalogRevision: options.expectedCatalogRevision,
+        expectedDeletions: options.expectedDeletions ?? 0,
+      }),
     }), 'begin generation')
   }
 
@@ -218,6 +277,14 @@ export class BackendClient {
     }), `stage album ${path}`)
   }
 
+  async stageDeletion(generationID: string, sourcePath: string) {
+    await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/deletions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourcePath }),
+    }), `stage deletion ${sourcePath}`)
+  }
+
   async publish(generationID: string, featuredPhotos: string[]) {
     return this.publishWithSettings(generationID, {
       title: 'Featured',
@@ -227,11 +294,16 @@ export class BackendClient {
   }
 
   async publishWithSettings(generationID: string, settings: PublishSettings) {
-    await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/publish`, {
+    const response = await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
     }), `publish generation ${generationID}`)
+    const payload = await response.json().catch(() => undefined) as { revision?: unknown } | undefined
+    if (!payload || !Number.isSafeInteger(payload.revision) || Number(payload.revision) < 1) {
+      throw new Error(`publish generation ${generationID}: backend returned an invalid response`)
+    }
+    return { revision: Number(payload.revision) }
   }
 
   async fail(generationID: string, error: unknown) {

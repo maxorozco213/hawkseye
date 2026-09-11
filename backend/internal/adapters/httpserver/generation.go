@@ -67,6 +67,48 @@ func registerGenerationRoutes(
 		writeJSON(w, http.StatusOK, map[string]any{"photos": photos})
 	})
 
+	mux.HandleFunc("GET /private/v1/catalog/manifest", func(w http.ResponseWriter, r *http.Request) {
+		manifest, err := repository.CatalogManifest(r.Context())
+		if err != nil {
+			logger.Warn("generator catalog manifest fetch failed", "error", err)
+			http.Error(w, "could not load catalog manifest", http.StatusServiceUnavailable)
+			return
+		}
+		if manifest.Photos == nil {
+			manifest.Photos = []models.CatalogManifestEntry{}
+		}
+		writeJSON(w, http.StatusOK, manifest)
+	})
+
+	mux.HandleFunc("PUT /private/v1/site-settings", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
+		writer, ok := repository.(interfaces.SiteSettingsWriter)
+		if !ok {
+			http.Error(w, "site settings writer is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		var settings models.SiteSettings
+		if err := decodeJSON(w, r, &settings, 1<<20); err != nil {
+			http.Error(w, "invalid site settings", http.StatusBadRequest)
+			return
+		}
+		if settings.FeaturedTitle == "" {
+			defaults := models.DefaultSiteSettings()
+			settings.FeaturedTitle = defaults.FeaturedTitle
+			if settings.FeaturedSubtitle == "" {
+				settings.FeaturedSubtitle = defaults.FeaturedSubtitle
+			}
+		}
+		if settings.FeaturedPhotos == nil {
+			settings.FeaturedPhotos = []string{}
+		}
+		if err := writer.UpdateSiteSettings(r.Context(), settings); err != nil {
+			logger.Warn("site settings update failed", "error", err)
+			http.Error(w, "could not update site settings", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
 	mux.HandleFunc("POST /private/v1/generations", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var generation models.Generation
 		if err := decodeJSON(w, r, &generation, 1<<20); err != nil {
@@ -76,6 +118,37 @@ func registerGenerationRoutes(
 		if strings.TrimSpace(generation.ID) == "" || strings.TrimSpace(generation.Fingerprint) == "" {
 			http.Error(w, "generation id and fingerprint are required", http.StatusBadRequest)
 			return
+		}
+		if generation.Mode == "" {
+			generation.Mode = models.GenerationModeReplace
+		}
+		if generation.Mode != models.GenerationModeReplace && generation.Mode != models.GenerationModeAppend && generation.Mode != models.GenerationModeDelta {
+			http.Error(w, "invalid generation mode", http.StatusBadRequest)
+			return
+		}
+		if generation.ExpectedDeletions < 0 {
+			http.Error(w, "expected deletions must be non-negative", http.StatusBadRequest)
+			return
+		}
+		if generation.Mode == models.GenerationModeAppend && generation.ExpectedDeletions != 0 {
+			http.Error(w, "append generations cannot stage deletions", http.StatusBadRequest)
+			return
+		}
+		if generation.Mode == models.GenerationModeAppend || generation.Mode == models.GenerationModeDelta {
+			if generation.ExpectedCatalogRevision == nil || *generation.ExpectedCatalogRevision < 1 {
+				http.Error(w, "expected catalog revision is required for delta generations", http.StatusBadRequest)
+				return
+			}
+			manifest, err := repository.CatalogManifest(r.Context())
+			if err != nil {
+				logger.Warn("catalog revision check failed", "error", err)
+				http.Error(w, "could not check catalog revision", http.StatusServiceUnavailable)
+				return
+			}
+			if manifest.Revision != *generation.ExpectedCatalogRevision {
+				http.Error(w, fmt.Sprintf("catalog revision is stale: expected %d, current %d; run --sync-manifest", *generation.ExpectedCatalogRevision, manifest.Revision), http.StatusConflict)
+				return
+			}
 		}
 		generation.ScopePath = strings.Trim(generation.ScopePath, "/")
 		if strings.Contains(generation.ScopePath, "..") || strings.Contains(generation.ScopePath, "\\") {
@@ -119,6 +192,20 @@ func registerGenerationRoutes(
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
+	mux.HandleFunc("POST /private/v1/generations/{generationID}/deletions", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
+		var deletion models.GenerationDeletion
+		if err := decodeJSON(w, r, &deletion, 1<<20); err != nil || !validSourcePath(deletion.SourcePath) {
+			http.Error(w, "invalid generation deletion", http.StatusBadRequest)
+			return
+		}
+		if err := repository.StageGenerationDeletion(r.Context(), r.PathValue("generationID"), deletion); err != nil {
+			logger.Warn("generation deletion stage failed", "sourcePath", deletion.SourcePath, "error", err)
+			http.Error(w, "could not stage generation deletion", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
 	mux.HandleFunc("PUT /private/v1/generations/{generationID}/albums/{path...}", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
 		var album models.GenerationAlbum
 		if err := decodeJSON(w, r, &album, 2<<20); err != nil {
@@ -150,7 +237,8 @@ func registerGenerationRoutes(
 			settings.FeaturedTitle = defaults.FeaturedTitle
 			settings.FeaturedSubtitle = defaults.FeaturedSubtitle
 		}
-		if err := repository.PublishGeneration(r.Context(), r.PathValue("generationID"), settings); err != nil {
+		revision, err := repository.PublishGeneration(r.Context(), r.PathValue("generationID"), settings)
+		if err != nil {
 			logger.Warn("generation publish failed", "generation", r.PathValue("generationID"), "error", err)
 			status := http.StatusConflict
 			if errors.Is(err, models.ErrNotFound) {
@@ -159,7 +247,7 @@ func registerGenerationRoutes(
 			http.Error(w, err.Error(), status)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, http.StatusOK, map[string]int64{"revision": revision})
 	}))
 
 	mux.HandleFunc("POST /private/v1/generations/{generationID}/fail", requirePublicationLease(repository, logger, func(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +270,18 @@ func registerGenerationRoutes(
 	}))
 
 	registerGeneratorObjectRoutes(mux, repository, photoService, logger)
+}
+
+func validSourcePath(sourcePath string) bool {
+	if sourcePath == "" || strings.HasPrefix(sourcePath, "/") || strings.Contains(sourcePath, "\\") || strings.Contains(sourcePath, "\x00") {
+		return false
+	}
+	for _, segment := range strings.Split(sourcePath, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func registerGeneratorObjectRoutes(mux *http.ServeMux, repository interfaces.GenerationRepository, photoService interfaces.PhotoService, logger Logger) {

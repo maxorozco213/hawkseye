@@ -1,146 +1,109 @@
-# Photo Portfolio Developer Notes
+# Photo publishing
 
-Standalone memory jog for architecture, access, setup, publishing, and
-deployment.
-
-## Architecture
+## Overview
 
 ```text
-browser -> Cloudflare Tunnel -> Nginx -> Astro SSR -> Go API -> Postgres
-                                  |             |          -> Garage
-                                  +-- /media/* -+
-
-Windows library -> WSL publisher -> SSH tunnel -> Go API
-imports         -> Node/Sharp generator -----------^
+Windows photo folders -> WSL script -> SSH tunnel -> Go API -> Postgres/Garage
+                                      Node/Sharp generator
 ```
 
-Astro and React render the site. Go owns authentication, catalog APIs, and
-media. Postgres stores catalog state; Garage stores originals and thumbnails.
-Production uses the WSL publisher and keeps its watch generator stopped.
+Production owns the catalog and a monotonic revision. The local production
+manifest is a cache used for offline checks and revision-fenced writes.
 
-## Setup
+## Local setup
 
-Local development needs Docker Compose. WSL publishing needs Node.js 22,
-pnpm 9, OpenSSH, and a Tailscale route to production.
+Run in WSL:
 
 ```bash
 cd /path/to/photo-portfolio
-mkdir -p imports config
 pnpm --dir generator install --frozen-lockfile
-./scripts/docker-up.sh --build -d
+alias publish-photos="$PWD/scripts/publish-local-photos.sh"
 ```
 
-Create an ignored root `.env`.
+The default photo root is
+`/mnt/c/path/to/photos`. The default included
+folders are `California`, `Family`, `Other`, `Travel`, and `Washington`.
 
-| Core variable          | Value/default       | Purpose                    |
-| ---------------------- | ------------------- | -------------------------- |
-| `POSTGRES_USER`        | `photo_portfolio`   | Database user              |
-| `POSTGRES_PASSWORD`    | Required            | Database password          |
-| `POSTGRES_DB`          | `photo_portfolio`   | Database name              |
-| `SITE_PASSWORD`        | Required            | Owner/publisher credential |
-| `ACCESS_COOKIE_SECRET` | Required, 32+ chars | Stable cookie signing      |
-| `GARAGE_ACCESS_KEY`    | Required            | Garage access key          |
-| `GARAGE_SECRET_KEY`    | Required            | Garage secret key          |
-| `GARAGE_RPC_SECRET`    | Required, 64 hex    | Garage RPC                 |
-| `GARAGE_ADMIN_TOKEN`   | Required            | Garage administration      |
-| `GARAGE_METRICS_TOKEN` | Required            | Garage metrics             |
+Publisher variables:
 
-| Production variable                 | Purpose/default                  |
-| ----------------------------------- | -------------------------------- |
-| `CLOUDFLARE_TUNNEL_TOKEN`           | Public tunnel                    |
-| `SYSTEM_HEALTH_HUB_CONNECTION_URL`  | Alloy destination                |
-| `SYSTEM_HEALTH_HUB_API_KEY`         | Alloy bearer token               |
-| `PHOTO_PORTFOLIO_BACKEND_IMAGE`     | Backend image digest             |
-| `PHOTO_PORTFOLIO_GENERATOR_IMAGE`   | Generator image digest           |
-| `PHOTO_PORTFOLIO_FRONTEND_IMAGE`    | Frontend image digest            |
-| `PHOTO_IMPORT_DIRECTORY`            | Import path; `./imports`         |
-| `PHOTO_PORTFOLIO_BACKEND_BIND_PORT` | Private publisher port; `44000`  |
-| `HOST_GID`                          | Album access file group; `1000`  |
-| `GENERATOR_LOG_LEVEL`               | Generator logs; `info`           |
-| `ALLOY_HOST_LABEL`                  | Log host; `photo-portfolio-prod` |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SITE_PASSWORD` | root `.env` | Production publisher credential |
+| `LOCAL_PHOTO_ROOT` | Windows path above | Photo library root |
+| `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state` | Local state and manifest |
+| `LOCAL_PHOTO_DIRECTORY_FILE` | `.local/publisher-directories` | Added top-level folders |
+| `LOCAL_PHOTO_EXCLUDE_FILE` | `.local/publisher-excludes` | Excluded subtrees |
+| `LOCAL_PUBLISH_SSH_TARGET` | `deploy@portfolio-host` | SSH tunnel target |
+| `LOCAL_PUBLISH_LOCAL_PORT` | `44000` | Local tunnel port |
+| `LOCAL_PUBLISH_REMOTE_PORT` | `44000` | Backend port on the host |
+| `GENERATOR_BACKEND_URL` | unset | Direct private URL; skips SSH |
+| `GENERATOR_LOG_LEVEL` | `debug` | Generator log detail |
+| `THUMBNAIL_VERSION` | `sharp-webp-v1` | Thumbnail compatibility version |
 
-Keep `.env` and `config/album-access.json` private.
+The script supplies `IMAGE_DIRECTORY`, `GENERATOR_STATE_DIRECTORY`,
+`GENERATOR_EXCLUDED_DIRECTORIES`, and `GENERATOR_PUBLISH_MODE` to the Node
+generator; set those only when invoking the generator directly.
 
-## Access
+Keep `.env`, the state directory, and publisher config files private. The
+default SSH target uses ordinary OpenSSH over Tailscale; it does not run
+`tailscale ssh`.
 
-| Target               | Connection                                           |
-| -------------------- | ---------------------------------------------------- |
-| Local site           | `http://localhost:8080`                              |
-| Local backend health | `http://localhost:4000/healthz`                      |
-| Production site      | Cloudflare Tunnel hostname                           |
-| Production host      | `ssh deploy@portfolio-host` over Tailscale                |
-| Production backend   | Host loopback `44000` through publisher's SSH tunnel |
-
-`portfolio-host` must resolve on the tailnet. Developer publishing uses normal
-OpenSSH; GitHub Actions joins the tailnet and uses Tailscale SSH for deployment.
-Only the website is public. Use `SITE_PASSWORD` at `/access/login`.
-
-CI needs `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `TS_DEPLOY_HOST`, and
-`TS_DEPLOY_PATH`.
-
-## Publish photos
-
-Default root:
-`/mnt/c/path/to/photos`. Default scopes:
-`California`, `Family`, `Other`, `Travel`, and `Washington`.
+## Commands
 
 ```bash
-alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
+publish-photos --sync-manifest  # download authoritative compact manifest
+publish-photos --check          # offline local/new/removal counts
+publish-photos --publish        # append only new photos
+publish-photos --full-sync      # authoritative add/update/remove
+publish-photos --publish-featured # force the local featured.json selection
+publish-photos --add Oregon     # persist another top-level folder
+publish-photos --exclude Travel/Private
 ```
 
-| Command                                     | Result                             |
-| ------------------------------------------- | ---------------------------------- |
-| `publish-photos` or `--check`               | Offline cached comparison          |
-| `publish-photos --sync-manifest`            | Refresh production manifest        |
-| `publish-photos --publish`                  | Validate, upload, publish, refresh |
-| `publish-photos --add Oregon "New York"`    | Add top-level scopes               |
-| `publish-photos --exclude "Travel/Private"` | Exclude and unpublish a subtree    |
+`--publish` reads the cached revision and stages only paths absent from the
+manifest. With zero new paths it exits before credentials, SSH, HTTP, lease,
+or database work. It never updates or deletes an existing production path.
+
+`--full-sync` enumerates the included local tree, uses size/modified/created
+metadata and sidecar signatures to skip unchanged image reads, and stages
+additions, changed paths, and every production path absent locally. Exclusions
+omit local files from the scan; in a full sync those omitted production paths
+are removed from the catalog, while local files remain untouched.
+
+`--publish-featured` reads the root `featured.json` and updates only the
+homepage selection. It preserves the production title/subtitle and photo
+catalog, but does require the normal production connection and lease. The file
+is `<LOCAL_PHOTO_ROOT>/featured.json` and contains ordered source-relative paths.
+Missing/malformed files or invalid entries abort without changing production;
+a valid empty array (`[]`) intentionally clears the selection.
+
+`--sync-manifest` is read-only against production, writes the local manifest
+atomically, and prints a local comparison when the photo root is available.
+If a write succeeds but the local merge fails, correct the local error and run
+`publish-photos --sync-manifest` before retrying.
+
+Removing an exclusion means deleting its exact line from
+`.local/publisher-excludes`, then running `--full-sync` (or `--publish` for
+new-only additions). Exclusion values are root-relative, for example
+`Travel/Private` or `Other/Jade/Raw`.
+
+The backend allows one publication lease at a time; a second publisher fails
+immediately. A stale catalog revision is rejected before delta staging and
+requires `--sync-manifest`.
+
+## Harmless verification
+
+These commands use temporary files and fake HTTP/SSH services. They do not use
+`portfolio-host`, production URLs, credentials, tunnels, or production volumes:
 
 ```bash
-publish-photos --sync-manifest
-publish-photos --check
-publish-photos --publish
-publish-photos --check
+pnpm --dir generator test
+(cd backend && GOCACHE=/tmp/photo-portfolio-go-cache go test ./...)
+pnpm --dir generator run typecheck
+bash -n scripts/publish-local-photos.sh
+git diff --check
 ```
 
-Production is authoritative; the local manifest is only a cache. Exclusions
-remove production objects, not local files. If the post-publish refresh fails,
-run `--sync-manifest` instead of publishing again.
-
-Key overrides:
-
-| Variable                          | Default                        |
-| --------------------------------- | ------------------------------ |
-| `LOCAL_PHOTO_ROOT`                | Windows library path above     |
-| `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state`       |
-| `LOCAL_PHOTO_DIRECTORY_FILE`      | `.local/publisher-directories` |
-| `LOCAL_PHOTO_EXCLUDE_FILE`        | `.local/publisher-excludes`    |
-| `LOCAL_PUBLISH_SSH_TARGET`        | `deploy@portfolio-host`             |
-| `LOCAL_PUBLISH_LOCAL_PORT`        | `44000`                        |
-
-### Featured/home page
-
-Add ordered, import-root-relative photo paths to
-`<PHOTO_IMPORT_DIRECTORY>/featured.json`:
-
-```json
-["Travel/Japan/temple.jpg", "Family/portrait.jpg"]
-```
-
-The watch generator applies this file; array order is home-page order. The WSL
-publisher preserves production featured settings and does not apply the file.
-
-## Deploy
-
-Run the GitHub Actions workflow `Build, publish, and deploy containers` from
-`master`. It deploys pinned image digests through Tailscale SSH.
-
-Manual production start:
-
-```bash
-./scripts/prod-docker-up.sh --pull
-docker compose -f docker-compose.prod.yml ps -a
-```
-
-Keep `generator` stopped in production. Never expose `/private/v1/*` or port
-`44000`. Preserve `auth_db_data`, `garage_data`, and `generator_state`.
+Only run an integration database check with a separate Compose project,
+test-only credentials, and a test volume. Never point `POSTGRES_TEST_URL` or
+`GENERATOR_BACKEND_URL` at production.

@@ -49,6 +49,13 @@ type DirectoryPhotoCatalog interface {
 	ListPhotosInDirectory(ctx context.Context, path string) ([]models.CatalogPhoto, error)
 }
 
+// SiteSettingsWriter updates homepage presentation settings without changing
+// the photo catalog. It is separate from GenerationRepository so existing
+// catalog readers do not need to implement a mutation they cannot perform.
+type SiteSettingsWriter interface {
+	UpdateSiteSettings(ctx context.Context, settings models.SiteSettings) error
+}
+
 // PagedPortfolioCatalog is the query surface used by the Astro SSR frontend
 // and its client-side gallery. Implementations should apply LIMIT/OFFSET in
 // the database rather than loading the entire photo library into the page
@@ -65,6 +72,7 @@ type PublicationMutationGuard interface {
 
 type GenerationRepository interface {
 	PortfolioCatalog
+	CatalogManifest(ctx context.Context) (models.CatalogManifest, error)
 	AcquirePublicationLease(ctx context.Context, token string, ttl time.Duration) (models.PublicationLease, error)
 	RenewPublicationLease(ctx context.Context, token string, ttl time.Duration) (models.PublicationLease, error)
 	ValidatePublicationLease(ctx context.Context, token string) error
@@ -75,6 +83,7 @@ type GenerationRepository interface {
 	ListGenerationPhotos(ctx context.Context, id string) ([]models.GenerationPhoto, error)
 	UpsertGenerationPhoto(ctx context.Context, generationID string, photo models.GenerationPhoto) error
 	UpsertGenerationAlbum(ctx context.Context, generationID string, album models.GenerationAlbum) error
-	PublishGeneration(ctx context.Context, id string, settings models.SiteSettings) error
+	StageGenerationDeletion(ctx context.Context, generationID string, deletion models.GenerationDeletion) error
+	PublishGeneration(ctx context.Context, id string, settings models.SiteSettings) (int64, error)
 	FailGeneration(ctx context.Context, id, message string) error
 }

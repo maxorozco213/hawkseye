@@ -47,6 +47,27 @@ type CatalogPhoto struct {
 	PhotoID             string   `json:"photoId,omitempty"`
 }
 
+type CatalogManifestEntry struct {
+	SourcePath       string `json:"sourcePath"`
+	OriginalKey      string `json:"originalKey,omitempty"`
+	ThumbnailKey     string `json:"thumbnailKey,omitempty"`
+	Fingerprint      string `json:"fingerprint,omitempty"`
+	ThumbnailVersion string `json:"thumbnailVersion,omitempty"`
+}
+
+type CatalogManifest struct {
+	Revision int64                  `json:"revision"`
+	Photos   []CatalogManifestEntry `json:"photos"`
+}
+
+type GenerationMode string
+
+const (
+	GenerationModeReplace GenerationMode = "replace"
+	GenerationModeAppend  GenerationMode = "append"
+	GenerationModeDelta   GenerationMode = "delta"
+)
+
 type CatalogAlbum struct {
 	ID          int64    `json:"id,omitempty"`
 	Path        string   `json:"path"`
@@ -108,15 +129,22 @@ func FilesystemAlbumPath(sourcePath string) string {
 }
 
 type Generation struct {
-	ID              string    `json:"id"`
-	Status          string    `json:"status"`
-	Fingerprint     string    `json:"fingerprint,omitempty"`
-	ScopePath       string    `json:"scopePath,omitempty"`
-	ExpectedPhotos  int       `json:"expectedPhotos"`
-	CompletedPhotos int       `json:"completedPhotos"`
-	Error           string    `json:"error,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	PublishedAt     time.Time `json:"publishedAt,omitempty"`
+	ID                      string         `json:"id"`
+	Status                  string         `json:"status"`
+	Fingerprint             string         `json:"fingerprint,omitempty"`
+	ScopePath               string         `json:"scopePath,omitempty"`
+	Mode                    GenerationMode `json:"mode,omitempty"`
+	ExpectedCatalogRevision *int64         `json:"expectedCatalogRevision,omitempty"`
+	ExpectedDeletions       int            `json:"expectedDeletions,omitempty"`
+	ExpectedPhotos          int            `json:"expectedPhotos"`
+	CompletedPhotos         int            `json:"completedPhotos"`
+	Error                   string         `json:"error,omitempty"`
+	CreatedAt               time.Time      `json:"createdAt"`
+	PublishedAt             time.Time      `json:"publishedAt,omitempty"`
+}
+
+type GenerationDeletion struct {
+	SourcePath string `json:"sourcePath"`
 }
 
 type GenerationPhoto struct {
