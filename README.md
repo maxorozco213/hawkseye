@@ -98,6 +98,19 @@ mkdir -p imports config
 Use `SITE_PASSWORD` at `/access/login`. The generator reconciles `./imports`,
 stores progress in `generator_state`, and watches for stable changes.
 
+Readiness is available without login at `/healthz` through the frontend and
+directly on the backend. It checks PostgreSQL connectivity and access to the
+Garage bucket, returning JSON service statuses with HTTP 200 when ready or
+503 when degraded. The frontend also checks backend reachability. Point System
+Health Hub at `http://health-hub:5000/healthz` (or the public `/healthz` URL), not
+the homepage/login page. Deploy the matching Hub poller update to display
+dependency failures as **Degraded**.
+
+The backend exits with an error if database initialization fails. Production's
+existing `restart: unless-stopped` policy retries startup, including after a
+host reboot; the process no longer serves an empty fallback catalog. Database
+configuration/migration failures also prevent startup and must be corrected.
+
 Useful logs:
 
 ```bash
