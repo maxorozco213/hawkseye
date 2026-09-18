@@ -5,7 +5,7 @@ import {
    calculateMasonryLayout,
    Gallery,
    type GalleryImage,
-} from './Gallery'
+} from '../../../src/components/gallery/Gallery'
 
 const { fetchNextGalleryPage } = vi.hoisted(() => ({
    fetchNextGalleryPage: vi.fn(),
@@ -13,7 +13,7 @@ const { fetchNextGalleryPage } = vi.hoisted(() => ({
 
 vi.mock('lib/photoImages', () => ({ fetchNextGalleryPage }))
 vi.mock('lib/imagePreload', () => ({ preloadImage: vi.fn() }))
-vi.mock('./Lightbox', () => ({
+vi.mock('../../../src/components/gallery/Lightbox', () => ({
    Lightbox: ({
       images,
       currentIndex,

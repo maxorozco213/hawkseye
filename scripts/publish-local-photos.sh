@@ -6,8 +6,11 @@ project_directory=$(cd -- "$script_directory/.." && pwd)
 photo_root=${LOCAL_PHOTO_ROOT:-'/mnt/c/path/to/photos'}
 state_directory=${LOCAL_GENERATOR_STATE_DIRECTORY:-"$project_directory/.local/generator-state"}
 directory_config_file=${LOCAL_PHOTO_DIRECTORY_FILE:-"$project_directory/.local/publisher-directories"}
+exclude_config_file=${LOCAL_PHOTO_EXCLUDE_FILE:-"$project_directory/.local/publisher-excludes"}
 default_target_directories=(California Family Other Travel Washington)
 target_directories=()
+excluded_directories=()
+generator_excluded_directories=''
 publication_succeeded=0
 manifest_synchronized=0
 partial_success_reported=0
@@ -47,16 +50,20 @@ on_exit() {
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/publish-local-photos.sh [--check|--publish|--sync-manifest]
+  ./scripts/publish-local-photos.sh [--check|--publish|--full-sync|--publish-featured|--sync-manifest]
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
+  ./scripts/publish-local-photos.sh --exclude SUBFOLDER [SUBFOLDER...]
 
   --check          Offline inventory compared with the cached production manifest (default).
-  --publish        Open the production SSH tunnel and run the generator once.
-  --sync-manifest  Refresh the local manifest from production without publishing.
+  --publish        Append only new photos; stays connection-free when there are none.
+  --full-sync      Authoritatively add, update, and remove photos in production.
+  --publish-featured  Force the local featured.json selection onto the homepage.
+  --sync-manifest  Refresh the manifest, then compare it with local photos.
   --add            Persist additional top-level folders locally without publishing.
+  --exclude        Persist root-relative subfolders to remove from publication.
 
 Quote directory names containing spaces. The five original folders always remain
-configured; --add entries are stored in the ignored .local directory.
+configured; local additions and exclusions are stored in the ignored .local directory.
 EOF
 }
 
@@ -73,6 +80,43 @@ target_is_configured() {
   local configured
   for configured in "${target_directories[@]}"; do
     [[ "$configured" == "$candidate" ]] && return 0
+  done
+  return 1
+}
+
+validate_excluded_directory() {
+  local directory=$1
+  local segment
+  local -a segments
+  if [[ -z "$directory" || "$directory" == /* || "$directory" == */ || "$directory" != */* || "$directory" == *//* || "$directory" == *\\* || "$directory" == *$'\n'* || "$directory" == *$'\r'* ]]; then
+    echo "Excluded directory must be a root-relative subfolder such as Travel/Private: $directory" >&2
+    return 1
+  fi
+  IFS='/' read -r -a segments <<< "$directory"
+  for segment in "${segments[@]}"; do
+    if [[ -z "$segment" || "$segment" == "." || "$segment" == ".." ]]; then
+      echo "Excluded directory contains an invalid path segment: $directory" >&2
+      return 1
+    fi
+  done
+}
+
+excluded_is_configured() {
+  local candidate=$1
+  local configured
+  for configured in "${excluded_directories[@]}"; do
+    [[ "$configured" == "$candidate" ]] && return 0
+  done
+  return 1
+}
+
+path_is_excluded() {
+  local candidate=$1
+  local excluded
+  for excluded in "${excluded_directories[@]}"; do
+    if [[ "$candidate" == "$excluded" || "$candidate" == "$excluded/"* ]]; then
+      return 0
+    fi
   done
   return 1
 }
@@ -94,15 +138,87 @@ load_target_directories() {
   done < "$directory_config_file"
 }
 
+load_excluded_directories() {
+  local directory top_level
+  excluded_directories=()
+  [[ -f "$exclude_config_file" ]] || return 0
+  while IFS= read -r directory || [[ -n "$directory" ]]; do
+    directory=${directory%$'\r'}
+    [[ -z "$directory" ]] && continue
+    if ! validate_excluded_directory "$directory"; then
+      echo "Invalid entry in local exclusion configuration: $exclude_config_file" >&2
+      return 1
+    fi
+    top_level=${directory%%/*}
+    if ! target_is_configured "$top_level"; then
+      echo "Excluded subfolder is outside the configured photo folders: $directory" >&2
+      return 1
+    fi
+    if ! excluded_is_configured "$directory"; then
+      excluded_directories+=("$directory")
+    fi
+  done < "$exclude_config_file"
+}
+
+set_generator_excluded_directories() {
+  generator_excluded_directories=''
+  if [[ "${#excluded_directories[@]}" -gt 0 ]]; then
+    printf -v generator_excluded_directories '%s\n' "${excluded_directories[@]}"
+    generator_excluded_directories=${generator_excluded_directories%$'\n'}
+  fi
+}
+
+run_local_manifest_check() {
+  (
+    cd "$project_directory/generator"
+    IMAGE_DIRECTORY=$photo_root \
+    GENERATOR_STATE_DIRECTORY=$state_directory \
+    GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories \
+      node --import tsx src/check-production-manifest.ts "${target_directories[@]}"
+  )
+}
+
+run_append_publish_plan() {
+  (
+    cd "$project_directory/generator"
+    IMAGE_DIRECTORY=$photo_root \
+    GENERATOR_STATE_DIRECTORY=$state_directory \
+    GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories \
+      node --import tsx src/plan-publish.ts "${target_directories[@]}"
+  )
+}
+
+print_refreshed_local_comparison() {
+  local directory source_directory
+  if [[ ! -d "$photo_root" ]]; then
+    echo "Local comparison skipped because the photo root is unavailable: $photo_root"
+    return 0
+  fi
+  if ! load_target_directories || ! load_excluded_directories; then
+    echo "Local comparison skipped because the local publisher configuration is invalid." >&2
+    return 0
+  fi
+  for directory in "${target_directories[@]}"; do
+    source_directory="$photo_root/$directory"
+    if [[ ! -d "$source_directory" ]]; then
+      echo "Local comparison skipped because a configured photo folder is unavailable: $source_directory" >&2
+      return 0
+    fi
+  done
+  set_generator_excluded_directories
+  echo "Local comparison against the refreshed production manifest:"
+  run_local_manifest_check
+}
+
 action=${1:---check}
 case "$action" in
-  --check|--publish|--sync-manifest)
+  --check|--publish|--full-sync|--publish-featured|--sync-manifest)
     if [[ "$#" -gt 1 ]]; then
       usage >&2
       exit 2
     fi
     ;;
-  --add)
+  --add|--exclude)
     shift
     if [[ "$#" -eq 0 ]]; then
       usage >&2
@@ -120,6 +236,7 @@ trap 'exit 143' TERM
 
 if [[ "$action" != "--sync-manifest" ]]; then
   load_target_directories
+  load_excluded_directories
 fi
 
 if [[ "$action" == "--add" ]]; then
@@ -166,6 +283,55 @@ if [[ "$action" == "--add" ]]; then
   exit 0
 fi
 
+if [[ "$action" == "--exclude" ]]; then
+  if [[ ! -d "$photo_root" ]]; then
+    echo "Windows photo root is unavailable in WSL: $photo_root" >&2
+    exit 1
+  fi
+
+  exclusions=()
+  for directory in "$@"; do
+    validate_excluded_directory "$directory"
+    top_level=${directory%%/*}
+    if ! target_is_configured "$top_level"; then
+      echo "Cannot exclude a subfolder outside the configured photo folders: $directory" >&2
+      exit 1
+    fi
+    if [[ ! -d "$photo_root/$directory" ]]; then
+      echo "Cannot exclude missing photo subfolder: $photo_root/$directory" >&2
+      exit 1
+    fi
+    if excluded_is_configured "$directory"; then
+      echo "Already excluded: $directory"
+      continue
+    fi
+    duplicate=false
+    for exclusion in "${exclusions[@]}"; do
+      if [[ "$exclusion" == "$directory" ]]; then
+        duplicate=true
+        break
+      fi
+    done
+    if [[ "$duplicate" == false ]]; then
+      exclusions+=("$directory")
+    fi
+  done
+
+  if [[ "${#exclusions[@]}" -eq 0 ]]; then
+    echo "No new subfolders were excluded. Nothing changed."
+    exit 0
+  fi
+
+  mkdir -p -- "$(dirname -- "$exclude_config_file")"
+  for directory in "${exclusions[@]}"; do
+    printf '%s\n' "$directory" >> "$exclude_config_file"
+    echo "Excluded photo subfolder: $directory"
+  done
+  echo "Saved locally in: $exclude_config_file"
+  echo "No backend connection was made. The next publish removes these paths from production only."
+  exit 0
+fi
+
 for command in node pnpm; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Required command is missing: $command" >&2
@@ -176,7 +342,26 @@ if [[ ! -x "$project_directory/generator/node_modules/.bin/tsx" ]]; then
   echo "Generator dependencies are missing. Run: cd generator && pnpm install --frozen-lockfile" >&2
   exit 1
 fi
-if [[ "$action" != "--sync-manifest" ]]; then
+if [[ "$action" == "--publish-featured" ]]; then
+  if [[ ! -d "$photo_root" ]]; then
+    echo "Windows photo root is unavailable in WSL: $photo_root" >&2
+    exit 1
+  fi
+  echo "Local featured publication preflight"
+  echo "  Mode: $action"
+  echo "  Photo root: $photo_root"
+  if [[ "${#excluded_directories[@]}" -eq 0 ]]; then
+    echo "  Excluded subfolders: none"
+  else
+    echo "  Excluded subfolders (${#excluded_directories[@]}):"
+    for directory in "${excluded_directories[@]}"; do
+      echo "    $directory"
+    done
+  fi
+  set_generator_excluded_directories
+fi
+
+if [[ "$action" != "--sync-manifest" && "$action" != "--publish-featured" ]]; then
   if ! command -v find >/dev/null 2>&1; then
     echo "Required command is missing: find" >&2
     exit 1
@@ -193,7 +378,17 @@ if [[ "$action" != "--sync-manifest" ]]; then
   for directory in "${target_directories[@]}"; do
     echo "    $directory"
   done
-  echo "  Excluded siblings: every folder not explicitly configured"
+  if [[ "${#excluded_directories[@]}" -eq 0 ]]; then
+    echo "  Excluded subfolders: none"
+  else
+    echo "  Excluded subfolders (${#excluded_directories[@]}):"
+    for directory in "${excluded_directories[@]}"; do
+      echo "    $directory"
+    done
+  fi
+  echo "  Unconfigured top-level folders are also excluded"
+
+  set_generator_excluded_directories
 
   for directory in "${target_directories[@]}"; do
     source_directory="$photo_root/$directory"
@@ -204,12 +399,7 @@ if [[ "$action" != "--sync-manifest" ]]; then
   done
 
   if [[ "$action" == "--check" ]]; then
-    (
-      cd "$project_directory/generator"
-      IMAGE_DIRECTORY=$photo_root \
-      GENERATOR_STATE_DIRECTORY=$state_directory \
-        node --import tsx src/check-production-manifest.ts "${target_directories[@]}"
-    )
+    run_local_manifest_check
     echo "Read-only check complete. No backend connection was made and nothing was changed."
     exit 0
   fi
@@ -217,14 +407,31 @@ if [[ "$action" != "--sync-manifest" ]]; then
   total=0
   for directory in "${target_directories[@]}"; do
     source_directory="$photo_root/$directory"
-    count=$(find "$source_directory" -type f \( \
+    count=0
+    while IFS= read -r -d '' source_file; do
+      relative_file=${source_file#"$photo_root/"}
+      if path_is_excluded "$relative_file"; then
+        continue
+      fi
+      count=$((count + 1))
+    done < <(find "$source_directory" -type f \( \
       -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o \
       -iname '*.webp' -o -iname '*.avif' -o -iname '*.gif' \
-    \) -printf '.' | wc -c)
+    \) -print0)
     total=$((total + count))
     printf '  %-12s %5d supported photos\n' "$directory" "$count"
   done
   echo "  Total: $total supported photos"
+
+  if [[ "$action" == "--publish" ]]; then
+    plan_output=$(run_append_publish_plan)
+    printf '%s\n' "$plan_output"
+    new_count=$(printf '%s\n' "$plan_output" | awk -F= '/^PUBLISH_NEW_COUNT=/{print $2}')
+    if [[ "$new_count" == "0" ]]; then
+      echo "No new photos to publish. No backend connection was made."
+      exit 0
+    fi
+  fi
 fi
 
 read_env_value() {
@@ -296,6 +503,7 @@ echo "  State: $state_directory"
 echo "  Log level: ${GENERATOR_LOG_LEVEL:-debug}"
 
 export GENERATOR_STATE_DIRECTORY=$state_directory
+export GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories
 export GENERATOR_BACKEND_URL
 export GENERATOR_LOG_LEVEL=${GENERATOR_LOG_LEVEL:-debug}
 export SITE_PASSWORD
@@ -305,18 +513,30 @@ if [[ "$action" == "--sync-manifest" ]]; then
   echo "Refreshing the local production manifest from the authoritative catalog."
   pnpm --dir "$project_directory/generator" run sync-manifest
   echo "Local production manifest refreshed."
+  print_refreshed_local_comparison
   exit 0
 fi
 
-echo "Starting explicit publication. The remote catalog is checked for removals before any write."
+if [[ "$action" == "--publish-featured" ]]; then
+  unset GENERATOR_PUBLISH_MODE
+  echo "Starting forced homepage featured publication from featured.json."
+  export IMAGE_DIRECTORY=$photo_root
+  pnpm --dir "$project_directory/generator" run publish-featured
+  publication_succeeded=1
+  manifest_synchronized=1
+  echo "Homepage featured settings updated from featured.json."
+  exit 0
+elif [[ "$action" == "--publish" ]]; then
+  GENERATOR_PUBLISH_MODE=append
+  echo "Starting append publication for new photos only."
+else
+  GENERATOR_PUBLISH_MODE=full
+  echo "Starting full authoritative synchronization (add, update, remove)."
+fi
+export GENERATOR_PUBLISH_MODE
 export IMAGE_DIRECTORY=$photo_root
 
 pnpm --dir "$project_directory/generator" run publish "${target_directories[@]}"
 publication_succeeded=1
-echo "Refreshing the local production manifest after successful publication."
-if ! pnpm --dir "$project_directory/generator" run sync-manifest; then
-  report_manifest_recovery
-  exit 1
-fi
 manifest_synchronized=1
-echo "Local production manifest refreshed."
+echo "Local production manifest updated from the delta response."

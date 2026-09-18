@@ -24,7 +24,7 @@ const accessGate = {
     /** @type {AccessMiddleware} */
     const requireAccess = async (request, response, next) => {
       const path = request.url?.split('?')[0] ?? '/';
-      if (path.startsWith('/access/')) {
+      if (path === '/healthz' || path.startsWith('/access/')) {
         next();
         return;
       }

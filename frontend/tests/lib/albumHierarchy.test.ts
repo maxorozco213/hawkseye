@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ancestorAlbumIDs, parentAlbumID } from './albumHierarchy'
+import { ancestorAlbumIDs, parentAlbumID } from '../../src/lib/albumHierarchy'
 
 describe('album hierarchy', () => {
    it('finds the parent of a nested album', () => {

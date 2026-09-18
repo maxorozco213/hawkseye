@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient, type PublishSettings } from './backend-client.js'
 import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
+import { parseExcludedDirectories, pathIsExcluded } from './exclusions.js'
 import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
 import {
   directoryPath,
@@ -12,11 +13,20 @@ import {
   fingerprintLibrary,
   relativePath,
   scanPhoto,
+  sourceMetadataSignature,
   snapshotDirectory,
   snapshotDirectories,
   type DirectorySnapshot,
 } from './scanner.js'
 import { emptyState, loadState, saveState } from './state.js'
+import {
+  manifestEntries,
+  mergeProductionManifest,
+  requireManifestRevision,
+  saveProductionManifest,
+  type ProductionManifest,
+  type ProductionManifestEntry,
+} from './production-manifest.js'
 import type {
   CatalogPhoto,
   DiscoveredPhoto,
@@ -34,6 +44,31 @@ interface ScopePlan {
   snapshots: Map<string, DirectorySnapshot>
   catalog: CatalogPhoto[]
   photos: DiscoveredPhoto[]
+}
+
+export type DeltaPublishMode = 'append' | 'full'
+
+export interface DeltaPublishResult {
+  changed: boolean
+  newPhotos: string[]
+  changedPhotos: string[]
+  removedPhotos: string[]
+  revision: number
+  generationID?: string
+  uploadedPhotos: string[]
+}
+
+interface DeltaPlan {
+  mode: DeltaPublishMode
+  manifest: ProductionManifest
+  state: GeneratorState
+  snapshots: Map<string, DirectorySnapshot>
+  photos: DiscoveredPhoto[]
+  removedPaths: string[]
+  previousRecords: Array<CatalogPhoto | GeneratorPhotoState>
+  settings: PublishSettings
+  generationID: string
+  revision: number
 }
 
 const maxConcurrentPhotoScans = 8
@@ -189,6 +224,8 @@ function photoState(photo: DiscoveredPhoto): GeneratorPhotoState {
     thumbnailUploaded: true,
     fileSize: photo.size,
     modifiedAtMs: photo.modifiedAtMs,
+    createdAtMs: photo.createdAtMs,
+    metadataSignature: photo.metadataSignature,
   }
 }
 
@@ -196,16 +233,20 @@ export class PhotoGenerator {
   private readonly client: BackendClient
   private readonly stateFile: string
   private readonly ignoredDirectories: ReadonlySet<string>
+  private readonly excludedDirectories: ReadonlySet<string>
   private readonly logger: GeneratorLogger
 
   constructor(private readonly config: GeneratorConfig, client?: BackendClient) {
     this.logger = createLogger(config.logLevel ?? 'info')
     this.client = client ?? new BackendClient(config)
     this.stateFile = statePath(config)
+    this.excludedDirectories = new Set(config.excludedDirectories ?? [])
     const stateRelativePath = pathRelative(config.imageDirectory, config.stateDirectory).split(sep).join('/')
-    this.ignoredDirectories = stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..'
-      ? new Set([stateRelativePath])
-      : new Set()
+    const ignoredDirectories = new Set(this.excludedDirectories)
+    if (stateRelativePath && stateRelativePath !== '.' && !stateRelativePath.startsWith('../') && stateRelativePath !== '..') {
+      ignoredDirectories.add(stateRelativePath)
+    }
+    this.ignoredDirectories = ignoredDirectories
   }
 
   async reconcile(
@@ -216,6 +257,269 @@ export class PhotoGenerator {
       () => this.reconcileWithPublicationLease(targetDirectories, preservedSettings),
       (error) => this.logger.error('publication-lease-release-failed', errorFields(error)),
     )
+  }
+
+  async reconcileDelta(
+    targetDirectories: string[],
+    mode: DeltaPublishMode,
+    manifest: ProductionManifest,
+    preservedSettings?: PublishSettings,
+  ): Promise<DeltaPublishResult> {
+    const plan = await this.buildDeltaPlan(targetDirectories, mode, manifest, preservedSettings)
+    if (!plan) {
+      return {
+        changed: false,
+        newPhotos: [],
+        changedPhotos: [],
+        removedPhotos: [],
+        revision: requireManifestRevision(manifest),
+        uploadedPhotos: [],
+      }
+    }
+    return this.client.withPublicationLease(
+      () => this.publishDeltaPlan(plan),
+      (error) => this.logger.error('publication-lease-release-failed', errorFields(error)),
+    )
+  }
+
+  private async buildDeltaPlan(
+    targetDirectories: string[],
+    mode: DeltaPublishMode,
+    manifest: ProductionManifest,
+    preservedSettings?: PublishSettings,
+  ): Promise<DeltaPlan | undefined> {
+    if (!existsSync(this.config.imageDirectory)) {
+      throw new Error(`Image directory does not exist: ${this.config.imageDirectory}`)
+    }
+    const revision = requireManifestRevision(manifest)
+    const normalizedTargets = collapseTargets(targetDirectories.map(normalizeTarget))
+    const snapshots = await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+    for (const target of normalizedTargets) {
+      const targetDirectory = target === '.' ? this.config.imageDirectory : join(this.config.imageDirectory, target)
+      const details = await stat(targetDirectory).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
+      })
+      if (!details?.isDirectory()) throw new Error(`target is not a directory: ${target}`)
+    }
+
+    const imagePaths = [...snapshots.values()]
+      .flatMap((snapshot) => snapshot.images)
+      .filter((sourcePath) => {
+        const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
+        return normalizedTargets.some((target) => sourceInScope(sourceRelativePath, target))
+      })
+      .sort((left, right) => left.localeCompare(right))
+    const localSourcePaths = new Set(imagePaths.map((path) => relativePath(this.config.imageDirectory, path)))
+    const entries = manifestEntries(manifest)
+    const entriesByPath = new Map(entries.map((entry) => [entry.sourcePath, entry]))
+    const state = await loadState(this.stateFile)
+    const currentSourcePaths = new Set(Object.keys(state.photos))
+    for (const sourcePath of localSourcePaths) currentSourcePaths.add(sourcePath)
+    const assetCandidates = new Map<string, GeneratorPhotoState>()
+    for (const candidate of Object.values(state.assets)) {
+      if (candidate.sourceFingerprint && !currentSourcePaths.has(candidate.sourcePath)) assetCandidates.set(candidate.sourceFingerprint, candidate)
+    }
+
+    const candidatePaths: string[] = []
+    for (const sourcePath of imagePaths) {
+      const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
+      const entry = entriesByPath.get(sourceRelativePath)
+      if (mode === 'append') {
+        if (!entry) candidatePaths.push(sourcePath)
+        continue
+      }
+      const prior = state.photos[sourceRelativePath]
+      const metadataSignature = await sourceMetadataSignature(this.config.imageDirectory, sourcePath)
+      const unchanged = Boolean(
+        entry
+        && prior
+        && prior.metadataSignature
+        && prior.metadataSignature === metadataSignature
+        && prior.sourceFingerprint === entry.fingerprint
+        && prior.originalKey === entry.originalKey
+        && prior.thumbnailKey === entry.thumbnailKey
+        && prior.thumbnailVersion === entry.thumbnailVersion
+        && entry.fingerprint,
+      )
+      if (!unchanged) candidatePaths.push(sourcePath)
+    }
+
+    const generationID = randomUUID()
+    const photos = await mapWithConcurrency(candidatePaths, maxConcurrentPhotoScans, async (sourcePath) => {
+      const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
+      const entry = entriesByPath.get(sourceRelativePath)
+      const prior = state.photos[sourceRelativePath] || (entry ? catalogState({
+        key: entry.originalKey || `library/${entry.sourcePath}`,
+        sourcePath: entry.sourcePath,
+        originalKey: entry.originalKey,
+        thumbnailKey: entry.thumbnailKey,
+        fingerprint: entry.fingerprint,
+        thumbnailVersion: entry.thumbnailVersion,
+      }, entry.fingerprint, sourceRelativePath) : undefined)
+      const photo = await scanPhoto(
+        this.config.imageDirectory,
+        sourcePath,
+        prior,
+        undefined,
+        generationID,
+        this.config.thumbnailVersion,
+        assetCandidates,
+      )
+      photo.needsOriginalUpload = !entry || !entry.fingerprint || photo.sourceFingerprint !== entry.fingerprint
+      photo.needsThumbnail = !entry || !entry.thumbnailKey || !entry.fingerprint
+        || photo.sourceFingerprint !== entry.fingerprint
+        || entry.thumbnailVersion !== this.config.thumbnailVersion
+      return photo
+    })
+    const removedPaths = mode === 'full'
+      ? [...new Set(entries.map((entry) => entry.sourcePath).filter((sourcePath) => !localSourcePaths.has(sourcePath)))]
+      : []
+    if (photos.length === 0 && removedPaths.length === 0) return undefined
+
+    const previousRecords: Array<CatalogPhoto | GeneratorPhotoState> = []
+    for (const sourcePath of [...removedPaths, ...photos.filter((photo) => entriesByPath.has(photo.sourceRelativePath)).map((photo) => photo.sourceRelativePath)]) {
+      const entry = entriesByPath.get(sourcePath)
+      if (entry) previousRecords.push({
+        key: entry.originalKey || `library/${entry.sourcePath}`,
+        sourcePath: entry.sourcePath,
+        originalKey: entry.originalKey,
+        thumbnailKey: entry.thumbnailKey,
+        fingerprint: entry.fingerprint,
+        thumbnailVersion: entry.thumbnailVersion,
+      })
+    }
+    return {
+      mode,
+      manifest,
+      state,
+      snapshots,
+      photos,
+      removedPaths,
+      previousRecords,
+      settings: preservedSettings ?? {
+        title: 'Featured',
+        subtitle: 'A little bit of this, a little bit of that.',
+        photos: [],
+      },
+      generationID,
+      revision,
+    }
+  }
+
+  private async publishDeltaPlan(plan: DeltaPlan): Promise<DeltaPublishResult> {
+    const uploadedPhotos: string[] = []
+    let committed = false
+    let started = false
+    try {
+      const generationMode = plan.mode === 'append' ? 'append' : 'delta'
+      await this.client.beginGeneration(
+        plan.generationID,
+        fingerprintLibrary(plan.photos),
+        plan.photos.length,
+        '',
+        {
+          mode: generationMode,
+          expectedCatalogRevision: plan.revision,
+          expectedDeletions: plan.removedPaths.length,
+        },
+      )
+      started = true
+      for (const photo of plan.photos) {
+        if (await this.reconcileMedia(photo, plan.state)) uploadedPhotos.push(photo.sourceRelativePath)
+        await this.client.stagePhoto(plan.generationID, photo.id, photoPayload(photo))
+      }
+      const albumPaths = new Set(plan.photos.flatMap((photo) => photo.albums))
+      for (const path of [...albumPaths].sort()) {
+        await this.client.stageAlbum(plan.generationID, path, albumPayload(plan.photos, path))
+      }
+      for (const sourcePath of plan.removedPaths) await this.client.stageDeletion(plan.generationID, sourcePath)
+      const published = await this.client.publishWithSettings(plan.generationID, plan.settings)
+      committed = true
+      let nextState: GeneratorState | undefined
+      try {
+        if (published.revision !== plan.revision + 1) {
+          throw new Error(
+            `backend returned unexpected catalog revision ${published.revision}; expected ${plan.revision + 1}`,
+          )
+        }
+        const upserts: ProductionManifestEntry[] = plan.photos.map((photo) => ({
+          sourcePath: photo.sourceRelativePath,
+          originalKey: photo.originalKey,
+          thumbnailKey: photo.thumbnailKey,
+          fingerprint: photo.sourceFingerprint,
+          thumbnailVersion: photo.thumbnailVersion,
+        }))
+        nextState = structuredClone(plan.state)
+        for (const sourcePath of plan.removedPaths) delete nextState.photos[sourcePath]
+        for (const photo of plan.photos) nextState.photos[photo.sourceRelativePath] = photoState(photo)
+        nextState.assets = { ...nextState.assets }
+        for (const photo of plan.photos) {
+          const statePhoto = photoState(photo)
+          if (statePhoto.sourceFingerprint) nextState.assets[statePhoto.sourceFingerprint] = statePhoto
+        }
+        nextState.libraryFingerprint = stateFingerprint(Object.values(nextState.photos))
+        nextState.generationId = plan.generationID
+        nextState.generationFingerprint = fingerprintLibrary(plan.photos)
+        nextState.published = true
+        nextState.manifestReady = true
+        nextState.lastError = undefined
+        for (const directory of Object.keys(nextState.directories)) {
+          if (!plan.snapshots.has(directory)) delete nextState.directories[directory]
+        }
+        for (const [directory, snapshot] of plan.snapshots) {
+          const photos = Object.fromEntries(Object.entries(nextState.photos).filter(([sourcePath]) => directoryPath(sourcePath) === directory))
+          nextState.directories[directory] = {
+            path: directory,
+            signature: directorySignature(snapshot.files),
+            files: snapshot.files,
+            sourceFingerprint: stateFingerprint(Object.values(photos)),
+            photos,
+            generationId: plan.generationID,
+            status: 'published',
+          }
+        }
+        await mergeProductionManifest(
+          this.config.stateDirectory,
+          plan.manifest,
+          upserts,
+          plan.removedPaths,
+          published.revision,
+        )
+        await saveState(this.stateFile, nextState)
+      } catch (error) {
+        try {
+          await saveProductionManifest(this.config.stateDirectory, plan.manifest)
+        } catch (restoreError) {
+          error = new Error(
+            `${error instanceof Error ? error.message : String(error)}; restoring the prior local manifest also failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+            { cause: error },
+          )
+        }
+        const detail = error instanceof Error ? error.message : String(error)
+        throw new Error(
+          `production publication committed at catalog revision ${published.revision}, but local state/manifest update failed; run --sync-manifest: ${detail}`,
+          { cause: error },
+        )
+      }
+      try {
+        await this.removeStaleObjects(plan.previousRecords, Object.values(nextState?.photos ?? {}))
+      } catch (error) {
+        this.logger.error('stale-object-cleanup-failed', errorFields(error))
+      }
+      return {
+        changed: true,
+        newPhotos: plan.photos.filter((photo) => !manifestEntries(plan.manifest).some((entry) => entry.sourcePath === photo.sourceRelativePath)).map((photo) => photo.sourceRelativePath),
+        changedPhotos: plan.photos.filter((photo) => manifestEntries(plan.manifest).some((entry) => entry.sourcePath === photo.sourceRelativePath)).map((photo) => photo.sourceRelativePath),
+        removedPhotos: plan.removedPaths,
+        revision: published.revision,
+        generationID: plan.generationID,
+        uploadedPhotos: [...new Set(uploadedPhotos)].sort((left, right) => left.localeCompare(right)),
+      }
+    } catch (error) {
+      if (started && !committed) await this.client.fail(plan.generationID, error)
+      throw error
+    }
   }
 
   private async reconcileWithPublicationLease(
@@ -434,6 +738,9 @@ export class PhotoGenerator {
 
   private async snapshotsForScope(scopePath: string) {
     try {
+      if (pathIsExcluded(scopePath, this.excludedDirectories)) {
+        return new Map<string, DirectorySnapshot>()
+      }
       if (scopePath === '') return snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
       return snapshotDirectory(this.config.imageDirectory, scopePath === '.' ? '' : scopePath, scopePath !== '.', this.ignoredDirectories)
     } catch (error) {
@@ -717,6 +1024,7 @@ export function configFromEnvironment(environment: NodeJS.ProcessEnv = process.e
   return {
     imageDirectory,
     stateDirectory: environment.GENERATOR_STATE_DIRECTORY?.trim() || '/state',
+    excludedDirectories: parseExcludedDirectories(environment.GENERATOR_EXCLUDED_DIRECTORIES),
     backendURL: environment.GENERATOR_BACKEND_URL?.trim() || 'http://backend:4000',
     sitePassword,
     thumbnailVersion: environment.THUMBNAIL_VERSION?.trim() || 'sharp-webp-v1',

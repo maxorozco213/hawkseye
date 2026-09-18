@@ -246,3 +246,19 @@ func prunePublishedGenerationData(ctx context.Context, tx *sql.Tx, id, scopePath
 	}
 	return nil
 }
+
+func pruneDeltaGenerationData(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM albums
+		WHERE NOT EXISTS (SELECT 1 FROM photo_albums WHERE photo_albums.album_id = albums.id)
+	`); err != nil {
+		return fmt.Errorf("remove orphaned delta albums: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM tags
+		WHERE NOT EXISTS (SELECT 1 FROM photo_tags WHERE photo_tags.tag_id = tags.id)
+	`); err != nil {
+		return fmt.Errorf("remove orphaned delta tags: %w", err)
+	}
+	return nil
+}

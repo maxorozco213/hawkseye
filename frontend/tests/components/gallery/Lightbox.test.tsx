@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GalleryImage } from './Gallery'
-import { Lightbox } from './Lightbox'
+import type { GalleryImage } from '../../../src/components/gallery/Gallery'
+import { Lightbox } from '../../../src/components/gallery/Lightbox'
 
 vi.mock('lib/imagePreload', () => ({ preloadImage: vi.fn() }))
 

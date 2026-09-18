@@ -13,12 +13,25 @@ func (r *Repository) BeginGeneration(ctx context.Context, generation models.Gene
 	if generation.Status == "" {
 		generation.Status = "building"
 	}
-	var previousStatus, previousFingerprint, previousScope string
-	statusErr := r.db.QueryRowContext(ctx, "SELECT status, fingerprint, COALESCE(scope_path, '') FROM photo_generations WHERE id = $1", generation.ID).Scan(&previousStatus, &previousFingerprint, &previousScope)
+	if generation.Mode == "" {
+		generation.Mode = models.GenerationModeReplace
+	}
+	var previousStatus, previousFingerprint, previousScope, previousMode string
+	var previousRevision sql.NullInt64
+	var previousDeletions int
+	statusErr := r.db.QueryRowContext(ctx, `
+		SELECT status, fingerprint, COALESCE(scope_path, ''), generation_mode,
+			expected_catalog_revision, expected_deletions
+		FROM photo_generations WHERE id = $1
+	`).Scan(&previousStatus, &previousFingerprint, &previousScope, &previousMode, &previousRevision, &previousDeletions)
 	if statusErr != nil && statusErr != sql.ErrNoRows {
 		return fmt.Errorf("inspect generation %s: %w", generation.ID, statusErr)
 	}
-	if statusErr == nil && (previousStatus != "building" || previousFingerprint != generation.Fingerprint || previousScope != generation.ScopePath) {
+	newRevision := sql.NullInt64{}
+	if generation.ExpectedCatalogRevision != nil {
+		newRevision = sql.NullInt64{Int64: *generation.ExpectedCatalogRevision, Valid: true}
+	}
+	if statusErr == nil && (previousStatus != "building" || previousFingerprint != generation.Fingerprint || previousScope != generation.ScopePath || previousMode != string(generation.Mode) || previousRevision != newRevision || previousDeletions != generation.ExpectedDeletions) {
 		if _, err := r.db.ExecContext(ctx, "DELETE FROM generation_photos WHERE generation_id = $1", generation.ID); err != nil {
 			return fmt.Errorf("clear generation photos %s: %w", generation.ID, err)
 		}
@@ -28,39 +41,68 @@ func (r *Repository) BeginGeneration(ctx context.Context, generation models.Gene
 		if _, err := r.db.ExecContext(ctx, "UPDATE photo_generations SET completed_photos = 0 WHERE id = $1", generation.ID); err != nil {
 			return fmt.Errorf("reset generation progress %s: %w", generation.ID, err)
 		}
+		if _, err := r.db.ExecContext(ctx, "DELETE FROM generation_deletions WHERE generation_id = $1", generation.ID); err != nil {
+			return fmt.Errorf("clear generation deletions %s: %w", generation.ID, err)
+		}
 	}
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO photo_generations (id, fingerprint, scope_path, status, expected_photos, completed_photos, error)
-		VALUES ($1, $2, $3, $4, $5, 0, NULL)
+		INSERT INTO photo_generations (
+			id, fingerprint, scope_path, generation_mode, expected_catalog_revision,
+			expected_deletions, status, expected_photos, completed_photos, error
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, NULL)
 		ON CONFLICT (id) DO UPDATE SET
 			fingerprint = EXCLUDED.fingerprint,
 			scope_path = EXCLUDED.scope_path,
+			generation_mode = EXCLUDED.generation_mode,
+			expected_catalog_revision = EXCLUDED.expected_catalog_revision,
+			expected_deletions = EXCLUDED.expected_deletions,
 			status = EXCLUDED.status,
 			expected_photos = EXCLUDED.expected_photos,
 			error = NULL,
 			updated_at = NOW()
-	`, generation.ID, generation.Fingerprint, generation.ScopePath, generation.Status, generation.ExpectedPhotos)
+	`, generation.ID, generation.Fingerprint, generation.ScopePath, generation.Mode, newRevision,
+		generation.ExpectedDeletions, generation.Status, generation.ExpectedPhotos)
 	if err != nil {
 		return fmt.Errorf("begin generation %s: %w", generation.ID, err)
 	}
 	return nil
 }
 
+func (r *Repository) StageGenerationDeletion(ctx context.Context, generationID string, deletion models.GenerationDeletion) error {
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT INTO generation_deletions (generation_id, source_path)
+		VALUES ($1, $2)
+		ON CONFLICT (generation_id, source_path) DO NOTHING
+	`, generationID, deletion.SourcePath); err != nil {
+		return fmt.Errorf("stage generation deletion %s: %w", deletion.SourcePath, err)
+	}
+	return nil
+}
+
 func (r *Repository) GetGeneration(ctx context.Context, id string) (models.Generation, error) {
 	var generation models.Generation
+	var mode string
+	var expectedRevision sql.NullInt64
 	if err := r.db.QueryRowContext(ctx, `
-		SELECT id, status, fingerprint, COALESCE(scope_path, ''), expected_photos, completed_photos,
+		SELECT id, status, fingerprint, COALESCE(scope_path, ''), generation_mode,
+			expected_catalog_revision, expected_deletions, expected_photos, completed_photos,
 			error, created_at, COALESCE(published_at, '0001-01-01'::TIMESTAMPTZ)
 		FROM photo_generations WHERE id = $1
 	`, id).Scan(
-		&generation.ID, &generation.Status, &generation.Fingerprint, &generation.ScopePath,
-		&generation.ExpectedPhotos, &generation.CompletedPhotos, &generation.Error,
+		&generation.ID, &generation.Status, &generation.Fingerprint, &generation.ScopePath, &mode,
+		&expectedRevision, &generation.ExpectedDeletions, &generation.ExpectedPhotos, &generation.CompletedPhotos, &generation.Error,
 		&generation.CreatedAt, &generation.PublishedAt,
 	); err != nil {
 		if err == sql.ErrNoRows {
 			return models.Generation{}, models.ErrNotFound
 		}
 		return models.Generation{}, fmt.Errorf("load generation %s: %w", id, err)
+	}
+	generation.Mode = models.GenerationMode(mode)
+	if expectedRevision.Valid {
+		revision := expectedRevision.Int64
+		generation.ExpectedCatalogRevision = &revision
 	}
 	return generation, nil
 }
@@ -207,48 +249,76 @@ func (r *Repository) UpsertGenerationAlbum(ctx context.Context, generationID str
 	return nil
 }
 
-func (r *Repository) PublishGeneration(ctx context.Context, id string, settings models.SiteSettings) error {
+func (r *Repository) PublishGeneration(ctx context.Context, id string, settings models.SiteSettings) (int64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin generation publication: %w", err)
+		return 0, fmt.Errorf("begin generation publication: %w", err)
 	}
 	defer tx.Rollback()
 
-	var generationStatus, scopePath string
-	var expected, completed int
+	var generationStatus, scopePath, generationMode string
+	var expected, completed, expectedDeletions int
+	var expectedRevision sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `
-		SELECT status, COALESCE(scope_path, ''), expected_photos, completed_photos
+		SELECT status, COALESCE(scope_path, ''), generation_mode,
+			expected_catalog_revision, expected_deletions, expected_photos, completed_photos
 		FROM photo_generations WHERE id = $1 FOR UPDATE
-	`, id).Scan(&generationStatus, &scopePath, &expected, &completed); err != nil {
+	`, id).Scan(&generationStatus, &scopePath, &generationMode, &expectedRevision, &expectedDeletions, &expected, &completed); err != nil {
 		if err == sql.ErrNoRows {
-			return models.ErrNotFound
+			return 0, models.ErrNotFound
 		}
-		return fmt.Errorf("lock generation %s: %w", id, err)
+		return 0, fmt.Errorf("lock generation %s: %w", id, err)
+	}
+	if generationMode == "" {
+		generationMode = string(models.GenerationModeReplace)
 	}
 	if generationStatus != "building" {
-		return fmt.Errorf("generation %s is %s", id, generationStatus)
+		return 0, fmt.Errorf("generation %s is %s", id, generationStatus)
 	}
 	if expected != completed {
-		return fmt.Errorf("generation %s is incomplete: %d of %d photos", id, completed, expected)
+		return 0, fmt.Errorf("generation %s is incomplete: %d of %d photos", id, completed, expected)
 	}
 	var failed int
 	if err := tx.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM generation_photos WHERE generation_id = $1 AND status <> 'ready'", id,
 	).Scan(&failed); err != nil {
-		return fmt.Errorf("check generation photo failures: %w", err)
+		return 0, fmt.Errorf("check generation photo failures: %w", err)
 	}
 	if failed > 0 {
-		return fmt.Errorf("generation %s contains failed photos", id)
+		return 0, fmt.Errorf("generation %s contains failed photos", id)
 	}
 
 	var stagedPhotos int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM generation_photos WHERE generation_id = $1", id).Scan(&stagedPhotos); err != nil {
-		return fmt.Errorf("count staged photos: %w", err)
+		return 0, fmt.Errorf("count staged photos: %w", err)
 	}
 	if stagedPhotos != expected {
-		return fmt.Errorf("generation %s has %d staged photos, expected %d", id, stagedPhotos, expected)
+		return 0, fmt.Errorf("generation %s has %d staged photos, expected %d", id, stagedPhotos, expected)
+	}
+
+	var revision int64
+	if err := tx.QueryRowContext(ctx, "SELECT revision FROM catalog_revision WHERE id = 1 FOR UPDATE").Scan(&revision); err != nil {
+		return 0, fmt.Errorf("lock catalog revision: %w", err)
+	}
+	if generationMode == string(models.GenerationModeAppend) || generationMode == string(models.GenerationModeDelta) {
+		if !expectedRevision.Valid || expectedRevision.Int64 != revision {
+			return 0, fmt.Errorf("catalog revision is stale: expected %d, current %d; run --sync-manifest", expectedRevision.Int64, revision)
+		}
+		var stagedDeletions int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM generation_deletions WHERE generation_id = $1", id).Scan(&stagedDeletions); err != nil {
+			return 0, fmt.Errorf("count staged deletions: %w", err)
+		}
+		if stagedDeletions != expectedDeletions {
+			return 0, fmt.Errorf("generation %s has %d staged deletions, expected %d", id, stagedDeletions, expectedDeletions)
+		}
+		if generationMode == string(models.GenerationModeAppend) && stagedDeletions != 0 {
+			return 0, fmt.Errorf("append generation %s contains deletions", id)
+		}
 	}
 	if scopePath != "" {
+		if generationMode != string(models.GenerationModeReplace) {
+			return 0, fmt.Errorf("delta generation %s cannot use a scope", id)
+		}
 		query := `DELETE FROM photos WHERE source_path = $1 OR source_path LIKE $2`
 		args := []any{scopePath, scopePath + "/%"}
 		if scopePath == "." {
@@ -256,61 +326,87 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 			args = nil
 		}
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return fmt.Errorf("remove scoped photos %s: %w", scopePath, err)
+			return 0, fmt.Errorf("remove scoped photos %s: %w", scopePath, err)
 		}
 	}
 
 	staged, err := readStagedGenerationPhotos(ctx, tx, id)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if generationMode == string(models.GenerationModeAppend) {
+		for _, entry := range staged {
+			var exists bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM photos WHERE source_path = $1)", entry.photo.SourcePath).Scan(&exists); err != nil {
+				return 0, fmt.Errorf("check append photo %s: %w", entry.photo.SourcePath, err)
+			}
+			if exists {
+				return 0, fmt.Errorf("append generation cannot replace existing source path %s", entry.photo.SourcePath)
+			}
+		}
+	}
+	if generationMode == string(models.GenerationModeDelta) {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM photos
+			WHERE source_path IN (SELECT source_path FROM generation_deletions WHERE generation_id = $1)
+		`, id); err != nil {
+			return 0, fmt.Errorf("remove delta photos: %w", err)
+		}
 	}
 
 	for _, entry := range staged {
 		if err := publishGenerationPhoto(ctx, tx, id, entry); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
 	albums, err := readStagedGenerationAlbums(ctx, tx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, entry := range albums {
 		if err := publishGenerationAlbum(ctx, tx, entry); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	// Photo relationships are written after albums exist. This also makes a
 	// retry idempotent when the staged generation was assembled in pieces.
 	for _, entry := range staged {
 		if err := linkGenerationPhotoAlbums(ctx, tx, id, entry); err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	if err := prunePublishedGenerationData(ctx, tx, id, scopePath); err != nil {
-		return err
+	if generationMode == string(models.GenerationModeReplace) {
+		if err := prunePublishedGenerationData(ctx, tx, id, scopePath); err != nil {
+			return 0, err
+		}
+	} else if err := pruneDeltaGenerationData(ctx, tx); err != nil {
+		return 0, err
 	}
 	settingsJSON, err := json.Marshal(settings)
 	if err != nil {
-		return fmt.Errorf("encode published settings: %w", err)
+		return 0, fmt.Errorf("encode published settings: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO site_settings (name, value) VALUES ('featured', $1)
 		ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
 	`, settingsJSON); err != nil {
-		return fmt.Errorf("publish site settings: %w", err)
+		return 0, fmt.Errorf("publish site settings: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE photo_generations SET status = 'published', published_at = NOW(), updated_at = NOW()
 		WHERE id = $1
 	`, id); err != nil {
-		return fmt.Errorf("mark generation published: %w", err)
+		return 0, fmt.Errorf("mark generation published: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, "UPDATE catalog_revision SET revision = revision + 1 WHERE id = 1 RETURNING revision").Scan(&revision); err != nil {
+		return 0, fmt.Errorf("advance catalog revision: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit generation publication: %w", err)
+		return 0, fmt.Errorf("commit generation publication: %w", err)
 	}
-	return nil
+	return revision, nil
 }
 
 func (r *Repository) FailGeneration(ctx context.Context, id, message string) error {

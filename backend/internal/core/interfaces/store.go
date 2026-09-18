@@ -9,6 +9,11 @@ type HealthChecker interface {
 	Health(ctx context.Context) error
 }
 
+// ServiceHealthChecker adds named dependency results to a readiness response.
+type ServiceHealthChecker interface {
+	HealthChecks(ctx context.Context) map[string]error
+}
+
 type Blob struct {
 	Body          io.ReadCloser
 	ContentType   string

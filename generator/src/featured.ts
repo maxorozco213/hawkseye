@@ -9,6 +9,7 @@ export const featuredConfigFilename = 'featured.json'
 export interface FeaturedConfig {
   paths: string[]
   fingerprint: string
+  valid: boolean
 }
 
 function fingerprint(value: string): string {
@@ -48,7 +49,7 @@ export async function readFeaturedConfig(
       reason: 'missing-or-unreadable',
       ...errorFields(error),
     })
-    return { paths: [], fingerprint: fingerprint('missing') }
+    return { paths: [], fingerprint: fingerprint('missing'), valid: false }
   }
 
   let parsed: unknown
@@ -60,7 +61,7 @@ export async function readFeaturedConfig(
       reason: 'malformed-json',
       ...errorFields(error),
     })
-    return { paths: [], fingerprint: fingerprint(contents) }
+    return { paths: [], fingerprint: fingerprint(contents), valid: false }
   }
   if (!Array.isArray(parsed)) {
     logger.error('featured-config-error', {
@@ -68,30 +69,34 @@ export async function readFeaturedConfig(
       reason: 'wrong-shape',
       expected: 'array-of-source-relative-paths',
     })
-    return { paths: [], fingerprint: fingerprint(contents) }
+    return { paths: [], fingerprint: fingerprint(contents), valid: false }
   }
 
   const result: string[] = []
   const seen = new Set<string>()
+  let valid = true
   for (const entry of parsed) {
     if (typeof entry !== 'string') {
       logEntry(logger, configPath, entry, 'non-string')
+      valid = false
       continue
     }
     const value = entry.trim()
     const reason = invalidPathReason(value)
     if (reason) {
       logEntry(logger, configPath, entry, reason)
+      valid = false
       continue
     }
     if (seen.has(value)) {
       logEntry(logger, configPath, entry, 'duplicate')
+      valid = false
       continue
     }
     seen.add(value)
     result.push(value)
   }
-  return { paths: result, fingerprint: fingerprint(contents) }
+  return { paths: result, fingerprint: fingerprint(contents), valid }
 }
 
 export function selectKnownFeaturedPaths(

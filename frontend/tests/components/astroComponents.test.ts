@@ -2,9 +2,9 @@
 
 import { experimental_AstroContainer as AstroContainer } from 'astro/container'
 import { beforeEach, describe, expect, it } from 'vitest'
-import Header from './Header.astro'
-import HawkDrawing from './HawkDrawing.astro'
-import AlbumCard from './albums/AlbumCard.astro'
+import Header from '../../src/components/Header.astro'
+import HawkDrawing from '../../src/components/HawkDrawing.astro'
+import AlbumCard from '../../src/components/albums/AlbumCard.astro'
 
 describe('Astro components', () => {
    let container: AstroContainer

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { proxyBackend } from './backendProxy'
+import { proxyBackend } from '../../src/lib/backendProxy'
 
 afterEach(() => {
    vi.restoreAllMocks()

@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
-import type { GeneratorLogger } from './logger.js'
+import { readFeaturedConfig, selectKnownFeaturedPaths } from '../src/featured.js'
+import type { GeneratorLogger } from '../src/logger.js'
 
 function testLogger(errors: Array<{ event: string; fields?: Record<string, unknown> }>): GeneratorLogger {
   return {
@@ -48,6 +48,7 @@ describe('featured config', () => {
     )
 
     expect(configured.paths).toEqual(['portraits/person.jpg', 'missing.jpg'])
+    expect(configured.valid).toBe(false)
     expect(selected).toEqual(['portraits/person.jpg'])
     expect(errors.map((entry) => entry.fields?.reason)).toEqual([
       'empty',
@@ -67,11 +68,22 @@ describe('featured config', () => {
     const errors: Array<{ event: string; fields?: Record<string, unknown> }> = []
     const logger = testLogger(errors)
 
-    expect((await readFeaturedConfig(directory, logger)).paths).toEqual([])
+    const missing = await readFeaturedConfig(directory, logger)
+    expect(missing.paths).toEqual([])
+    expect(missing.valid).toBe(false)
     await writeFile(join(directory, 'featured.json'), '{not json')
-    expect((await readFeaturedConfig(directory, logger)).paths).toEqual([])
+    const malformed = await readFeaturedConfig(directory, logger)
+    expect(malformed.paths).toEqual([])
+    expect(malformed.valid).toBe(false)
     await writeFile(join(directory, 'featured.json'), JSON.stringify({ photos: [] }))
-    expect((await readFeaturedConfig(directory, logger)).paths).toEqual([])
+    const wrongShape = await readFeaturedConfig(directory, logger)
+    expect(wrongShape.paths).toEqual([])
+    expect(wrongShape.valid).toBe(false)
+
+    await writeFile(join(directory, 'featured.json'), '[]')
+    const intentionalEmpty = await readFeaturedConfig(directory, logger)
+    expect(intentionalEmpty.paths).toEqual([])
+    expect(intentionalEmpty.valid).toBe(true)
 
     expect(errors.map((entry) => entry.fields?.reason)).toEqual([
       'missing-or-unreadable',

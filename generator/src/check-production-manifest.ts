@@ -4,8 +4,14 @@ import {
   loadProductionManifest,
   type ProductionManifest,
 } from './production-manifest.js'
+import { parseExcludedDirectories } from './exclusions.js'
 
-async function printUnknownInventory(photoRoot: string, targets: string[], error: unknown) {
+async function printUnknownInventory(
+  photoRoot: string,
+  targets: string[],
+  excludedDirectories: ReadonlySet<string>,
+  error: unknown,
+) {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`Production manifest unavailable: ${message}`)
   const emptyManifest: ProductionManifest = {
@@ -14,13 +20,18 @@ async function printUnknownInventory(photoRoot: string, targets: string[], error
     syncedAt: new Date(0).toISOString(),
     sourcePaths: [],
   }
-  const inventory = await inventoryAgainstManifest(photoRoot, targets, emptyManifest)
+  const inventory = await inventoryAgainstManifest(
+    photoRoot,
+    targets,
+    emptyManifest,
+    excludedDirectories,
+  )
   let localPhotos = 0
   for (const target of inventory) {
     localPhotos += target.localPhotos
-    console.log(`  ${target.target}: ${target.localPhotos} local, new unknown`)
+    console.log(`  ${target.target}: ${target.localPhotos} local, new unknown, production removals unknown`)
   }
-  console.log(`  Total: ${localPhotos} local, new unknown`)
+  console.log(`  Total: ${localPhotos} local, new unknown, production removals unknown`)
 }
 
 async function main() {
@@ -30,14 +41,22 @@ async function main() {
   if (!stateDirectory) throw new Error('GENERATOR_STATE_DIRECTORY is required')
 
   const targets = process.argv.slice(2)
+  const excludedDirectories = new Set(parseExcludedDirectories(
+    process.env.GENERATOR_EXCLUDED_DIRECTORIES,
+  ))
   let manifest: ProductionManifest
   try {
     manifest = await loadProductionManifest(stateDirectory)
   } catch (error) {
-    await printUnknownInventory(photoRoot, targets, error)
+    await printUnknownInventory(photoRoot, targets, excludedDirectories, error)
     return
   }
-  const inventory = await inventoryAgainstManifest(photoRoot, targets, manifest)
+  const inventory = await inventoryAgainstManifest(
+    photoRoot,
+    targets,
+    manifest,
+    excludedDirectories,
+  )
   for (const line of formatInventorySummary(manifest, inventory)) console.log(line)
 }
 

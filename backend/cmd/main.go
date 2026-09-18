@@ -37,12 +37,13 @@ func main() {
 	rootLogger := logger.New(cfg.LogLevel)
 	rootLogger.Info("starting backend", "http_port", cfg.HTTPPort)
 
-	dbRepo, closeDB := connectPostgres(ctx, cfg, rootLogger)
-	defer closeDB()
-	
-	if _, connected := dbRepo.(*postgres.Repository); connected {
-		warnMissingAccessAlbums(ctx, accessConfig, dbRepo, rootLogger)
+	dbRepo, closeDB, err := connectPostgres(ctx, cfg, rootLogger)
+	if err != nil {
+		// Docker restarts the process when dependencies are not ready after a reboot.
+		log.Fatalf("initialize database: %v", err)
 	}
+	defer closeDB()
+	warnMissingAccessAlbums(ctx, accessConfig, dbRepo, rootLogger)
 
 	storage, err := garage.NewClient(ctx, cfg.GarageEndpoint, cfg.GarageRegion, cfg.GarageAccessKey, cfg.GarageSecretKey, cfg.GarageBucket, rootLogger.With("component", "garage"))
 	if err != nil {
@@ -130,13 +131,29 @@ func (h dependencyHealth) Health(ctx context.Context) error {
 	return nil
 }
 
-func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (photoRepository repository, closer func()) {
+func (h dependencyHealth) HealthChecks(ctx context.Context) map[string]error {
+	// Give both dependencies the full request deadline, even if one is slow.
+	type result struct {
+		name string
+		err  error
+	}
+	results := make(chan result, 2)
+	go func() { results <- result{"database", h.database.Health(ctx)} }()
+	go func() { results <- result{"object_storage", h.storage.Health(ctx)} }()
+	checks := make(map[string]error, 2)
+	for range 2 {
+		check := <-results
+		checks[check.name] = check.err
+	}
+	return checks
+}
+
+func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (repository, func(), error) {
 	log = log.With("component", "postgres")
 
 	repo, err := postgres.New(ctx, cfg.DatabaseURL, log)
 	if err != nil {
-		log.Warn("postgres not available yet, using noop repository", "error", err)
-		return postgres.NewNoop(log), func() {}
+		return nil, nil, err
 	}
 
 	return repo, func() {
@@ -145,5 +162,5 @@ func connectPostgres(ctx context.Context, cfg garage.Config, log *slog.Logger) (
 		if err := repo.Close(shutdownCtx); err != nil {
 			log.Warn("error closing postgres connection", "error", err)
 		}
-	}
+	}, nil
 }

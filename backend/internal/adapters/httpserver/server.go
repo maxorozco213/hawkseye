@@ -43,13 +43,24 @@ func New(port string, sitePassword string, cookieSecret string, accessConfig Acc
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := healthChecker.Health(ctx); err != nil {
-			logger.Warn("health check failed", "error", err)
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
+		var checks map[string]error
+		if detailed, ok := healthChecker.(interfaces.ServiceHealthChecker); ok {
+			checks = detailed.HealthChecks(ctx)
+		} else {
+			checks = map[string]error{"backend": healthChecker.Health(ctx)}
 		}
-		logger.Debug("health check ok")
-		w.WriteHeader(http.StatusOK)
+		status, code := "healthy", http.StatusOK
+		services := make(map[string]string, len(checks))
+		for name, err := range checks {
+			services[name] = "healthy"
+			if err != nil {
+				services[name] = "down"
+				status, code = "degraded", http.StatusServiceUnavailable
+				logger.Warn("health check failed", "service", name, "error", err)
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, code, map[string]any{"status": status, "services": services})
 	})
 
 	mux.HandleFunc("GET /api/v1/photos", func(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { cleanTargets, formatUploadedPhotoSummary, missingCatalogPaths } from './publish.js'
+import {
+  classifyCatalogPaths,
+  cleanTargets,
+  formatUploadedPhotoSummary,
+  missingCatalogPaths,
+} from '../src/publish.js'
 
 describe('local publisher safety', () => {
   it('keeps only unique explicit scopes', () => {
@@ -18,6 +23,19 @@ describe('local publisher safety', () => {
       'California/one.jpg',
       'California/two.jpg',
     ])).toEqual(['California/two.jpg'])
+  })
+
+  it('allows only explicitly excluded missing catalog paths', () => {
+    const local = new Set(['California/one.jpg'])
+
+    expect(classifyCatalogPaths(local, [
+      'California/one.jpg',
+      'California/missing.jpg',
+      'California/Private/hidden.jpg',
+    ], new Set(['California/Private']))).toEqual({
+      excluded: ['California/Private/hidden.jpg'],
+      missing: ['California/missing.jpg'],
+    })
   })
 
   it('prints actual original uploads grouped by source directory', () => {

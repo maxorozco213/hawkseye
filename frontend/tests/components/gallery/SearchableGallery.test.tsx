@@ -1,15 +1,15 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GalleryImage } from './Gallery';
-import { SearchableGallery } from './SearchableGallery';
+import type { GalleryImage } from '../../../src/components/gallery/Gallery';
+import { SearchableGallery } from '../../../src/components/gallery/SearchableGallery';
 
 const { fetchNextGalleryPage } = vi.hoisted(() => ({
    fetchNextGalleryPage: vi.fn(),
 }));
 
 vi.mock('lib/photoImages', () => ({ fetchNextGalleryPage }));
-vi.mock('./Gallery', () => ({
+vi.mock('../../../src/components/gallery/Gallery', () => ({
    Gallery: ({ images }: { images: GalleryImage[]; }) => (
       <ul aria-label="Gallery results">
          {images.map((image) => (

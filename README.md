@@ -1,89 +1,115 @@
 # Photo Portfolio
 
-A private photo portfolio rendered by Astro at request time. Originals and
-generated WebP thumbnails live in Garage; catalog and generation state live in
-Postgres. A separate Node/Sharp service reconciles the import directory in the
-background.
+A private, server-rendered photo portfolio with authenticated albums and atomic
+photo publication. Astro renders the site, Go protects the data, and Node/Sharp
+processes the photo library.
 
 ## Runtime architecture
 
 ```text
-./imports ──> generator (Sharp + Chokidar)
-                 ├── originals/thumbnails ──> Garage
-                 ├── staged metadata ───────> Postgres
-                 └── atomic generation publish
+browser -> Cloudflare Tunnel -> Nginx -> Astro SSR -> Go API -> Postgres
+                                  |             |          -> Garage
+                                  +-- /media/* -+
 
-browser ──> Astro SSR ──> Go JSON API ──> Postgres catalog
-   │             │              └──────> Garage media objects
-   └── React gallery ── /api/photos pagination and /media/*
+Windows photo library -> WSL one-shot publisher -> SSH tunnel -> Go API
+./imports             -> Node/Sharp watch generator ----------^
+
+Docker logs -> Alloy -> System Health Hub
 ```
 
-Astro owns the portfolio page shell and server-side rendering. Go owns the
-password gate, catalog queries, paginated JSON, and authenticated media
-streaming; it renders HTML only for the access login. The browser hydrates the
-existing React gallery for lightbox/search behavior and follows Go's
-`/api/photos` links for later pages. Photo bytes are never copied into the
-Astro build or bundled into client JavaScript. The generator never writes HTML
-or frontend source files. A failed generation can upload unreferenced staging
-objects, but the previously published catalog remains active until a complete
-generation is published.
+| Component       | Responsibility                                                 |
+| --------------- | -------------------------------------------------------------- |
+| Nginx           | Route pages to Astro and media directly to Go                  |
+| Astro and React | Render pages and provide gallery interactions                  |
+| Go              | Authenticate requests and serve catalog and media APIs         |
+| Postgres        | Store the catalog, generation state, and publication lease     |
+| Garage          | Store originals and generated WebP thumbnails                  |
+| Node and Sharp  | Scan photos, build thumbnails, and publish catalog generations |
+| Alloy           | Send Docker logs to System Health Hub                          |
+
+Photo bytes never enter the Astro build. A failed generation never replaces
+the active catalog. Production uses the WSL publisher, so its watch generator
+remains installed but stopped.
 
 ## Requirements
 
-- Docker Engine with the Compose plugin
-- A directory of supported images; `./imports` is the default
-- Node.js 22 and Go 1.26 only for local checks outside Docker
-- `rsync` and SSH for the optional production import sync
-- A Cloudflare Tunnel token for production
+| Tool                        | Used for                                      |
+| --------------------------- | --------------------------------------------- |
+| Docker Engine and Compose   | Local and production services                 |
+| Node.js 22 and pnpm 9       | Frontend, generator, and WSL publisher checks |
+| Go 1.26                     | Backend checks outside Docker                 |
+| WSL, OpenSSH, and Tailscale | Publishing the Windows photo library          |
+| Cloudflare Tunnel           | Public production ingress                     |
+| `rsync`                     | Optional watch-mode import transfer           |
 
-Create an ignored `.env` in the repository root:
+Create an ignored root `.env`. Production requires explicit values for every
+core variable. Local Compose supplies the listed defaults.
 
-```dotenv
-POSTGRES_USER=photo_portfolio
-POSTGRES_PASSWORD=replace-me
-POSTGRES_DB=photo_portfolio
-SITE_PASSWORD=replace-me
-ACCESS_COOKIE_SECRET=replace-with-output-from-openssl-rand-hex-32
-GARAGE_ACCESS_KEY=replace-me
-GARAGE_SECRET_KEY=replace-me
-GARAGE_RPC_SECRET=replace-with-a-64-character-hex-secret
-GARAGE_ADMIN_TOKEN=replace-me
-GARAGE_METRICS_TOKEN=replace-me
-CLOUDFLARE_TUNNEL_TOKEN=replace-me
-```
+| Core variable          | Local default     | Purpose                              |
+| ---------------------- | ----------------- | ------------------------------------ |
+| `POSTGRES_USER`        | `photo_portfolio` | Database user                        |
+| `POSTGRES_PASSWORD`    | Required          | Database password                    |
+| `POSTGRES_DB`          | `photo_portfolio` | Database name                        |
+| `SITE_PASSWORD`        | Required          | Owner and publisher credential       |
+| `ACCESS_COOKIE_SECRET` | Required          | Stable cookie secret; 32+ characters |
+| `GARAGE_ACCESS_KEY`    | Required          | Garage S3 access key                 |
+| `GARAGE_SECRET_KEY`    | Required          | Garage S3 secret                     |
+| `GARAGE_RPC_SECRET`    | Required          | Garage RPC secret; 64 hex characters |
+| `GARAGE_ADMIN_TOKEN`   | Required          | Garage administration token          |
+| `GARAGE_METRICS_TOKEN` | Required          | Garage metrics token                 |
 
-Generate independent random values for every password, token, and secret. For
-example, `openssl rand -hex 32` produces a suitable `ACCESS_COOKIE_SECRET`.
-Both `.env` and `config/album-access.json` are ignored intentionally; never
-commit either file or paste their real contents into issues or logs.
+Important production variables:
 
-For manual production deployment, also set the three immutable image
-references, the host path mounted into the generator, and the remote Loki push
-URL:
+| Production variable                 | Requirement                                        |
+| ----------------------------------- | -------------------------------------------------- |
+| `CLOUDFLARE_TUNNEL_TOKEN`           | Cloudflare Tunnel token                            |
+| `SYSTEM_HEALTH_HUB_CONNECTION_URL`  | Alloy log destination                              |
+| `SYSTEM_HEALTH_HUB_API_KEY`         | Alloy bearer token                                 |
+| `PHOTO_PORTFOLIO_BACKEND_IMAGE`     | Backend image pinned by digest                     |
+| `PHOTO_PORTFOLIO_GENERATOR_IMAGE`   | Generator image pinned by digest                   |
+| `PHOTO_PORTFOLIO_FRONTEND_IMAGE`    | Astro image pinned by digest                       |
+| `PHOTO_IMPORT_DIRECTORY`            | Watch import path; defaults to `./imports`         |
+| `PHOTO_PORTFOLIO_BACKEND_BIND_PORT` | Private publisher port; defaults to `44000`        |
+| `HOST_GID`                          | Album access file group; defaults to `1000`        |
+| `GENERATOR_LOG_LEVEL`               | `info` by default; use `debug` for photo events    |
+| `ALLOY_HOST_LABEL`                  | Log host label; defaults to `photo-portfolio-prod` |
 
-```dotenv
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:...
-PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha256:...
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:...
-PHOTO_IMPORT_DIRECTORY=/absolute/path/to/photo-portfolio/imports
-GENERATOR_LOG_LEVEL=info
-SYSTEM_HEALTH_HUB_CONNECTION_URL=https://health.example.com/api/ingest/loki
-SYSTEM_HEALTH_HUB_API_KEY=replace-me
-ALLOY_HOST_LABEL=photo-portfolio-prod
-```
+CI injects the three image values. Manual deployments must set them in `.env`
+or the shell environment.
+
+Generate separate values for every secret. `openssl rand -hex 32` creates a
+suitable cookie secret. Never commit `.env` or `config/album-access.json`.
 
 ## Development
 
 ```bash
-mkdir -p imports
+mkdir -p imports config
 ./scripts/docker-up.sh --build -d
 ```
 
-The site is available at `http://localhost:8080`. The backend, Postgres, and
-Garage ports are otherwise bound to loopback. The generator performs an
-initial reconciliation, stores durable progress in `generator_state`, and
-watches the import tree for stable changes. See the [How photo sync works](#how-photo-sync-works)
-section for the reconciliation and restart lifecycle.
+| Target                      | Address                         |
+| --------------------------- | ------------------------------- |
+| Portfolio                   | `http://localhost:8080`         |
+| Backend health              | `http://localhost:4000/healthz` |
+| Postgres                    | `127.0.0.1:5432`                |
+| Garage S3 API               | `127.0.0.1:3900`                |
+| pgAdmin (`uploads` profile) | `http://localhost:5454`         |
+
+Use `SITE_PASSWORD` at `/access/login`. The generator reconciles `./imports`,
+stores progress in `generator_state`, and watches for stable changes.
+
+Readiness is available without login at `/healthz` through the frontend and
+directly on the backend. It checks PostgreSQL connectivity and access to the
+Garage bucket, returning JSON service statuses with HTTP 200 when ready or
+503 when degraded. The frontend also checks backend reachability. Point System
+Health Hub at `http://health-hub:5000/healthz` (or the public `/healthz` URL), not
+the homepage/login page. Deploy the matching Hub poller update to display
+dependency failures as **Degraded**.
+
+The backend exits with an error if database initialization fails. Production's
+existing `restart: unless-stopped` policy retries startup, including after a
+host reboot; the process no longer serves an empty fallback catalog. Database
+configuration/migration failures also prevent startup and must be corrected.
 
 Useful logs:
 
@@ -113,113 +139,112 @@ frontend, backend, generator, and other Docker services as separate streams.
 
 ## Local WSL publisher
 
-The existing production generator remains in place, and its normal watch-mode
-path is unchanged. A separate one-shot publisher can read the Windows photo
-library directly through WSL. Its default top-level scopes are `California`,
-`Family`, `Other`, `Travel`, and `Washington`. Other sibling folders, including
-`$Temp`, are not scanned unless they are explicitly added.
+Production photos come from a one-shot publisher in WSL. The production watch
+generator remains stopped while this workflow owns the catalog.
 
-The default command is read-only and fully offline. It scans every nested
-folder under each configured top-level scope. It then compares local paths with
-the cached production manifest. The output shows local and new-photo counts.
-The output also shows the manifest synchronization time.
+### Publisher setup
 
 ```bash
-./scripts/publish-local-photos.sh
+pnpm --dir generator install --frozen-lockfile
+ssh deploy@portfolio-host true
 ```
 
-Add one or more top-level folders from the command line. Quote names that
-contain spaces.
+The WSL shell must reach the production tailnet and resolve `portfolio-host`.
+The publisher uses normal OpenSSH, not the `tailscale ssh` command.
+
+Optional alias:
 
 ```bash
-publish-photos --add Oregon "New York"
-publish-photos
+alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 ```
 
-`--add` verifies that each folder exists. It saves additions in the ignored
-`.local/publisher-directories` file. It does not contact the backend. The next
-`publish-photos` command remains a read-only check. The original five scopes
-remain configured, and duplicate additions are ignored. New folders do not
-require a `.bashrc` edit.
+| Command                                     | Result                                              |
+| ------------------------------------------- | --------------------------------------------------- |
+| `publish-photos` or `--check`               | Offline counts against the cached manifest          |
+| `publish-photos --sync-manifest`            | Refresh the manifest and print a local comparison   |
+| `publish-photos --publish`                  | Append only new photos; no-op offline when none     |
+| `publish-photos --full-sync`                 | Authoritative additions, updates, and removals      |
+| `publish-photos --publish-featured`          | Force local `featured.json` onto the homepage       |
+| `publish-photos --add Oregon "New York"`    | Add top-level folders locally                       |
+| `publish-photos --exclude "Travel/Private"` | Exclude a subtree locally                           |
 
-A photo is "new" when its source-relative path is absent from the cached
-production catalog. A missing or invalid cache does not stop the local scan.
-The command prints local counts and reports new counts as unknown.
+The default scopes are `California`, `Family`, `Other`, `Travel`, and
+`Washington`. Unconfigured top-level folders are ignored.
 
-The configured default root is:
+| Publisher variable                | Default                                               | Purpose                          |
+| --------------------------------- | ----------------------------------------------------- | -------------------------------- |
+| `SITE_PASSWORD`                   | Root `.env`                                           | Production owner credential      |
+| `LOCAL_PHOTO_ROOT`                | `/mnt/c/path/to/photos` | Windows photo library            |
+| `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state`                              | State and manifest directory     |
+| `LOCAL_PHOTO_DIRECTORY_FILE`      | `.local/publisher-directories`                        | Added top-level folders          |
+| `LOCAL_PHOTO_EXCLUDE_FILE`        | `.local/publisher-excludes`                           | Excluded subtrees                |
+| `LOCAL_PUBLISH_SSH_TARGET`        | `deploy@portfolio-host`                                    | SSH tunnel target                |
+| `LOCAL_PUBLISH_LOCAL_PORT`        | `44000`                                               | Local tunnel port                |
+| `LOCAL_PUBLISH_REMOTE_PORT`       | `44000`                                               | Production backend port          |
+| `GENERATOR_BACKEND_URL`           | Unset                                                 | Private direct URL; bypasses SSH |
+| `GENERATOR_LOG_LEVEL`             | `debug`                                               | Publisher log detail             |
 
-```text
-/mnt/c/path/to/photos
-```
-
-Override it with `LOCAL_PHOTO_ROOT` if the Windows library moves. Publisher
-state is stored in the ignored `.local/generator-state` directory by default.
-
-Publication is explicit. The script opens an SSH tunnel to `deploy@portfolio-host` by
-default using the normal OpenSSH host configuration. It publishes the photos and
-then closes the tunnel.
-
-```bash
-./scripts/publish-local-photos.sh --publish
-```
-
-The backend grants one global publication lease before the publisher reads the
-production catalog or uploads files. A second publisher receives a conflict and
-exits immediately before uploading. The active publisher renews its five-minute
-lease every 30 seconds and releases it when the run finishes. An abandoned
-lease expires automatically.
-
-The production catalog is authoritative. After a successful publication, the
-publisher fetches the complete catalog. It then atomically replaces the ignored
-`.local/generator-state/production-manifest.json` cache. A failed publication
-does not refresh the cache.
-
-The wrap-up step can fail after production succeeds. In this case, the command
-reports partial success and keeps the prior cache. Correct the reported problem.
-Then refresh the cache manually.
+Normal workflow:
 
 ```bash
 publish-photos --sync-manifest
 publish-photos --check
+publish-photos --publish
+publish-photos --check
 ```
 
-`--sync-manifest` opens the same production tunnel and downloads the catalog.
-It then closes the tunnel. It does not scan, upload, delete, or publish photos.
-It does not require the Windows photo root.
+`--check` never connects to production. A missing cache reports new and removal
+counts as unknown. `--sync-manifest` remains read-only and skips its local
+comparison when the Windows photo root is unavailable. `--publish` stages only
+paths absent from the cached revision; with zero new paths it exits before
+credentials, SSH, HTTP, or lease work. A path-only legacy manifest must be
+refreshed before publishing.
 
-`SITE_PASSWORD` is read from the environment or the ignored root `.env`; it is
-never printed. The publisher defaults to `GENERATOR_LOG_LEVEL=debug`, so it
-reports per-scope counts and per-photo scan, upload/reuse, and staging events.
-After a successful run, it also prints the original files actually uploaded,
-grouped by their source directory; reused and already-present objects are omitted.
-Before the first write it loads and preserves the current featured settings,
-then compares each remote scope with the local files. It refuses publication if
-any cataloged photo is missing locally. This local command is therefore for
-insertions and non-removing updates; it does not perform removals or renames.
+`--full-sync` uses file size, modified/created timestamps, and sidecar metadata
+signatures to avoid opening unchanged images. It stages changed/new paths and
+every production path missing from the included local tree, including excluded
+subtrees. Exclusions keep local files but omit them from the authoritative
+local set, so full sync removes their production rows.
 
-The backend lease prevents concurrent generator uploads and catalog writes.
-The production deployment wrapper also stops the production generator without
-removing its container, image, service definition, or state volume. It leaves
-the generator stopped while WSL remains authoritative. This remains necessary
-because a later reconciliation against an older `/imports` tree could remove
-locally published entries after the lease becomes available.
+`--publish-featured` manually triggers the paused `featured.json` watcher
+behavior. It updates only homepage featured settings; it does not scan, upload,
+or remove catalog photos.
 
-Production Compose publishes the backend only on production host loopback port
-`44000`; it is not reachable through public ingress. The managed SSH tunnel
-forwards local loopback port `44000` to that remote loopback port. Override the
-defaults with `LOCAL_PUBLISH_SSH_TARGET`, `LOCAL_PUBLISH_LOCAL_PORT`, and
-`LOCAL_PUBLISH_REMOTE_PORT`. If the production port changes, set
-`PHOTO_PORTFOLIO_BACKEND_BIND_PORT` in the production environment and use the
-same value for `LOCAL_PUBLISH_REMOTE_PORT`. Supplying `GENERATOR_BACKEND_URL`
-explicitly bypasses SSH for an already-private direct connection. Never expose
-`/private/v1/*` through public ingress.
+`--exclude` skips one root-relative subtree. The next full sync removes matching
+catalog rows and Garage objects but never deletes local files. Remove the entry
+from `.local/publisher-excludes` to include the subtree again, then run
+`--full-sync`.
 
-## How photo sync works
+The local manifest is atomically merged from the successful delta response. If
+that merge fails, correct the local error and run `--sync-manifest` before
+retrying. The backend rejects stale revisions with a conflict.
 
-The import tree is the source of truth. A host-side transfer (normally `rsync`
-over SSH) copies source files into `PHOTO_IMPORT_DIRECTORY`; it does not write
-to Garage or Postgres directly. Preserve relative paths, sidecar JSON files,
-and the root `featured.json`:
+The backend allows one publisher through a five-minute renewable lease. A
+second publisher exits before uploading. Successful publication activates one
+atomic delta and advances the catalog revision.
+
+The production backend stays on host loopback port `44000`. The publisher opens
+and closes its own tunnel. Never expose port `44000` or `/private/v1/*` through
+public ingress.
+
+Harmless publisher verification uses temporary files and fake local services:
+
+```bash
+pnpm --dir generator test
+(cd backend && GOCACHE=/tmp/photo-portfolio-go-cache go test ./...)
+pnpm --dir generator run typecheck
+bash -n scripts/publish-local-photos.sh
+```
+
+These commands do not use `portfolio-host`, production URLs, credentials, tunnels,
+or volumes.
+
+## Watch-mode generator
+
+Local development and optional watch mode use the import tree as their source.
+This tree is not production authority while the WSL publisher is active. A
+host-side transfer can copy files into `PHOTO_IMPORT_DIRECTORY` without writing
+directly to Garage or Postgres.
 
 ```bash
 rsync -a --no-owner --no-group --partial --protect-args --info=progress2 \
@@ -255,10 +280,7 @@ imports/
 ```
 
 ```json
-[
-  "street/night-market.jpg",
-  "portraits/person.jpg"
-]
+["street/night-market.jpg", "portraits/person.jpg"]
 ```
 
 Entries are source-relative image paths. Invalid or missing entries are skipped
@@ -278,91 +300,75 @@ bounded 1600px WebP thumbnail. A sidecar can be named `photo.jpg.json` or
   "type": "street",
   "tags": ["night", "city"],
   "albums": ["after-dark"],
-  "metadata": {"camera": "Fujifilm X-T5"}
+  "metadata": { "camera": "Fujifilm X-T5" }
 }
 ```
 
 ## Production
 
-```bash
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/your-org/photo-portfolio-backend@sha256:... \
-PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/your-org/photo-portfolio-generator@sha256:... \
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/your-org/photo-portfolio-frontend@sha256:... \
-./scripts/prod-docker-up.sh
-```
-
-Production runs Nginx (`frontend`) in front of the Astro Node SSR service
-(`astro`), Go API (`backend`), Postgres, Garage, Grafana Alloy, and Cloudflare
-Tunnel. The retained Sharp generator service is stopped while the local WSL
-publisher owns the catalog scopes. Cloudflare reaches Nginx at `frontend:4321`;
-Nginx proxies HTML requests to Astro at `astro:4321`. There is no static
-generation, photo bundle, or `static_site` volume. Astro renders the existing
-active catalog, which the manually triggered local publisher updates.
-
-Alloy reads Docker container logs through the host Docker socket, keeps its log
-positions in the `alloy_data` volume, and sends only containers from the
-`photo-portfolio-prod` Compose project to the connection URL in
-`SYSTEM_HEALTH_HUB_CONNECTION_URL`. Use HTTPS or a private network for the
-remote endpoint. The Docker socket is equivalent to host-level Docker control,
-so keep the Alloy service and its System Health Hub API key limited to this
-trusted production host.
-
-Production Compose includes Fedora/SELinux volume labels because production
-runs on Fedora CoreOS. Local Fedora development keeps its separate
-`docker-compose.fedora.yml` override.
-
-The deployment wrapper supports immutable images supplied by CI or a manual
-environment:
+The `photo-portfolio-prod` Compose project runs Nginx, Astro, Go, Postgres,
+Garage, Alloy, and Cloudflare Tunnel. The deploy wrapper keeps the generator
+stopped and retains its container and state volume.
 
 ```bash
-PHOTO_PORTFOLIO_BACKEND_IMAGE=ghcr.io/example/backend@sha256:... \
-PHOTO_PORTFOLIO_GENERATOR_IMAGE=ghcr.io/example/generator@sha256:... \
-PHOTO_PORTFOLIO_FRONTEND_IMAGE=ghcr.io/example/frontend@sha256:... \
 ./scripts/prod-docker-up.sh --pull
 ```
 
-Production pulls the configured images by default. They are immutable only
-when the variables use `@sha256:` references; a tag such as `latest` remains
-mutable. Use `./scripts/prod-docker-up.sh --build` only for an explicit local
-production-image build. `--pull` reads image variables from the root `.env` or
-environment and pulls them; `--build` uses local backend, generator, and Astro
-image tags while still pulling the Nginx image. The production image variables
-refer to the Astro `astro` service; the
-public `frontend` service is the fixed Nginx proxy.
+`--pull` is the default and uses the configured image references. Use digest
+references for immutable deployments. Use `--build` only to build production
+images on the host.
 
-Each production deployment issues `docker compose stop generator`; this keeps
-an existing generator container and the `generator_state` volume intact. To
-return source authority to production later, first synchronize `/imports`, then
-explicitly recreate the service:
+Cloudflare sends traffic to Nginx at `frontend:4321`. Nginx sends pages to
+Astro and media to Go. The private backend publisher port remains on host
+loopback `44000`.
+
+Alloy reads the Docker socket and sends only `photo-portfolio-prod` logs to
+System Health Hub. Treat Docker socket access and its API key as host-level
+credentials. Production includes Fedora CoreOS and SELinux volume settings.
+
+### Automated deployment over Tailscale
+
+Run the GitHub Actions workflow `Build, publish, and deploy containers` from
+`master`. It builds three images, records their digests, joins the tailnet, and
+deploys the exact revision through Tailscale SSH.
+
+| Requirement     | Configuration                                                               |
+| --------------- | --------------------------------------------------------------------------- |
+| Production host | Online in the tailnet with Tailscale SSH enabled                            |
+| OAuth client    | Writable `auth_keys` scope and permission for `tag:runner`                  |
+| Tailnet policy  | Allow `tag:runner` to reach the host and SSH as `core`                      |
+| GitHub secrets  | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `TS_DEPLOY_HOST`, `TS_DEPLOY_PATH` |
+| Remote checkout | Clean `master` checkout at `TS_DEPLOY_PATH`                                 |
+| Remote user     | `core`, with Docker access or passwordless sudo                             |
+
+The remote deploy key is `~/.ssh/photo-deploy-key`. Its GitHub host key must
+exist in `~/.ssh/known_hosts`. The workflow does not run the migration smoke
+test.
+
+To return source authority to the watch generator, first synchronize
+`/imports`. Then recreate the service:
 
 ```bash
 docker compose -f docker-compose.prod.yml \
   up -d --no-build --no-deps --force-recreate generator
 ```
 
-The GitHub Actions `Build, publish, and deploy containers` workflow is manual
-and must run from `master`. It builds backend, generator, and Astro images,
-publishes commit tags to GHCR, obtains their digests, and deploys the exact
-repository revision and digests over Tailscale SSH. It does not run the
-migration smoke test.
-
 ## Migration and rollback
 
-The embedded Postgres migrations add source paths, original and thumbnail
-keys, fingerprints, dimensions, thumbnail versions, stable photo identities,
-and staged generation tables without rewriting existing Garage keys. Existing
-catalog rows remain readable while the first background generation fills in
-missing thumbnail state.
+Embedded Postgres migrations add immutable media keys, fingerprints, album
+paths, staged generations, and the publication lease. Existing Garage keys and
+active catalog rows remain readable. Migration `0007` only adds the lease
+table, which older binaries ignore during rollback.
 
-To roll back, deploy the previous repository revision together with its
-matching backend, generator, and Astro image digests. Stop or disable the
-generator first if its source state is suspect. Migration `0005` removes only
-the obsolete photo-level selection columns; catalog rows, site settings, and
-album metadata remain. Before running older binaries, manually re-add
-`featured BOOLEAN NOT NULL DEFAULT FALSE` to both `photos` and
-`generation_photos`; historical selections are not restored. Keep
-`auth_db_data`, `garage_data`, and `generator_state` intact. Rollback means
-restoring the previous revision and images, not deleting data volumes.
+### Rollback
+
+1. Stop the generator if its source state is suspect.
+2. Deploy the previous revision with its matching three image digests.
+3. Before binaries older than migration `0005`, add
+   `featured BOOLEAN NOT NULL DEFAULT FALSE` to `photos` and
+   `generation_photos`. Historical selections cannot be restored.
+4. Keep `auth_db_data`, `garage_data`, and `generator_state`. Never delete data
+   volumes to roll back code.
 
 See [docs/ssr-migration.md](docs/ssr-migration.md) for the cutover checklist,
 restart guarantees, and removal notes.
@@ -378,6 +384,11 @@ Other project documentation:
 
 ## Verification
 
+Frontend and generator tests use Vitest and live in `frontend/tests/` and
+`generator/tests/`, respectively. Frontend tests mirror the source directory
+structure; shared setup and Astro declarations also live in `frontend/tests/`.
+Go backend tests use `go test` alongside their packages.
+
 Backend:
 
 ```bash
@@ -390,36 +401,40 @@ Generator:
 
 ```bash
 cd generator
-pnpm install --no-frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm test
+```
+
+Frontend:
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run lint
+pnpm run typecheck
+pnpm test
+pnpm run build
 ```
 
 CI runs backend tests/builds, generator typecheck/tests, and Astro lint,
 typecheck, tests, and SSR build. The generator restart tests assert that an
 unchanged library performs no second original upload or thumbnail generation.
-Run `./scripts/test-ssr-migration.sh` manually for the persistent Compose
-integration check; it additionally covers authentication, SSR/media serving,
-restart reuse, moves, replacements, and deletion.
 
 ## Access and media routes
 
 All routes except `/healthz` and `/access/*` require authentication.
-`SITE_PASSWORD` provides unrestricted owner and generator access through its
-signed cookie or the `X-Portfolio-Password` header. Optional scoped passwords
-live only in the ignored host file `config/album-access.json`; create the
-directory and file manually using the schema documented in `backend/README.md`.
-Browser cookies are signed with the independent, required
-`ACCESS_COOKIE_SECRET`; it must be at least 32 characters and remain stable
-across backend restarts.
-Each listed path grants that filesystem album and all of its descendants,
-while ancestors remain visible only for navigation. Every authenticated
-visitor can view and open the complete featured selection.
-Set `"homeOnly": true` on a grant with no `albums` to expose only that featured
-home selection and hide the portfolio navigation.
-Set `"allAlbums": true` on a grant with no `albums` to create a separate
-portfolio-wide viewer credential. It can read every album and media object, but
-`SITE_PASSWORD` remains the only unrestricted admin and generator credential.
+
+| Credential or grant | Access                                             |
+| ------------------- | -------------------------------------------------- |
+| `SITE_PASSWORD`     | Unrestricted owner, admin, and generator access    |
+| `albums: ["path"]`  | One album subtree; ancestors appear for navigation |
+| `homeOnly: true`    | Featured home selection without navigation         |
+| `allAlbums: true`   | Read-only access to every album and media object   |
+
+Scoped passwords live in ignored `config/album-access.json`. Every signed-in
+visitor can view the featured selection. `ACCESS_COOKIE_SECRET` signs browser
+cookies and must remain stable across backend restarts.
 
 ### Access data model
 
@@ -427,14 +442,14 @@ Album permissions use the canonical slug generated from each import directory.
 The same value is stored in Postgres and compared with `grant.albums[]`; the
 frontend never reads the password file or performs the authorization query.
 
-| Layer | Example value | Role |
-| --- | --- | --- |
-| Import directory | `imports/client-photos/photo.jpg` | Source folder scanned by the generator |
-| Catalog album path | `client-photos` | Normalized value in `albums.path` and `photos.filesystem_album_path` |
-| Access grant | `"albums": ["client-photos"]` | Album-subtree permission for a scoped password |
-| All-albums grant | `"allAlbums": true` | Portfolio-wide read/media access without admin access |
-| Runtime principal | `albums = {"client-photos"}` | Backend authorization state carried by the access cookie |
-| Frontend response | `albums`, `children`, `photos`, `showNavigation` | Already-filtered data Astro renders |
+| Layer              | Example value                                    | Role                                                                 |
+| ------------------ | ------------------------------------------------ | -------------------------------------------------------------------- |
+| Import directory   | `imports/client-photos/photo.jpg`                | Source folder scanned by the generator                               |
+| Catalog album path | `client-photos`                                  | Normalized value in `albums.path` and `photos.filesystem_album_path` |
+| Access grant       | `"albums": ["client-photos"]`                    | Album-subtree permission for a scoped password                       |
+| All-albums grant   | `"allAlbums": true`                              | Portfolio-wide read/media access without admin access                |
+| Runtime principal  | `albums = {"client-photos"}`                     | Backend authorization state carried by the access cookie             |
+| Frontend response  | `albums`, `children`, `photos`, `showNavigation` | Already-filtered data Astro renders                                  |
 
 ```mermaid
 flowchart LR

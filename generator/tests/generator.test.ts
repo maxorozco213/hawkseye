@@ -1,13 +1,14 @@
 import { createServer, type Server } from 'node:http'
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
-import { BackendClient, type PublishSettings } from './backend-client.js'
-import { PhotoGenerator } from './generator.js'
-import { sourceFingerprint } from './scanner.js'
-import type { CatalogPhoto, GeneratorConfig } from './types.js'
+import { BackendClient, type PublishSettings } from '../src/backend-client.js'
+import { PhotoGenerator } from '../src/generator.js'
+import type { ProductionManifest, ProductionManifestV2 } from '../src/production-manifest.js'
+import { sourceFingerprint } from '../src/scanner.js'
+import type { CatalogPhoto, GeneratorConfig } from '../src/types.js'
 
 interface BackendCounters {
   leaseAcquisitions: number
@@ -29,7 +30,10 @@ interface BackendFixture {
   publishedFeaturedPaths: string[][]
   publishedSettings: PublishSettings[]
   publishedAlbums: string[][]
+  get catalogReads(): number
+  get catalogRevision(): number
   get catalog(): CatalogPhoto[]
+  get failCalls(): number
   failNextPhotoStage: boolean
   leaseHeld: boolean
   releaseFailuresRemaining: number
@@ -82,6 +86,12 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     photos: [],
   }
   let activeGenerationScope = ''
+  let activeGenerationMode = 'replace'
+  let activeExpectedRevision: number | undefined
+  let stagedDeletions = new Set<string>()
+  let catalogRevision = 1
+  let catalogReads = 0
+  let failCalls = 0
   let activeLeaseToken = ''
   let failNextPhotoStage = false
   let releaseFailuresRemaining = 0
@@ -155,6 +165,7 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     }
 
     if (segments.join('/') === 'private/v1/catalog/photos' && request.method === 'GET') {
+      catalogReads += 1
       const directory = requestURL.searchParams.get('directory') || ''
       const inScope = (sourcePath: string) => directory === ''
         ? true
@@ -163,6 +174,21 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
           : sourcePath === directory || sourcePath.startsWith(`${directory}/`)
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({ photos: catalog.filter((photo) => inScope(photo.sourcePath || '')) }))
+      return
+    }
+
+    if (segments.join('/') === 'private/v1/catalog/manifest' && request.method === 'GET') {
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({
+        revision: catalogRevision,
+        photos: catalog.map((photo) => ({
+          sourcePath: photo.sourcePath,
+          originalKey: photo.originalKey || photo.key,
+          thumbnailKey: photo.thumbnailKey || '',
+          fingerprint: photo.fingerprint || '',
+          thumbnailVersion: photo.thumbnailVersion || '',
+        })),
+      }))
       return
     }
 
@@ -197,9 +223,19 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
       if (request.method === 'POST' && segments.length === 3) {
         const payload = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
         activeGenerationScope = String(payload.scopePath || '')
+        activeGenerationMode = String(payload.mode || 'replace')
+        activeExpectedRevision = payload.expectedCatalogRevision === undefined
+          ? undefined
+          : Number(payload.expectedCatalogRevision)
         generationScopes.push(activeGenerationScope)
         stagedPhotos.clear()
         stagedAlbums = new Set()
+        stagedDeletions = new Set()
+        if ((activeGenerationMode === 'append' || activeGenerationMode === 'delta') && activeExpectedRevision !== catalogRevision) {
+          response.statusCode = 409
+          response.end('catalog revision is stale')
+          return
+        }
         response.statusCode = 202
         response.end()
         return
@@ -223,16 +259,36 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
         response.end()
         return
       }
+      if (request.method === 'POST' && action === 'deletions') {
+        const payload = JSON.parse(Buffer.concat(chunks).toString()) as { sourcePath?: unknown }
+        stagedDeletions.add(String(payload.sourcePath || ''))
+        response.statusCode = 204
+        response.end()
+        return
+      }
       if (request.method === 'POST' && action === 'publish') {
         const payload = JSON.parse(Buffer.concat(chunks).toString()) as PublishSettings
+        if ((activeGenerationMode === 'append' || activeGenerationMode === 'delta') && activeExpectedRevision !== catalogRevision) {
+          response.statusCode = 409
+          response.end('catalog revision is stale')
+          return
+        }
         const inScope = (sourcePath: string) => activeGenerationScope === ''
           ? true
           : activeGenerationScope === '.'
             ? !sourcePath.includes('/')
             : sourcePath === activeGenerationScope || sourcePath.startsWith(`${activeGenerationScope}/`)
-        catalog = activeGenerationScope === ''
-          ? [...stagedPhotos.values()]
-          : [...catalog.filter((photo) => !inScope(photo.sourcePath || '')), ...stagedPhotos.values()]
+        if (activeGenerationMode === 'append' || activeGenerationMode === 'delta') {
+          catalog = [
+            ...catalog.filter((photo) => !stagedDeletions.has(photo.sourcePath || '') && ![...stagedPhotos.values()].some((staged) => staged.sourcePath === photo.sourcePath)),
+            ...stagedPhotos.values(),
+          ]
+        } else {
+          catalog = activeGenerationScope === ''
+            ? [...stagedPhotos.values()]
+            : [...catalog.filter((photo) => !inScope(photo.sourcePath || '')), ...stagedPhotos.values()]
+        }
+        catalogRevision += 1
         publishedSources.push([...stagedPhotos.values()].map((photo) => photo.sourcePath || '').sort())
         currentSettings = payload
         publishedSettings.push(payload)
@@ -241,11 +297,13 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
           : [])
         publishedAlbums.push([...stagedAlbums].sort())
         counters.publications += 1
-        response.statusCode = 204
-        response.end()
+        response.statusCode = 200
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify({ revision: catalogRevision }))
         return
       }
       if (request.method === 'POST' && action === 'fail') {
+        failCalls += 1
         response.statusCode = 204
         response.end()
         return
@@ -267,7 +325,10 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     publishedFeaturedPaths,
     publishedSettings,
     publishedAlbums,
+    get catalogRevision() { return catalogRevision },
+    get catalogReads() { return catalogReads },
     get catalog() { return catalog },
+    get failCalls() { return failCalls },
     get failNextPhotoStage() { return failNextPhotoStage },
     set failNextPhotoStage(value: boolean) { failNextPhotoStage = value },
     get leaseHeld() { return Boolean(activeLeaseToken) },
@@ -276,6 +337,22 @@ async function backendFixture(initialCatalog: CatalogPhoto[] = []) {
     set releaseFailuresRemaining(value: number) { releaseFailuresRemaining = value },
     url: `http://127.0.0.1:${address.port}`,
   } satisfies BackendFixture
+}
+
+function manifestFromBackend(backend: BackendFixture): ProductionManifestV2 {
+  return {
+    version: 2,
+    source: 'production-catalog',
+    syncedAt: new Date().toISOString(),
+    revision: backend.catalogRevision,
+    entries: backend.catalog.map((photo) => ({
+      sourcePath: photo.sourcePath || '',
+      originalKey: photo.originalKey || photo.key,
+      thumbnailKey: photo.thumbnailKey || '',
+      fingerprint: photo.fingerprint || '',
+      thumbnailVersion: photo.thumbnailVersion || '',
+    })),
+  }
 }
 
 afterEach(async () => {
@@ -658,6 +735,177 @@ describe('PhotoGenerator', () => {
     expect(backend.counters.originalDeletes).toBe(1)
     expect(backend.counters.thumbnailDeletes).toBe(1)
     expect(backend.objects.size).toBe(0)
+  })
+
+  it('removes an excluded subtree from production without deleting local files', async () => {
+    const { backend, config, directory } = await fixture()
+    const privateDirectory = join(directory, 'Travel', 'Private')
+    const publicPath = join(directory, 'Travel', 'public.jpg')
+    const privatePath = join(privateDirectory, 'hidden.jpg')
+    await mkdir(privateDirectory, { recursive: true })
+    await Promise.all([
+      sharp({ create: { width: 80, height: 60, channels: 3, background: '#336699' } })
+        .jpeg().toFile(publicPath),
+      sharp({ create: { width: 80, height: 60, channels: 3, background: '#663399' } })
+        .jpeg().toFile(privatePath),
+    ])
+    await new PhotoGenerator(config).reconcile(['Travel'])
+    expect(backend.catalog.map((photo) => photo.sourcePath).sort()).toEqual([
+      'Travel/Private/hidden.jpg',
+      'Travel/public.jpg',
+    ])
+
+    const result = await new PhotoGenerator({
+      ...config,
+      excludedDirectories: ['Travel/Private'],
+    }).reconcile(['Travel'])
+
+    expect(result.changed).toBe(true)
+    expect(backend.catalog.map((photo) => photo.sourcePath)).toEqual(['Travel/public.jpg'])
+    expect(backend.counters.originalDeletes).toBe(1)
+    expect(backend.counters.thumbnailDeletes).toBe(1)
+    await expect(stat(privatePath)).resolves.toMatchObject({})
+  })
+
+  it('append delta publishes only paths absent from the cached manifest', async () => {
+    const { backend, config } = await fixture()
+    const manifest: ProductionManifest = {
+      version: 2,
+      source: 'production-catalog',
+      syncedAt: new Date().toISOString(),
+      revision: 1,
+      entries: [],
+    }
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['.'], 'append', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.changed).toBe(true)
+    expect(result.newPhotos).toEqual(['lake.jpg'])
+    expect(result.changedPhotos).toEqual([])
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.catalogReads).toBe(0)
+    expect(backend.publishedSources.at(-1)).toEqual(['lake.jpg'])
+  })
+
+  it('append delta never replaces an existing source path', async () => {
+    const { backend, config, imagePath } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    await sharp({ create: { width: 100, height: 70, channels: 3, background: '#993366' } }).jpeg().toFile(imagePath)
+    const publications = backend.counters.publications
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['.'], 'append', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.changed).toBe(false)
+    expect(result.changedPhotos).toEqual([])
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.counters.publications).toBe(publications)
+  })
+
+  it('full delta skips unchanged files using the saved metadata signature', async () => {
+    const { backend, config } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    const publications = backend.counters.publications
+    const uploads = backend.counters.originalUploads
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['.'], 'full', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.changed).toBe(false)
+    expect(result.newPhotos).toEqual([])
+    expect(result.changedPhotos).toEqual([])
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.counters.publications).toBe(publications)
+    expect(backend.counters.originalUploads).toBe(uploads)
+    expect(backend.failCalls).toBe(0)
+  })
+
+  it('full delta hashes and stages a timestamp-changed file', async () => {
+    const { backend, config, imagePath } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    const before = backend.counters.publications
+    const timestamp = new Date(Date.now() + 10_000)
+    await utimes(imagePath, timestamp, timestamp)
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['.'], 'full', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.changed).toBe(true)
+    expect(result.changedPhotos).toEqual(['lake.jpg'])
+    expect(backend.counters.publications).toBe(before + 1)
+    expect(backend.publishedSources.at(-1)).toEqual(['lake.jpg'])
+  })
+
+  it('full delta stages every manifest path absent from the included local tree', async () => {
+    const { backend, config, imagePath } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    await rm(imagePath)
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['.'], 'full', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.removedPhotos).toEqual(['lake.jpg'])
+    expect(backend.catalog).toHaveLength(0)
+    expect(backend.counters.originalDeletes).toBe(1)
+    expect(backend.counters.thumbnailDeletes).toBe(1)
+  })
+
+  it('full delta removes excluded production paths while retaining local files', async () => {
+    const { backend, config, directory } = await fixture()
+    const privateDirectory = join(directory, 'Travel', 'Private')
+    const privatePath = join(privateDirectory, 'hidden.jpg')
+    await mkdir(privateDirectory, { recursive: true })
+    await sharp({ create: { width: 80, height: 60, channels: 3, background: '#663399' } }).jpeg().toFile(privatePath)
+    await new PhotoGenerator(config).reconcile(['Travel'])
+    const manifest = manifestFromBackend(backend)
+
+    const result = await new PhotoGenerator({ ...config, excludedDirectories: ['Travel/Private'] })
+      .reconcileDelta(['Travel'], 'full', manifest, {
+        title: 'Featured',
+        subtitle: 'Latest',
+        photos: [],
+      })
+
+    expect(result.removedPhotos).toEqual(['Travel/Private/hidden.jpg'])
+    expect(backend.catalog.some((photo) => photo.sourcePath === 'Travel/Private/hidden.jpg')).toBe(false)
+    await expect(stat(privatePath)).resolves.toMatchObject({})
+  })
+
+  it('rejects a stale delta before uploading media', async () => {
+    const { backend, config } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    const stale = { ...manifest, revision: manifest.revision - 1 }
+    const uploads = backend.counters.originalUploads
+    const timestamp = new Date(Date.now() + 10_000)
+    await utimes(join(config.imageDirectory, 'lake.jpg'), timestamp, timestamp)
+
+    await expect(new PhotoGenerator(config).reconcileDelta(['.'], 'full', stale, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })).rejects.toThrow('catalog revision is stale')
+    expect(backend.counters.originalUploads).toBe(uploads)
   })
 
   it('does not upload or regenerate an unchanged migrated 1,746-photo library after restart', async () => {
