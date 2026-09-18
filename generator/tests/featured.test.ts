@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
-import type { GeneratorLogger } from './logger.js'
+import { readFeaturedConfig, selectKnownFeaturedPaths } from '../src/featured.js'
+import type { GeneratorLogger } from '../src/logger.js'
 
 function testLogger(errors: Array<{ event: string; fields?: Record<string, unknown> }>): GeneratorLogger {
   return {

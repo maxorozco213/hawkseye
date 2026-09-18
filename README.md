@@ -384,6 +384,11 @@ Other project documentation:
 
 ## Verification
 
+Frontend and generator tests use Vitest and live in `frontend/tests/` and
+`generator/tests/`, respectively. Frontend tests mirror the source directory
+structure; shared setup and Astro declarations also live in `frontend/tests/`.
+Go backend tests use `go test` alongside their packages.
+
 Backend:
 
 ```bash
@@ -415,9 +420,6 @@ pnpm run build
 CI runs backend tests/builds, generator typecheck/tests, and Astro lint,
 typecheck, tests, and SSR build. The generator restart tests assert that an
 unchanged library performs no second original upload or thumbnail generation.
-Run `./scripts/test-ssr-migration.sh` manually for the persistent Compose
-integration check; it additionally covers authentication, SSR/media serving,
-restart reuse, moves, replacements, and deletion.
 
 ## Access and media routes
 

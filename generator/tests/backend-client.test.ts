@@ -2,7 +2,7 @@ import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { once } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BackendClient } from './backend-client.js'
+import { BackendClient } from '../src/backend-client.js'
 
 const servers: ReturnType<typeof createServer>[] = []
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { preloadImage } from './imagePreload'
+import { preloadImage } from '../../src/lib/imagePreload'
 
 class FakeImage extends EventTarget {
    static instances: FakeImage[] = []

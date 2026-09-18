@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { APIContext } from 'astro'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { GET } from './healthz'
+import { GET } from '../../src/pages/healthz'
 
 afterEach(() => {
    vi.unstubAllGlobals()

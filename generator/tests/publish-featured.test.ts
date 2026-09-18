@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { publishFeatured } from './publish-featured.js'
+import { publishFeatured } from '../src/publish-featured.js'
 
 const servers: ReturnType<typeof createServer>[] = []
 const temporaryDirectories: string[] = []

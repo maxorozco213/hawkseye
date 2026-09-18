@@ -17,7 +17,7 @@ import {
   requireManifestRevision,
   refreshProductionManifest,
   type ProductionManifest,
-} from './production-manifest.js'
+} from '../src/production-manifest.js'
 
 const temporaryDirectories: string[] = []
 const execFileAsync = promisify(execFile)

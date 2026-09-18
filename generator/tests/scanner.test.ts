@@ -2,7 +2,7 @@ import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { sourceMetadataSignature } from './scanner.js'
+import { sourceMetadataSignature } from '../src/scanner.js'
 
 const directories: string[] = []
 
