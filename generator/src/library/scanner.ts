@@ -8,7 +8,7 @@ import type {
   DiscoveredPhoto,
   GeneratorPhotoState,
   PhotoSidecar,
-} from './types.js'
+} from '../shared/types.js'
 
 export interface DirectorySnapshot {
   files: Record<string, string>

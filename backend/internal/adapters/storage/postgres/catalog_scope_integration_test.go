@@ -79,8 +79,18 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 			WHEN 'scope-review-clients/jones' THEN 'scope-review-jones.webp'
 			ELSE cover_key
 		END;
-		UPDATE site_settings SET value = '{"title":"Featured","subtitle":"","photos":["Clients/Smith/two.jpg","Clients/Smith/one.jpg"]}'::jsonb
+		UPDATE site_settings SET value = '{"title":"Featured","subtitle":"","photos":["Clients/Smith/two.jpg","Clients/Smith/Nested/two.jpg","Clients/Smith/one.jpg","Clients/Smith/one.jpg","missing.jpg"]}'::jsonb
 		WHERE name = 'featured';
+        UPDATE photos SET captured_at = CASE photo_id
+            WHEN 'scope-review-one' THEN '2026-01-01'::timestamptz
+            WHEN 'scope-review-two' THEN '2025-01-01'::timestamptz
+            ELSE NULL END,
+            created_at = CASE photo_id
+            WHEN 'scope-review-one' THEN '2024-01-01'::timestamptz
+            WHEN 'scope-review-two' THEN '2024-02-01'::timestamptz
+            WHEN 'scope-review-nested' THEN '2024-02-01'::timestamptz
+            ELSE '2024-03-01'::timestamptz END
+        WHERE generation_id = 'scope-review-test';
 	`); err != nil {
 		t.Fatalf("seed scoped catalog: %v", err)
 	}
@@ -127,7 +137,39 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list featured photos: %v", err)
 	}
-	if len(featured) != 2 || featured[0].PhotoID != "scope-review-two" || featured[1].PhotoID != "scope-review-one" {
-		t.Fatalf("featured photos = %#v, want configured order without unrelated rows", featured)
+	if len(featured) != 3 || featured[0].PhotoID != "scope-review-one" || featured[1].PhotoID != "scope-review-two" || featured[2].PhotoID != "scope-review-nested" {
+		t.Fatalf("featured photos = %#v, want capture date order with undated photos last and no duplicates", featured)
 	}
+	recent, err := repository.ListRecentPhotos(ctx, []string{"scope-review-clients/smith"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 3 || recent[0].PhotoID != "scope-review-two" || recent[1].PhotoID != "scope-review-nested" || recent[2].PhotoID != "scope-review-one" {
+		t.Fatalf("recent photos = %#v, want publication date order with ID tie breaker", recent)
+	}
+	empty, err := repository.ListRecentPhotos(ctx, []string{})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty grants = %#v, %v", empty, err)
+	}
+	// Flood a permitted subtree to verify the database limit across albums.
+	if _, err := repository.db.ExecContext(ctx, `
+        INSERT INTO photos (storage_key, source_path, filesystem_album_path, original_key,
+            thumbnail_key, generation_id, photo_id, title, created_at)
+        SELECT 'scope-review-bulk-' || n, 'ScopeReviewBulk/' || n || '.jpg',
+            CASE WHEN n % 2 = 0 THEN 'scope-review-clients/smith' ELSE 'scope-review-clients/smith/nested' END,
+            'scope-review-bulk-' || n, 'scope-review-bulk-' || n || '.webp',
+            'scope-review-test', 'scope-review-bulk-' || n, 'Bulk',
+            '2025-01-01'::timestamptz + n * interval '1 second'
+        FROM generate_series(1, 105) n
+    `); err != nil {
+		t.Fatal(err)
+	}
+	recent, err = repository.ListRecentPhotos(ctx, []string{"scope-review-clients/smith"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 100 || recent[0].PhotoID != "scope-review-bulk-105" || recent[99].PhotoID != "scope-review-bulk-6" {
+		t.Fatalf("latest 100 = %#v", recent)
+	}
+
 }

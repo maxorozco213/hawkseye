@@ -174,7 +174,7 @@ run_local_manifest_check() {
     IMAGE_DIRECTORY=$photo_root \
     GENERATOR_STATE_DIRECTORY=$state_directory \
     GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories \
-      node --import tsx src/check-production-manifest.ts "${target_directories[@]}"
+      node --import tsx src/cli/check-production-manifest.ts "${target_directories[@]}"
   )
 }
 
@@ -184,7 +184,7 @@ run_append_publish_plan() {
     IMAGE_DIRECTORY=$photo_root \
     GENERATOR_STATE_DIRECTORY=$state_directory \
     GENERATOR_EXCLUDED_DIRECTORIES=$generator_excluded_directories \
-      node --import tsx src/plan-publish.ts "${target_directories[@]}"
+      node --import tsx src/cli/plan-publish.ts "${target_directories[@]}"
   )
 }
 

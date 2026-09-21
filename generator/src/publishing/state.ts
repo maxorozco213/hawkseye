@@ -5,7 +5,7 @@ import type {
   GeneratorDirectoryState,
   GeneratorPhotoState,
   GeneratorState,
-} from './types.js'
+} from '../shared/types.js'
 
 export function emptyState(): GeneratorState {
   return {

@@ -64,6 +64,26 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		})
 	})
 
+	mux.HandleFunc("GET /api/v1/portfolio/recents", func(w http.ResponseWriter, r *http.Request) {
+		principal, scoped := scopedPrincipal(requestPrincipal(r))
+		var albums []string
+		if scoped {
+			albums = principal.albumPaths()
+			if albums == nil {
+				albums = []string{}
+			}
+		}
+		photos, err := catalog.ListRecentPhotos(r.Context(), albums)
+		if err != nil {
+			writePortfolioAPIError(w, logger, err)
+			return
+		}
+		if scoped {
+			photos = sanitizeScopedPhotos(photos, principal)
+		}
+		writeJSON(w, http.StatusOK, portfolioPageFromPhotos(photos, 1, 100))
+	})
+
 	mux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, r *http.Request) {
 		var albums []models.CatalogAlbum
 		var err error

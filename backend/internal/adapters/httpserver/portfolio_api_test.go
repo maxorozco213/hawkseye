@@ -131,11 +131,11 @@ func TestPortfolioAPIHomeReturnsAnArrayWhenThereAreNoFeaturedPhotos(t *testing.T
 	}
 }
 
-func TestPortfolioAPIHomeUsesConfiguredSourcePathOrder(t *testing.T) {
+func TestPortfolioAPIHomeUsesCaptureDateOrder(t *testing.T) {
 	catalog := &portfolioCatalogFixture{
 		photos: []models.CatalogPhoto{
-			{SourcePath: "Walla Walla, WA/20250510-DSC09872.jpg", Alt: "Walla Walla"},
-			{SourcePath: "portraits/person.jpg", Alt: "Portrait"},
+			{SourcePath: "Walla Walla, WA/20250510-DSC09872.jpg", Alt: "Walla Walla", CapturedAt: "2026-06-01T00:00:00Z"},
+			{SourcePath: "portraits/person.jpg", Alt: "Portrait", CapturedAt: "2025-01-01T00:00:00Z"},
 		},
 		settings: models.SiteSettings{
 			FeaturedTitle:    "Featured",
@@ -157,8 +157,8 @@ func TestPortfolioAPIHomeUsesConfiguredSourcePathOrder(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(payload.Photos) != 2 || payload.Photos[0].SourcePath != "portraits/person.jpg" || payload.Photos[1].SourcePath != "Walla Walla, WA/20250510-DSC09872.jpg" {
-		t.Fatalf("photos = %#v, want configured source-path order", payload.Photos)
+	if len(payload.Photos) != 2 || payload.Photos[1].SourcePath != "portraits/person.jpg" || payload.Photos[0].SourcePath != "Walla Walla, WA/20250510-DSC09872.jpg" {
+		t.Fatalf("photos = %#v, want newest capture date first", payload.Photos)
 	}
 }
 

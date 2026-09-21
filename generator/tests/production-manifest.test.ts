@@ -17,7 +17,7 @@ import {
   requireManifestRevision,
   refreshProductionManifest,
   type ProductionManifest,
-} from '../src/production-manifest.js'
+} from '../src/publishing/production-manifest.js'
 
 const temporaryDirectories: string[] = []
 const execFileAsync = promisify(execFile)
@@ -276,7 +276,7 @@ describe('production manifest inventory', () => {
       const result = await execFileAsync(process.execPath, [
         '--import',
         'tsx',
-        'src/sync-production-manifest.ts',
+        'src/cli/sync-production-manifest.ts',
       ], {
         cwd: generatorDirectory,
         env: {
@@ -320,7 +320,7 @@ describe('production manifest inventory', () => {
       await expect(execFileAsync(process.execPath, [
         '--import',
         'tsx',
-        'src/sync-production-manifest.ts',
+        'src/cli/sync-production-manifest.ts',
       ], {
         cwd: generatorDirectory,
         env: {
@@ -361,7 +361,7 @@ describe('production manifest inventory', () => {
       await expect(execFileAsync(process.execPath, [
         '--import',
         'tsx',
-        'src/sync-production-manifest.ts',
+        'src/cli/sync-production-manifest.ts',
       ], {
         cwd: generatorDirectory,
         env: {

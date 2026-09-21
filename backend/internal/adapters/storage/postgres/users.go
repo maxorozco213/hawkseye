@@ -73,3 +73,7 @@ func (n *Noop) SiteSettings(context.Context) (users.SiteSettings, error) {
 func (n *Noop) LookupMedia(context.Context, string, string) (users.Media, error) {
 	return users.Media{}, users.ErrNotFound
 }
+
+func (n *Noop) ListRecentPhotos(context.Context, []string) ([]users.CatalogPhoto, error) {
+	return []users.CatalogPhoto{}, nil
+}

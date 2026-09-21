@@ -1,12 +1,12 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseExcludedDirectories } from './exclusions.js'
+import { parseExcludedDirectories } from '../library/exclusions.js'
 import {
   formatInventorySummary,
   inventoryAgainstManifest,
   loadProductionManifest,
   requireManifestRevision,
-} from './production-manifest.js'
+} from '../publishing/production-manifest.js'
 
 async function main() {
   const imageDirectory = process.env.IMAGE_DIRECTORY?.trim()

@@ -2,7 +2,9 @@ package httpserver
 
 import (
 	"context"
+	"sort"
 	"strings"
+	"time"
 
 	"photo-portfolio/auth/internal/core/models"
 )
@@ -112,6 +114,14 @@ func (f portfolioCatalogFixture) ListFeaturedPhotos(_ context.Context) ([]models
 			photos = append(photos, photo)
 		}
 	}
+	sort.SliceStable(photos, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339, photos[i].CapturedAt)
+		b, _ := time.Parse(time.RFC3339, photos[j].CapturedAt)
+		if a.Equal(b) {
+			return photos[i].ID > photos[j].ID
+		}
+		return a.After(b)
+	})
 	return photos, nil
 }
 func (f portfolioCatalogFixture) SearchPhotos(_ context.Context, query string) ([]models.CatalogPhoto, error) {
@@ -178,3 +188,11 @@ type testLogger struct{}
 
 func (testLogger) Debug(string, ...any) {}
 func (testLogger) Warn(string, ...any)  {}
+
+func (f portfolioCatalogFixture) ListRecentPhotos(_ context.Context, albums []string) ([]models.CatalogPhoto, error) {
+	photos := f.photos
+	if albums != nil {
+		photos = filterFixturePhotos(photos, fixturePrincipal(albums))
+	}
+	return photoPage(photos, 100, 0), nil
+}

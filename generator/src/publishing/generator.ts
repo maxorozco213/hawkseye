@@ -4,9 +4,9 @@ import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join, relative as pathRelative, sep } from 'node:path'
 import sharp from 'sharp'
 import { BackendClient, type PublishSettings } from './backend-client.js'
-import { readFeaturedConfig, selectKnownFeaturedPaths } from './featured.js'
-import { parseExcludedDirectories, pathIsExcluded } from './exclusions.js'
-import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from './logger.js'
+import { readFeaturedConfig, selectKnownFeaturedPaths } from '../library/featured.js'
+import { parseExcludedDirectories, pathIsExcluded } from '../library/exclusions.js'
+import { createLogger, errorFields, parseLogLevel, type GeneratorLogger } from '../shared/logger.js'
 import {
   directoryPath,
   directorySignature,
@@ -17,7 +17,7 @@ import {
   snapshotDirectory,
   snapshotDirectories,
   type DirectorySnapshot,
-} from './scanner.js'
+} from '../library/scanner.js'
 import { emptyState, loadState, saveState } from './state.js'
 import {
   manifestEntries,
@@ -35,7 +35,7 @@ import type {
   GeneratorDirectoryState,
   GeneratorPhotoState,
   GeneratorState,
-} from './types.js'
+} from '../shared/types.js'
 
 interface ScopePlan {
   scopePath: string

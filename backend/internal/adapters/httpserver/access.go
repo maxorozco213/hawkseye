@@ -331,6 +331,7 @@ func scopedPortfolioRoute(r *http.Request, principal accessPrincipal) bool {
 			strings.HasPrefix(r.URL.Path, "/media/thumbnail/")
 	}
 	return r.URL.Path == "/api/v1/portfolio/home" ||
+		r.URL.Path == "/api/v1/portfolio/recents" ||
 		r.URL.Path == "/api/v1/portfolio/albums" ||
 		strings.HasPrefix(r.URL.Path, "/api/v1/portfolio/albums/") ||
 		r.URL.Path == "/api/v1/portfolio/search" ||

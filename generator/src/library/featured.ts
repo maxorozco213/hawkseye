@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
-import { errorFields, type GeneratorLogger } from './logger.js'
+import { errorFields, type GeneratorLogger } from '../shared/logger.js'
 import { supportedExtensions } from './scanner.js'
 
 export const featuredConfigFilename = 'featured.json'

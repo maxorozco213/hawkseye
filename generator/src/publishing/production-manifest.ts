@@ -1,8 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathIsExcluded } from './exclusions.js'
-import { discoverImages, relativePath } from './scanner.js'
-import type { CatalogManifest, CatalogManifestEntry, CatalogPhoto } from './types.js'
+import { pathIsExcluded } from '../library/exclusions.js'
+import { discoverImages, relativePath } from '../library/scanner.js'
+import type { CatalogManifest, CatalogManifestEntry, CatalogPhoto } from '../shared/types.js'
 
 export interface ProductionManifestV1 {
   version: 1

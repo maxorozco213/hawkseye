@@ -7,7 +7,7 @@ import type {
   GenerationPhotoPayload,
   GeneratorConfig,
   GenerationMode,
-} from './types.js'
+} from '../shared/types.js'
 
 export interface PublishSettings {
   title: string
