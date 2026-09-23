@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GalleryImage } from '../../../src/components/gallery/Gallery'
@@ -122,4 +122,25 @@ describe('Lightbox', () => {
 
       expect(onNext).toHaveBeenCalledOnce()
    })
+})
+
+it('hides idle controls and restores them on tap and image change', () => {
+   vi.useFakeTimers()
+   try {
+      const props = { images, currentIndex: 0, getThumbnailElement: () => null,
+         onClose: vi.fn(), onNext: vi.fn(), onPrev: vi.fn() }
+      const { rerender, unmount } = render(<Lightbox {...props} />)
+      const dialog = screen.getByRole('dialog')
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(dialog).toHaveClass('is-controls-hidden')
+      fireEvent.click(screen.getByAltText('First photo'))
+      expect(dialog).not.toHaveClass('is-controls-hidden')
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(dialog).toHaveClass('is-controls-hidden')
+      rerender(<Lightbox {...props} currentIndex={1} />)
+      expect(dialog).not.toHaveClass('is-controls-hidden')
+      unmount()
+   } finally {
+      vi.useRealTimers()
+   }
 })
