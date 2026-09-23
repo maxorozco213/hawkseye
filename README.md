@@ -42,21 +42,22 @@ remains installed but stopped.
 | Cloudflare Tunnel           | Public production ingress                     |
 | `rsync`                     | Optional watch-mode import transfer           |
 
-Create an ignored root `.env`. Production requires explicit values for every
-core variable. Local Compose supplies the listed defaults.
+Local development runs without an `.env` file. Compose supplies development
+credentials, including the site password `local`. Use an ignored root `.env`
+to override defaults. Production requires explicit values for every core variable.
 
 | Core variable          | Local default     | Purpose                              |
 | ---------------------- | ----------------- | ------------------------------------ |
 | `POSTGRES_USER`        | `photo_portfolio` | Database user                        |
-| `POSTGRES_PASSWORD`    | Required          | Database password                    |
+| `POSTGRES_PASSWORD`    | `local` | Database password                    |
 | `POSTGRES_DB`          | `photo_portfolio` | Database name                        |
-| `SITE_PASSWORD`        | Required          | Owner and publisher credential       |
-| `ACCESS_COOKIE_SECRET` | Required          | Stable cookie secret; 32+ characters |
-| `GARAGE_ACCESS_KEY`    | Required          | Garage S3 access key                 |
-| `GARAGE_SECRET_KEY`    | Required          | Garage S3 secret                     |
-| `GARAGE_RPC_SECRET`    | Required          | Garage RPC secret; 64 hex characters |
-| `GARAGE_ADMIN_TOKEN`   | Required          | Garage administration token          |
-| `GARAGE_METRICS_TOKEN` | Required          | Garage metrics token                 |
+| `SITE_PASSWORD`        | `local` | Owner and publisher credential       |
+| `ACCESS_COOKIE_SECRET` | Fixed dev value | Stable cookie secret; 32+ characters |
+| `GARAGE_ACCESS_KEY`    | Fixed dev value | Garage S3 access key                 |
+| `GARAGE_SECRET_KEY`    | Fixed dev value | Garage S3 secret                     |
+| `GARAGE_RPC_SECRET`    | Fixed dev value | Garage RPC secret; 64 hex characters |
+| `GARAGE_ADMIN_TOKEN`   | Fixed dev value | Garage administration token          |
+| `GARAGE_METRICS_TOKEN` | Fixed dev value | Garage metrics token                 |
 
 Important production variables:
 
@@ -77,7 +78,7 @@ Important production variables:
 CI injects the three image values. Manual deployments must set them in `.env`
 or the shell environment.
 
-Generate separate values for every secret. `openssl rand -hex 32` creates a
+For production, generate separate values for every secret. `openssl rand -hex 32` creates a
 suitable cookie secret. Never commit `.env` or `config/album-access.json`.
 
 ## Development
@@ -95,7 +96,7 @@ mkdir -p imports config
 | Garage S3 API               | `127.0.0.1:3900`                |
 | pgAdmin (`uploads` profile) | `http://localhost:5454`         |
 
-Use `SITE_PASSWORD` at `/access/login`. The generator reconciles `./imports`,
+Log in with `local` at `/access/login` (or your overridden `SITE_PASSWORD`). The generator reconciles `./imports`,
 stores progress in `generator_state`, and watches for stable changes.
 
 Readiness is available without login at `/healthz` through the frontend and
@@ -269,8 +270,11 @@ generation, so keep it across restarts; deleting it forces a full reconciliation
 ## Import format
 
 Folders become hierarchical albums, including a folder named `featured`. The
-home page selection is the ordered list in the local-only `featured.json` file
-at the import root:
+home page selection comes from the local-only `featured.json` file at the import
+root. Selected photos appear newest capture date first, regardless of configuration
+order; photos without capture dates appear last. The `/recents/` page shows the
+last 100 photos first published to the catalog, newest first, across all accessible
+albums. Updating existing photos does not change their first-publication time:
 
 ```text
 imports/

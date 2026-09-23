@@ -5,6 +5,11 @@ import node from '@astrojs/node';
 import react from '@astrojs/react';
 
 const apiProxy = {
+  // Match production Nginx: preserve encoded object keys before Astro routing.
+  '/media': {
+    target: process.env.API_PROXY_TARGET ?? 'http://localhost:4000',
+    changeOrigin: true,
+  },
   '/api': {
     target: process.env.API_PROXY_TARGET ?? 'http://localhost:4000',
     changeOrigin: true,

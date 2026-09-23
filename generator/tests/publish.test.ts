@@ -4,7 +4,7 @@ import {
   cleanTargets,
   formatUploadedPhotoSummary,
   missingCatalogPaths,
-} from '../src/publish.js'
+} from '../src/cli/publish.js'
 
 describe('local publisher safety', () => {
   it('keeps only unique explicit scopes', () => {

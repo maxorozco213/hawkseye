@@ -16,6 +16,7 @@ interface LightboxProps {
 }
 
 const TRANSITION_DURATION = 360;
+const CONTROLS_HIDE_DELAY = 3000;
 
 function invertedTransform(source: DOMRect, target: DOMRect) {
 	return `translate(${source.left - target.left}px, ${source.top - target.top}px) scale(${source.width / target.width}, ${source.height / target.height})`;
@@ -36,6 +37,19 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 	const closeTimerRef = useRef<number | null>(null);
 	const touchStartRef = useRef<{ x: number; y: number; } | null>(null);
 	const touchMoveRef = useRef<{ x: number; y: number; } | null>(null);
+
+	const [controlsHidden, setControlsHidden] = useState(false);
+	const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const showControls = useCallback(() => {
+		setControlsHidden(false);
+		clearTimeout(controlsTimerRef.current);
+		controlsTimerRef.current = setTimeout(() => setControlsHidden(true), CONTROLS_HIDE_DELAY);
+	}, []);
+
+	useEffect(() => {
+		showControls();
+		return () => clearTimeout(controlsTimerRef.current);
+	}, [currentIndex, showControls]);
 
 	const currentImage = images[currentIndex];
 	const isLoading = loadedSrc !== currentImage.src;
@@ -287,7 +301,9 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 
 	return (
 		<div
-			className={`lightbox ${isVisible ? 'is-open' : ''}`}
+			className={`lightbox ${isVisible ? 'is-open' : ''} ${controlsHidden ? 'is-controls-hidden' : ''}`}
+			onClickCapture={showControls}
+			onFocusCapture={showControls}
 			role="dialog"
 			aria-modal="true"
 			aria-label="Image lightbox"

@@ -1,8 +1,8 @@
 import chokidar from 'chokidar'
 import { relative, sep } from 'node:path'
-import { configFromEnvironment, PhotoGenerator } from './generator.js'
-import { createLogger, errorFields } from './logger.js'
-import { directoryPath } from './scanner.js'
+import { configFromEnvironment, PhotoGenerator } from '../publishing/generator.js'
+import { createLogger, errorFields } from '../shared/logger.js'
+import { directoryPath } from '../library/scanner.js'
 
 const config = configFromEnvironment()
 const logger = createLogger(config.logLevel)

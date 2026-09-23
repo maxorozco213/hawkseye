@@ -293,6 +293,7 @@ func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
 		"GET /api/v1/portfolio/home",
 		"GET /api/v1/portfolio/albums",
 		"GET /api/v1/portfolio/search",
+		"GET /api/v1/portfolio/recents",
 		"GET /media/original/photo.jpg",
 	} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, _ *http.Request) {
@@ -311,7 +312,7 @@ func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
 			t.Errorf("GET %s status = %d, want 200", target, response.Code)
 		}
 	}
-	for _, target := range []string{"/api/v1/portfolio/albums", "/api/v1/portfolio/search", "/api/photos"} {
+	for _, target := range []string{"/api/v1/portfolio/recents", "/api/v1/portfolio/albums", "/api/v1/portfolio/search", "/api/photos"} {
 		request := httptest.NewRequest(http.MethodGet, target, nil)
 		request.AddCookie(cookie)
 		response := httptest.NewRecorder()
@@ -381,6 +382,7 @@ func TestAccessControlRejectsShortCookieSecret(t *testing.T) {
 
 func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
 	allowed := []string{
+		"/api/v1/portfolio/recents",
 		"/api/v1/portfolio/home",
 		"/api/v1/portfolio/albums",
 		"/api/v1/portfolio/albums/clients/smith",

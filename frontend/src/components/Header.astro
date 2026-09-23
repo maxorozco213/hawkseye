@@ -54,6 +54,15 @@ const siteName = 'Maximilian Hawk Orozco'
                   Home
                </a>
                <a
+                  href="/recents/"
+                  class:list={[
+                     'site-header__link',
+                     { 'is-active': currentPath.startsWith('/recents') },
+                  ]}
+               >
+                  Recents
+               </a>
+               <a
                   href="/albums/"
                   class:list={[
                      'site-header__link',

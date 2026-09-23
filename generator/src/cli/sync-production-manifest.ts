@@ -1,5 +1,5 @@
-import { BackendClient } from './backend-client.js'
-import { refreshProductionManifest } from './production-manifest.js'
+import { BackendClient } from '../publishing/backend-client.js'
+import { refreshProductionManifest } from '../publishing/production-manifest.js'
 
 async function main() {
   const sitePassword = process.env.SITE_PASSWORD?.trim()

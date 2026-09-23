@@ -291,6 +291,23 @@ func (r *Repository) listPhotos(ctx context.Context, where string, args []any) (
 }
 
 func (r *Repository) listPhotosPage(ctx context.Context, where string, args []any, limit, offset int) ([]models.CatalogPhoto, error) {
+	return r.listPhotosPageOrdered(ctx, where, args, limit, offset, "p.captured_at DESC NULLS LAST, p.id DESC")
+}
+
+func (r *Repository) ListRecentPhotos(ctx context.Context, albums []string) ([]models.CatalogPhoto, error) {
+	var where string
+	var args []any
+	if albums != nil {
+		var err error
+		where, args, err = scopedPhotoFilter(albums)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return r.listPhotosPageOrdered(ctx, where, args, 100, 0, "p.created_at DESC, p.id DESC")
+}
+
+func (r *Repository) listPhotosPageOrdered(ctx context.Context, where string, args []any, limit, offset int, order string) ([]models.CatalogPhoto, error) {
 	query := `
 		SELECT
 			p.id, p.photo_id, p.storage_key, p.source_path, p.filesystem_album_path, p.original_key,
@@ -306,7 +323,7 @@ func (r *Repository) listPhotosPage(ctx context.Context, where string, args []an
 	if where != "" {
 		query += " WHERE " + where
 	}
-	query += " ORDER BY p.captured_at DESC NULLS LAST, p.id DESC"
+	query += " ORDER BY " + order
 	queryArgs := append([]any(nil), args...)
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(queryArgs)+1, len(queryArgs)+2)

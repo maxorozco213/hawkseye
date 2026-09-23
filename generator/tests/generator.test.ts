@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
-import { BackendClient, type PublishSettings } from '../src/backend-client.js'
-import { PhotoGenerator } from '../src/generator.js'
-import type { ProductionManifest, ProductionManifestV2 } from '../src/production-manifest.js'
-import { sourceFingerprint } from '../src/scanner.js'
-import type { CatalogPhoto, GeneratorConfig } from '../src/types.js'
+import { BackendClient, type PublishSettings } from '../src/publishing/backend-client.js'
+import { PhotoGenerator } from '../src/publishing/generator.js'
+import type { ProductionManifest, ProductionManifestV2 } from '../src/publishing/production-manifest.js'
+import { sourceFingerprint } from '../src/library/scanner.js'
+import type { CatalogPhoto, GeneratorConfig } from '../src/shared/types.js'
 
 interface BackendCounters {
   leaseAcquisitions: number

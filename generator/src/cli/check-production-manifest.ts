@@ -3,8 +3,8 @@ import {
   inventoryAgainstManifest,
   loadProductionManifest,
   type ProductionManifest,
-} from './production-manifest.js'
-import { parseExcludedDirectories } from './exclusions.js'
+} from '../publishing/production-manifest.js'
+import { parseExcludedDirectories } from '../library/exclusions.js'
 
 async function printUnknownInventory(
   photoRoot: string,

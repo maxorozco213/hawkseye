@@ -1,11 +1,11 @@
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BackendClient } from './backend-client.js'
-import { configFromEnvironment, PhotoGenerator, type DeltaPublishMode } from './generator.js'
-import { pathIsExcluded } from './exclusions.js'
-import { createLogger, errorFields } from './logger.js'
-import { loadProductionManifest } from './production-manifest.js'
+import { BackendClient } from '../publishing/backend-client.js'
+import { configFromEnvironment, PhotoGenerator, type DeltaPublishMode } from '../publishing/generator.js'
+import { pathIsExcluded } from '../library/exclusions.js'
+import { createLogger, errorFields } from '../shared/logger.js'
+import { loadProductionManifest } from '../publishing/production-manifest.js'
 
 export function cleanTargets(values: string[]) {
   const targets = [...new Set(values.map((value) => value.trim()).filter(Boolean))]

@@ -5,11 +5,11 @@
   "type": "module",
   "packageManager": "pnpm@9.12.0",
   "scripts": {
-    "start": "tsx src/index.ts",
-    "dev": "tsx src/index.ts",
-    "publish": "node --import tsx src/publish.ts",
-    "publish-featured": "node --import tsx src/publish-featured.ts",
-    "sync-manifest": "node --import tsx src/sync-production-manifest.ts",
+    "start": "tsx src/cli/watch.ts",
+    "dev": "tsx src/cli/watch.ts",
+    "publish": "node --import tsx src/cli/publish.ts",
+    "publish-featured": "node --import tsx src/cli/publish-featured.ts",
+    "sync-manifest": "node --import tsx src/cli/sync-production-manifest.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

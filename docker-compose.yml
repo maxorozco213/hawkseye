@@ -1,3 +1,4 @@
+# Local development defaults; override with .env or environment variables.
 name: photo-portfolio-dev
 
 services:
@@ -26,15 +27,15 @@ services:
       dockerfile: Dockerfile.dev
     environment:
       AUTH_HTTP_PORT: ${AUTH_HTTP_PORT:-4000}
-      AUTH_DATABASE_URL: postgres://${POSTGRES_USER:-photo_portfolio}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-photo_portfolio}?sslmode=disable
+      AUTH_DATABASE_URL: postgres://${POSTGRES_USER:-photo_portfolio}:${POSTGRES_PASSWORD:-local}@db:5432/${POSTGRES_DB:-photo_portfolio}?sslmode=disable
       AUTH_LOG_LEVEL: ${AUTH_LOG_LEVEL:-info}
       ALBUM_ACCESS_CONFIG: /config/album-access.json
-      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
-      ACCESS_COOKIE_SECRET: ${ACCESS_COOKIE_SECRET:?Set ACCESS_COOKIE_SECRET in .env}
+      SITE_PASSWORD: ${SITE_PASSWORD:-local}
+      ACCESS_COOKIE_SECRET: ${ACCESS_COOKIE_SECRET:-local-development-cookie-secret-0123456789}
       GARAGE_S3_ENDPOINT: ${GARAGE_S3_ENDPOINT:-http://garage:3900}
       GARAGE_S3_REGION: ${GARAGE_S3_REGION:-garage}
-      GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in .env}
-      GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in .env}
+      GARAGE_ACCESS_KEY: ${GARAGE_ACCESS_KEY:-GK0123456789abcdef01234567}
+      GARAGE_SECRET_KEY: ${GARAGE_SECRET_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       GARAGE_BUCKET: ${GARAGE_BUCKET:-photos}
       HOST_UID: ${HOST_UID:-1000}
       HOST_GID: ${HOST_GID:-1000}
@@ -70,7 +71,7 @@ services:
       IMAGE_DIRECTORY: /imports
       GENERATOR_BACKEND_URL: http://backend:4000
       GENERATOR_STATE_DIRECTORY: /state
-      SITE_PASSWORD: ${SITE_PASSWORD:?Set SITE_PASSWORD in .env}
+      SITE_PASSWORD: ${SITE_PASSWORD:-local}
       THUMBNAIL_VERSION: ${THUMBNAIL_VERSION:-sharp-webp-v1}
       GENERATOR_LOG_LEVEL: ${GENERATOR_LOG_LEVEL:-info}
       VIPS_NOVECTOR: "1"
@@ -108,7 +109,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-photo_portfolio}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local}
       POSTGRES_DB: ${POSTGRES_DB:-photo_portfolio}
     ports:
       - "127.0.0.1:5432:5432"
@@ -125,7 +126,7 @@ services:
     image: dpage/pgadmin4
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.invalid}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-local}
     ports:
       - "127.0.0.1:5454:80"
     depends_on:
@@ -142,12 +143,12 @@ services:
       - "127.0.0.1:3902:3902"
       - "127.0.0.1:3903:3903"
     environment:
-      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY in .env}
-      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY in .env}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_ACCESS_KEY:-GK0123456789abcdef01234567}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_SECRET_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       GARAGE_DEFAULT_BUCKET: ${GARAGE_BUCKET:-photos}
-      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET in .env}
-      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN in .env}
-      GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN:?Set GARAGE_METRICS_TOKEN in .env}
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-local-garage-admin-token}
+      GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN:-local-garage-metrics-token}
     volumes:
       - garage_data:/var/lib/garage
       - ./infra/garage/garage.toml:/etc/garage.toml:ro

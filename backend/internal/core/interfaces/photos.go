@@ -33,6 +33,9 @@ type PortfolioCatalog interface {
 	FindAlbum(ctx context.Context, path string) (models.CatalogAlbum, error)
 	ListAlbumChildren(ctx context.Context, path string) ([]models.CatalogAlbum, error)
 	ListAlbumPhotos(ctx context.Context, path string) ([]models.CatalogPhoto, error)
+	// ListRecentPhotos returns at most 100 photos by first publication, newest first.
+	// A nil albums slice allows all photos; an empty slice allows none.
+	ListRecentPhotos(ctx context.Context, albums []string) ([]models.CatalogPhoto, error)
 	ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPhoto, error)
 	SearchPhotos(ctx context.Context, query string) ([]models.CatalogPhoto, error)
 	SiteSettings(ctx context.Context) (models.SiteSettings, error)

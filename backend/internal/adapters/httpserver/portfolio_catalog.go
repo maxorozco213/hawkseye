@@ -91,3 +91,7 @@ func albumAncestors(albums []models.CatalogAlbum, albumPath string) ([]models.Ca
 	}
 	return ancestors, parent
 }
+
+func (emptyPortfolioCatalog) ListRecentPhotos(context.Context, []string) ([]models.CatalogPhoto, error) {
+	return []models.CatalogPhoto{}, nil
+}

@@ -1,0 +1,32 @@
+---
+import { Gallery } from '../components/gallery/Gallery'
+import Layout from '../layouts/Layout.astro'
+import { fetchPortfolio } from '../lib/portfolioServer'
+import { galleryImage } from '../lib/photoImages'
+import type { PhotoPage } from '../lib/portfolioTypes'
+
+const response = await fetchPortfolio(Astro, '/api/v1/portfolio/recents')
+if (response.status === 401) return Astro.redirect('/access/login')
+if (response.status === 403) return Astro.redirect('/')
+if (!response.ok) throw new Error(`portfolio recents: ${response.status}`)
+const page = await response.json() as PhotoPage
+const galleryImages = (page.photos ?? []).map(galleryImage)
+---
+
+<Layout title="Recents" description="The latest 100 photos added to the collection." currentPath="/recents/">
+   <main>
+      <header class="page-header">
+         <h1 class="page-header__title">Recents</h1>
+         <p class="page-header__description">The latest 100 photos added to the collection.</p>
+      </header>
+      {galleryImages.length > 0 ? (
+         <Gallery images={galleryImages} client:load />
+      ) : (
+         <div class="empty-state"><p>No photos uploaded yet.</p></div>
+      )}
+   </main>
+</Layout>
+
+<style>
+   @import '../styles/pages/index.css';
+</style>

@@ -255,25 +255,7 @@ func (r *Repository) ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPh
 	if err != nil {
 		return nil, err
 	}
-	bySourcePath := make(map[string]models.CatalogPhoto, len(photos))
-	for _, photo := range photos {
-		bySourcePath[photo.SourcePath] = photo
-	}
-	result := make([]models.CatalogPhoto, 0, len(settings.FeaturedPhotos))
-	seen := make(map[string]struct{}, len(settings.FeaturedPhotos))
-	for _, sourcePath := range settings.FeaturedPhotos {
-		if sourcePath == "" {
-			continue
-		}
-		if _, ok := seen[sourcePath]; ok {
-			continue
-		}
-		seen[sourcePath] = struct{}{}
-		if photo, ok := bySourcePath[sourcePath]; ok {
-			result = append(result, photo)
-		}
-	}
-	return result, nil
+	return photos, nil
 }
 
 func (r *Repository) SearchPhotos(ctx context.Context, query string) ([]models.CatalogPhoto, error) {

@@ -727,3 +727,25 @@ p {
     scroll-behavior: auto;
   }
 }
+
+/* Keep mobile photos unobstructed while idle; keyboard controls remain visible. */
+@media (max-width: 767px) {
+  .lightbox__close,
+  .lightbox__counter {
+    transition: opacity 200ms ease, background-color var(--transition-fast);
+  }
+
+  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__close,
+  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__nav,
+  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__counter {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .lightbox__close,
+  .lightbox__counter {
+    transition: none;
+  }
+}

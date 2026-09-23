@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createLogger, parseLogLevel } from '../src/logger.js'
+import { createLogger, parseLogLevel } from '../src/shared/logger.js'
 
 describe('generator logging', () => {
   it('parses the configured log level', () => {

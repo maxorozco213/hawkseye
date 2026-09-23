@@ -1,10 +1,10 @@
 import { stat } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { BackendClient, type PublishSettings } from './backend-client.js'
-import { readFeaturedConfig } from './featured.js'
-import { configFromEnvironment } from './generator.js'
-import { createLogger, errorFields, type GeneratorLogger } from './logger.js'
-import type { GeneratorConfig } from './types.js'
+import { BackendClient, type PublishSettings } from '../publishing/backend-client.js'
+import { readFeaturedConfig } from '../library/featured.js'
+import { configFromEnvironment } from '../publishing/generator.js'
+import { createLogger, errorFields, type GeneratorLogger } from '../shared/logger.js'
+import type { GeneratorConfig } from '../shared/types.js'
 
 export async function publishFeatured(
   config: GeneratorConfig,
