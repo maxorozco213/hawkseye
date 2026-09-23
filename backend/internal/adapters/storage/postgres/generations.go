@@ -23,7 +23,7 @@ func (r *Repository) BeginGeneration(ctx context.Context, generation models.Gene
 		SELECT status, fingerprint, COALESCE(scope_path, ''), generation_mode,
 			expected_catalog_revision, expected_deletions
 		FROM photo_generations WHERE id = $1
-	`).Scan(&previousStatus, &previousFingerprint, &previousScope, &previousMode, &previousRevision, &previousDeletions)
+	`, generation.ID).Scan(&previousStatus, &previousFingerprint, &previousScope, &previousMode, &previousRevision, &previousDeletions)
 	if statusErr != nil && statusErr != sql.ErrNoRows {
 		return fmt.Errorf("inspect generation %s: %w", generation.ID, statusErr)
 	}
