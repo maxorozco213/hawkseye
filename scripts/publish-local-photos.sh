@@ -356,10 +356,6 @@ if [[ "$action" == "--ui" ]]; then
       exit 1
     fi
   done
-  if [[ ! -x "$project_directory/infra/publisher-ui/node_modules/.bin/tsx" ]]; then
-    echo "Publisher UI dependencies are missing. Run: pnpm --dir infra/publisher-ui install --frozen-lockfile" >&2
-    exit 1
-  fi
   set_generator_excluded_directories
   printf -v publisher_included_directories '%s\n' "${target_directories[@]}"
   publisher_included_directories=${publisher_included_directories%$'\n'}
