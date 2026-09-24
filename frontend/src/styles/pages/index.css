@@ -1,3 +1,8 @@
+.page-header {
+  position: relative;
+  top: 16px;
+}
+
 .empty-state {
   text-align: center;
   padding: var(--space-3xl) var(--space-lg);
@@ -10,4 +15,3 @@
   border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
 }
-
