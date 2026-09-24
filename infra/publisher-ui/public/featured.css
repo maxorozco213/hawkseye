@@ -114,7 +114,7 @@
 
 #publisher.active {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.65fr);
+  grid-template-columns: 1fr;
   gap: 1.5rem;
   align-items: start;
   padding-block: 1.5rem;
@@ -166,14 +166,13 @@
 }
 
 #publisher .console {
-  position: sticky;
-  top: 1.5rem;
+  position: static;
   margin: 0;
 }
 
 #publisher .console pre {
-  min-height: calc(100dvh - 285px);
-  max-height: calc(100dvh - 285px);
+  min-height: 340px;
+  max-height: 50dvh;
 }
 
 @media (min-width: 1700px) {
@@ -191,14 +190,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  #publisher .console {
-    position: static;
-  }
-
-  #publisher .console pre {
-    min-height: 340px;
-    max-height: 55dvh;
-  }
 }
 
 @media (max-width: 650px) {
