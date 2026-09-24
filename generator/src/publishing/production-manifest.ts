@@ -2,73 +2,29 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathIsExcluded } from '../library/exclusions.js'
 import { discoverImages, relativePath } from '../library/scanner.js'
-import type { CatalogManifest, CatalogManifestEntry, CatalogPhoto } from '../shared/types.js'
+import type { CatalogManifest, CatalogPhoto } from '../shared/types.js'
+import { manifestFilename } from './production-manifest/constants.js'
+import {
+  formatInventorySummary,
+  isProductionManifestEntry,
+  validateSourcePath,
+} from './production-manifest/helpers.js'
+import type {
+  ProductionManifest,
+  ProductionManifestEntry,
+  ProductionManifestV1,
+  ProductionManifestV2,
+  TargetInventory,
+} from './production-manifest/types.js'
 
-export interface ProductionManifestV1 {
-  version: 1
-  source: 'production-catalog'
-  syncedAt: string
-  sourcePaths: string[]
-}
-
-export interface ProductionManifestEntry extends CatalogManifestEntry {
-  sourcePath: string
-  originalKey: string
-  thumbnailKey: string
-  fingerprint: string
-  thumbnailVersion: string
-}
-
-export interface ProductionManifestV2 {
-  version: 2
-  source: 'production-catalog'
-  syncedAt: string
-  revision: number
-  entries: ProductionManifestEntry[]
-}
-
-export type ProductionManifest = ProductionManifestV1 | ProductionManifestV2
-
-export interface TargetInventory {
-  target: string
-  localPhotos: number
-  newPhotos: number
-  productionRemovals: number
-}
-
-export function formatInventorySummary(
-  manifest: ProductionManifest,
-  inventory: TargetInventory[],
-): string[] {
-  const lines = [`Production manifest synced: ${manifest.syncedAt}`]
-  let localPhotos = 0
-  let newPhotos = 0
-  let productionRemovals = 0
-  for (const target of inventory) {
-    localPhotos += target.localPhotos
-    newPhotos += target.newPhotos
-    productionRemovals += target.productionRemovals
-    const removalLabel = `${target.productionRemovals} production removal${target.productionRemovals === 1 ? '' : 's'}`
-    lines.push(`  ${target.target}: ${target.localPhotos} local, ${target.newPhotos} new, ${removalLabel}`)
-  }
-  const removalLabel = `${productionRemovals} production removal${productionRemovals === 1 ? '' : 's'}`
-  lines.push(`  Total: ${localPhotos} local, ${newPhotos} new, ${removalLabel}`)
-  return lines
-}
-
-const manifestFilename = 'production-manifest.json'
-
-function validateSourcePath(sourcePath: string) {
-  const segments = sourcePath.split('/')
-  if (
-    sourcePath.startsWith('/') ||
-    sourcePath.includes('\\') ||
-    sourcePath.includes('\0') ||
-    segments.some((segment) => segment === '' || segment === '.' || segment === '..')
-  ) {
-    throw new Error(`invalid production catalog source path: ${sourcePath}`)
-  }
-}
+export { formatInventorySummary } from './production-manifest/helpers.js'
+export type {
+  ProductionManifest,
+  ProductionManifestEntry,
+  ProductionManifestV1,
+  ProductionManifestV2,
+  TargetInventory,
+} from './production-manifest/types.js'
 
 export function manifestSourcePaths(manifest: ProductionManifest): string[] {
   return manifest.version === 1
@@ -227,14 +183,4 @@ export async function inventoryAgainstManifest(
   }
 
   return inventory
-}
-
-function isProductionManifestEntry(value: unknown): value is ProductionManifestEntry {
-  if (!value || typeof value !== 'object') return false
-  const entry = value as Record<string, unknown>
-  return typeof entry.sourcePath === 'string'
-    && typeof entry.originalKey === 'string'
-    && typeof entry.thumbnailKey === 'string'
-    && typeof entry.fingerprint === 'string'
-    && typeof entry.thumbnailVersion === 'string'
 }

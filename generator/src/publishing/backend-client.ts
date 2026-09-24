@@ -8,47 +8,16 @@ import type {
   GeneratorConfig,
   GenerationMode,
 } from '../shared/types.js'
+import {
+  publicationLeaseHeader,
+  publicationLeaseReleaseAttempts,
+  publicationLeaseRenewalMilliseconds,
+  publicationLeaseRequestTimeoutMilliseconds,
+} from './backend-client/constants.js'
+import { isCatalogManifest, isCatalogPhoto } from './backend-client/helpers.js'
+import type { PublicationLease, PublishSettings } from './backend-client/types.js'
 
-export interface PublishSettings {
-  title: string
-  subtitle: string
-  photos: string[]
-}
-
-interface PublicationLease {
-  token: string
-  expiresAt: string
-}
-
-const publicationLeaseHeader = 'X-Photo-Publication-Lease'
-const publicationLeaseRenewalMilliseconds = 30_000
-const publicationLeaseRequestTimeoutMilliseconds = 5_000
-const publicationLeaseReleaseAttempts = 3
-
-function isCatalogPhoto(value: unknown): value is CatalogPhoto {
-  if (!value || typeof value !== 'object') return false
-  const photo = value as Record<string, unknown>
-  return typeof photo.key === 'string' && (
-    photo.sourcePath === undefined || typeof photo.sourcePath === 'string'
-  )
-}
-
-function isCatalogManifestEntry(value: unknown): value is CatalogManifest['photos'][number] {
-  if (!value || typeof value !== 'object') return false
-  const entry = value as Record<string, unknown>
-  if (typeof entry.sourcePath !== 'string' || entry.sourcePath === '') return false
-  return ['originalKey', 'thumbnailKey', 'fingerprint', 'thumbnailVersion']
-    .every((field) => entry[field] === undefined || typeof entry[field] === 'string')
-}
-
-function isCatalogManifest(value: unknown): value is CatalogManifest {
-  if (!value || typeof value !== 'object') return false
-  const manifest = value as Record<string, unknown>
-  return Number.isSafeInteger(manifest.revision)
-    && Number(manifest.revision) >= 1
-    && Array.isArray(manifest.photos)
-    && manifest.photos.every(isCatalogManifestEntry)
-}
+export type { PublishSettings } from './backend-client/types.js'
 
 export class BackendClient {
   private readonly baseURL: string
