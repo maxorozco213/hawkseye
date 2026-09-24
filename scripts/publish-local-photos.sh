@@ -50,13 +50,14 @@ on_exit() {
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/publish-local-photos.sh [--check|--publish|--full-sync|--publish-featured|--sync-manifest]
+  ./scripts/publish-local-photos.sh [--check|--publish|--full-sync|--publish-featured|--refresh-metadata|--sync-manifest]
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
   ./scripts/publish-local-photos.sh --exclude SUBFOLDER [SUBFOLDER...]
 
   --check          Offline inventory compared with the cached production manifest (default).
   --publish        Append only new photos; stays connection-free when there are none.
   --full-sync      Authoritatively add, update, and remove photos in production.
+  --refresh-metadata  Refresh production EXIF metadata once; resume safely on retry.
   --publish-featured  Force the local featured.json selection onto the homepage.
   --sync-manifest  Refresh the manifest, then compare it with local photos.
   --add            Persist additional top-level folders locally without publishing.
@@ -212,7 +213,7 @@ print_refreshed_local_comparison() {
 
 action=${1:---check}
 case "$action" in
-  --check|--publish|--full-sync|--publish-featured|--sync-manifest)
+  --check|--publish|--full-sync|--publish-featured|--refresh-metadata|--sync-manifest)
     if [[ "$#" -gt 1 ]]; then
       usage >&2
       exit 2
@@ -342,12 +343,12 @@ if [[ ! -x "$project_directory/generator/node_modules/.bin/tsx" ]]; then
   echo "Generator dependencies are missing. Run: cd generator && pnpm install --frozen-lockfile" >&2
   exit 1
 fi
-if [[ "$action" == "--publish-featured" ]]; then
+if [[ "$action" == "--publish-featured" || "$action" == "--refresh-metadata" ]]; then
   if [[ ! -d "$photo_root" ]]; then
     echo "Windows photo root is unavailable in WSL: $photo_root" >&2
     exit 1
   fi
-  echo "Local featured publication preflight"
+  echo "Local ${action#--} preflight"
   echo "  Mode: $action"
   echo "  Photo root: $photo_root"
   if [[ "${#excluded_directories[@]}" -eq 0 ]]; then
@@ -361,7 +362,7 @@ if [[ "$action" == "--publish-featured" ]]; then
   set_generator_excluded_directories
 fi
 
-if [[ "$action" != "--sync-manifest" && "$action" != "--publish-featured" ]]; then
+if [[ "$action" != "--sync-manifest" && "$action" != "--publish-featured" && "$action" != "--refresh-metadata" ]]; then
   if ! command -v find >/dev/null 2>&1; then
     echo "Required command is missing: find" >&2
     exit 1
@@ -514,6 +515,13 @@ if [[ "$action" == "--sync-manifest" ]]; then
   pnpm --dir "$project_directory/generator" run sync-manifest
   echo "Local production manifest refreshed."
   print_refreshed_local_comparison
+  exit 0
+fi
+
+if [[ "$action" == "--refresh-metadata" ]]; then
+  export IMAGE_DIRECTORY=$photo_root
+  pnpm --dir "$project_directory/generator" run refresh-metadata
+  pnpm --dir "$project_directory/generator" run sync-manifest
   exit 0
 fi
 

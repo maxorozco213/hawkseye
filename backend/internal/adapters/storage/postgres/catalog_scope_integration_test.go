@@ -144,8 +144,8 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recent) != 3 || recent[0].PhotoID != "scope-review-two" || recent[1].PhotoID != "scope-review-nested" || recent[2].PhotoID != "scope-review-one" {
-		t.Fatalf("recent photos = %#v, want publication date order with ID tie breaker", recent)
+	if len(recent) != 3 || recent[0].PhotoID != "scope-review-one" || recent[1].PhotoID != "scope-review-two" || recent[2].PhotoID != "scope-review-nested" {
+		t.Fatalf("recent photos = %#v, want capture date order with undated photos last", recent)
 	}
 	empty, err := repository.ListRecentPhotos(ctx, []string{})
 	if err != nil || len(empty) != 0 {
@@ -154,12 +154,12 @@ func TestScopedCatalogQueriesAgainstPostgres(t *testing.T) {
 	// Flood a permitted subtree to verify the database limit across albums.
 	if _, err := repository.db.ExecContext(ctx, `
         INSERT INTO photos (storage_key, source_path, filesystem_album_path, original_key,
-            thumbnail_key, generation_id, photo_id, title, created_at)
+            thumbnail_key, generation_id, photo_id, title, captured_at)
         SELECT 'scope-review-bulk-' || n, 'ScopeReviewBulk/' || n || '.jpg',
             CASE WHEN n % 2 = 0 THEN 'scope-review-clients/smith' ELSE 'scope-review-clients/smith/nested' END,
             'scope-review-bulk-' || n, 'scope-review-bulk-' || n || '.webp',
             'scope-review-test', 'scope-review-bulk-' || n, 'Bulk',
-            '2025-01-01'::timestamptz + n * interval '1 second'
+            '2030-01-01'::timestamptz + n * interval '1 second'
         FROM generate_series(1, 105) n
     `); err != nil {
 		t.Fatal(err)

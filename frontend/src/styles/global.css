@@ -613,9 +613,9 @@ p {
   }
 }
 
-.lightbox__counter {
+.lightbox__counter,
+.lightbox__album {
   position: absolute;
-  bottom: max(var(--space-sm), env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   font-size: var(--font-size-sm);
@@ -623,6 +623,15 @@ p {
   background-color: rgba(0, 0, 0, 0.5);
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
+  z-index: 10;
+  max-width: calc(100vw - 7rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightbox__counter {
+  bottom: max(var(--space-sm), env(safe-area-inset-bottom));
 }
 
 @media (min-width: 768px) {
@@ -728,24 +737,17 @@ p {
   }
 }
 
-/* Keep mobile photos unobstructed while idle; keyboard controls remain visible. */
-@media (max-width: 767px) {
-  .lightbox__close,
-  .lightbox__counter {
-    transition: opacity 200ms ease, background-color var(--transition-fast);
-  }
-
-  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__close,
-  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__nav,
-  .lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__counter {
-    opacity: 0;
-    pointer-events: none;
-  }
+/* Keep full photos unobstructed while idle; keyboard controls remain visible. */
+.lightbox__close,
+.lightbox__album,
+.lightbox__counter {
+  transition: opacity 200ms ease, background-color var(--transition-fast);
 }
 
-@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
-  .lightbox__close,
-  .lightbox__counter {
-    transition: none;
-  }
+.lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__close,
+.lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__nav,
+.lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__album,
+.lightbox.is-controls-hidden:not(:has(:focus-visible)) .lightbox__counter {
+  opacity: 0;
+  pointer-events: none;
 }

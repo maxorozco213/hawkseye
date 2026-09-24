@@ -56,6 +56,7 @@ publish-photos --check          # offline local/new/removal counts
 publish-photos --publish        # append only new photos
 publish-photos --full-sync      # authoritative add/update/remove
 publish-photos --publish-featured # force the local featured.json selection
+publish-photos --refresh-metadata # one-time EXIF refresh for the production catalog
 publish-photos --add Oregon     # persist another top-level folder
 publish-photos --exclude Travel/Private
 ```
@@ -74,6 +75,15 @@ are removed from the catalog, while local files remain untouched.
 homepage selection. It preserves the production title/subtitle and photo
 catalog, but does require the normal production connection and lease. The file
 is `<LOCAL_PHOTO_ROOT>/featured.json` and contains ordered source-relative paths.
+
+`--refresh-metadata` reads EXIF from the local originals and updates only the
+matching production rows. It requires an exact source fingerprint match, never
+uploads image data, and preserves object keys, albums, titles, and publication
+timestamps. Sidecar `date` values override EXIF `DateTimeOriginal`. The command
+stores before-images in `.local/generator-state/metadata-refresh-before.jsonl`
+and marks completed rows so an interrupted run can be retried safely. Focal
+length values are rounded to whole millimeters; the remaining scalar EXIF tags
+are stored as reported by the camera.
 Missing/malformed files or invalid entries abort without changing production;
 a valid empty array (`[]`) intentionally clears the selection.
 

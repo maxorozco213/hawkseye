@@ -166,6 +166,7 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 | `publish-photos --publish`                  | Append only new photos; no-op offline when none     |
 | `publish-photos --full-sync`                 | Authoritative additions, updates, and removals      |
 | `publish-photos --publish-featured`          | Force local `featured.json` onto the homepage       |
+| `publish-photos --refresh-metadata`          | Backfill production capture dates and EXIF metadata |
 | `publish-photos --add Oregon "New York"`    | Add top-level folders locally                       |
 | `publish-photos --exclude "Travel/Private"` | Exclude a subtree locally                           |
 
@@ -210,6 +211,12 @@ local set, so full sync removes their production rows.
 `--publish-featured` manually triggers the paused `featured.json` watcher
 behavior. It updates only homepage featured settings; it does not scan, upload,
 or remove catalog photos.
+
+`--refresh-metadata` performs a resumable metadata-only production backfill.
+It reads local EXIF, requires each local source fingerprint to match production,
+and does not upload originals or thumbnails. A sidecar `date` takes precedence
+over the camera capture time. Normal publications extract the same metadata for
+new and changed photos automatically.
 
 `--exclude` skips one root-relative subtree. The next full sync removes matching
 catalog rows and Garage objects but never deletes local files. Remove the entry

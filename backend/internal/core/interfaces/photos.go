@@ -33,7 +33,7 @@ type PortfolioCatalog interface {
 	FindAlbum(ctx context.Context, path string) (models.CatalogAlbum, error)
 	ListAlbumChildren(ctx context.Context, path string) ([]models.CatalogAlbum, error)
 	ListAlbumPhotos(ctx context.Context, path string) ([]models.CatalogPhoto, error)
-	// ListRecentPhotos returns at most 100 photos by first publication, newest first.
+	// ListRecentPhotos returns at most 100 photos by capture date, newest first, with undated photos last.
 	// A nil albums slice allows all photos; an empty slice allows none.
 	ListRecentPhotos(ctx context.Context, albums []string) ([]models.CatalogPhoto, error)
 	ListFeaturedPhotos(ctx context.Context) ([]models.CatalogPhoto, error)
@@ -89,4 +89,9 @@ type GenerationRepository interface {
 	StageGenerationDeletion(ctx context.Context, generationID string, deletion models.GenerationDeletion) error
 	PublishGeneration(ctx context.Context, id string, settings models.SiteSettings) (int64, error)
 	FailGeneration(ctx context.Context, id, message string) error
+}
+
+// PhotoMetadataWriter supports a metadata-only backfill without publishing media.
+type PhotoMetadataWriter interface {
+	UpdatePhotoMetadata(context.Context, models.PhotoMetadataUpdate) error
 }

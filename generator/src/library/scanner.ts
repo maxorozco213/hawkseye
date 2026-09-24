@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import sharp from 'sharp'
+import { extractPhotoMetadata, metadataExtractionVersion } from './exif.js'
 import type {
   AlbumRef,
   DiscoveredPhoto,
@@ -141,7 +142,7 @@ export function sidecarCandidates(sourcePath: string): string[] {
   ]
 }
 
-async function readSidecar(root: string, sourcePath: string): Promise<PhotoSidecar> {
+export async function readSidecar(root: string, sourcePath: string): Promise<PhotoSidecar> {
   for (const candidate of sidecarCandidates(sourcePath)) {
     if (candidate === join(root, 'featured.json')) continue
     if (!existsSync(candidate)) continue
@@ -215,7 +216,7 @@ function extensionMatchesFormat(extension: string, format: string): boolean {
   return extension === `.${format}`
 }
 
-function metadataValues(sidecar: PhotoSidecar): Record<string, string[]> {
+export function metadataValues(sidecar: PhotoSidecar): Record<string, string[]> {
   const result: Record<string, string[]> = {}
   for (const [key, value] of Object.entries(sidecar.metadata ?? {})) {
     if (typeof value === 'string') result[key] = [value]
@@ -277,6 +278,7 @@ export async function scanPhoto(
   const details = await stat(sourcePath)
   const metadataSignature = await sourceMetadataSignature(root, sourcePath)
   const metadata = await image.metadata()
+  const extracted = await extractPhotoMetadata(metadata.exif)
   const format = metadata.format ?? ''
   const extension = extname(sourcePath).toLowerCase()
   if (!format || !extensionMatchesFormat(extension, format)) {
@@ -313,13 +315,15 @@ export async function scanPhoto(
     sourceFingerprint: fingerprint,
     title: sidecar.title?.trim() || titleFromName(basename(sourcePath)),
     alt: sidecar.alt?.trim() || sidecar.title?.trim() || titleFromName(basename(sourcePath)),
-    date: sidecar.date?.trim() || undefined,
+    date: sidecar.date?.trim() || extracted.date,
     location: sidecar.location?.trim() || undefined,
     type: sidecar.type?.trim() || undefined,
     tags: cleanList(sidecar.tags),
     albums: refs.map((entry) => entry.path),
     albumRefs: refs,
-    metadata: metadataValues(sidecar),
+    metadata: { ...extracted.metadata, ...metadataValues(sidecar),
+      ...(sidecar.date?.trim() ? { captureDateSource: ['sidecar'], captureTimezone: ['sidecar'] } : {}),
+      metadataExtractionVersion: [metadataExtractionVersion] },
     contentType: contentType(format),
     size: details.size,
     modifiedAtMs: details.mtimeMs,

@@ -193,6 +193,12 @@ export class BackendClient {
     return payload.photos
   }
 
+  async updatePhotoMetadata(update: { sourcePath: string; fingerprint: string; capturedAt?: string; metadata: Record<string, string[]> }) {
+    await this.expect(await this.mutation('/private/v1/catalog/photo-metadata', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(update),
+    }), `refresh metadata ${update.sourcePath}`)
+  }
+
   async catalogManifest(): Promise<CatalogManifest> {
     const response = await this.expect(
       await this.request('/private/v1/catalog/manifest'),
@@ -264,7 +270,7 @@ export class BackendClient {
     await this.expect(await this.mutation(`/private/v1/generations/${encodeURIComponent(generationID)}/photos/${encodeURIComponent(photoID)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(photo),
+      body: JSON.stringify({ ...photo, capturedAt: photo.date }),
     }), `stage photo ${photoID}`)
   }
 

@@ -106,6 +106,8 @@ export interface GeneratorState {
 }
 
 export interface CatalogPhoto {
+  capturedAt?: string
+  metadata?: Record<string, string[]>
   photoId?: string
   sourcePath?: string
   originalKey?: string
