@@ -304,7 +304,7 @@ func (r *Repository) ListRecentPhotos(ctx context.Context, albums []string) ([]m
 			return nil, err
 		}
 	}
-	return r.listPhotosPageOrdered(ctx, where, args, 100, 0, "p.created_at DESC, p.id DESC")
+	return r.listPhotosPageOrdered(ctx, where, args, 100, 0, "p.captured_at DESC NULLS LAST, p.id DESC")
 }
 
 func (r *Repository) listPhotosPageOrdered(ctx context.Context, where string, args []any, limit, offset int, order string) ([]models.CatalogPhoto, error) {

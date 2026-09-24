@@ -30,6 +30,7 @@ func registerGenerationRoutes(
 	logger Logger,
 ) {
 	registerPublicationLeaseRoutes(mux, repository, logger)
+	registerPhotoMetadataRoute(mux, repository, logger)
 
 	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, r *http.Request) {
 		directory := strings.TrimSpace(r.URL.Query().Get("directory"))

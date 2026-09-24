@@ -1,11 +1,11 @@
-import { stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { BackendClient } from '../publishing/backend-client.js'
-import { configFromEnvironment, PhotoGenerator, type DeltaPublishMode } from '../publishing/generator.js'
-import { pathIsExcluded } from '../library/exclusions.js'
-import { createLogger, errorFields } from '../shared/logger.js'
-import { loadProductionManifest } from '../publishing/production-manifest.js'
+import { stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { pathIsExcluded } from '../library/exclusions.js';
+import { BackendClient } from '../publishing/backend-client.js';
+import { configFromEnvironment, PhotoGenerator, type DeltaPublishMode } from '../publishing/generator.js';
+import { loadProductionManifest } from '../publishing/production-manifest.js';
+import { createLogger, errorFields } from '../shared/logger.js';
 
 export function cleanTargets(values: string[]) {
   const targets = [...new Set(values.map((value) => value.trim()).filter(Boolean))]
@@ -43,6 +43,7 @@ export function formatUploadedPhotoSummary(sourcePaths: string[]) {
     left.localeCompare(right),
   )
   const grouped = new Map<string, string[]>()
+
   for (const sourcePath of uniqueSourcePaths) {
     const separator = sourcePath.lastIndexOf('/')
     const directory = separator < 0 ? '(root)' : sourcePath.slice(0, separator)
@@ -55,6 +56,7 @@ export function formatUploadedPhotoSummary(sourcePaths: string[]) {
     lines.push(`  ${directory} (${filenames.length})`)
     for (const filename of filenames) lines.push(`    ${filename}`)
   }
+
   return lines
 }
 

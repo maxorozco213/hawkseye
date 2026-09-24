@@ -22,6 +22,16 @@ function invertedTransform(source: DOMRect, target: DOMRect) {
 	return `translate(${source.left - target.left}px, ${source.top - target.top}px) scale(${source.width / target.width}, ${source.height / target.height})`;
 }
 
+export function albumLabel(albumPath?: string) {
+	const name = albumPath?.split('/').filter(Boolean).at(-1);
+	if (!name) return undefined;
+	return name
+		.split('-')
+		.filter(Boolean)
+		.map((part) => part.length <= 2 ? part.toUpperCase() : `${part[0].toUpperCase()}${part.slice(1)}`)
+		.join(' ');
+}
+
 function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, onNext, onPrev }: LightboxProps) {
 	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 	const [isVisible, setIsVisible] = useState(false);
@@ -59,6 +69,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 			: 1;
 	const hasPrev = currentIndex > 0;
 	const hasNext = currentIndex < images.length - 1;
+	const currentAlbum = albumLabel(currentImage.albums?.[0]);
 
 	// Animate a thumbnail copy into the full-size image position.
 	useLayoutEffect(() => {
@@ -303,6 +314,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 		<div
 			className={`lightbox ${isVisible ? 'is-open' : ''} ${controlsHidden ? 'is-controls-hidden' : ''}`}
 			onClickCapture={showControls}
+			onPointerMove={showControls}
 			onFocusCapture={showControls}
 			role="dialog"
 			aria-modal="true"
@@ -387,6 +399,15 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
 				<div className="lightbox__counter" aria-live="polite">
 					{currentIndex + 1} / {images.length}
 				</div>
+
+				{currentAlbum && (
+					<div
+						className="lightbox__album"
+						style={{ top: `max(calc(50% - min(50dvh, ${50 / aspectRatio}vw) + var(--space-sm)), env(safe-area-inset-top))` }}
+					>
+						{currentAlbum}
+					</div>
+				)}
 			</div>
 		</div>
 	);

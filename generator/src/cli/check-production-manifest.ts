@@ -44,6 +44,7 @@ async function main() {
   const excludedDirectories = new Set(parseExcludedDirectories(
     process.env.GENERATOR_EXCLUDED_DIRECTORIES,
   ))
+
   let manifest: ProductionManifest
   try {
     manifest = await loadProductionManifest(stateDirectory)
@@ -51,6 +52,7 @@ async function main() {
     await printUnknownInventory(photoRoot, targets, excludedDirectories, error)
     return
   }
+
   const inventory = await inventoryAgainstManifest(
     photoRoot,
     targets,

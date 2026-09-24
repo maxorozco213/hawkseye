@@ -13,11 +13,11 @@ const page = await response.json() as PhotoPage
 const galleryImages = (page.photos ?? []).map(galleryImage)
 ---
 
-<Layout title="Recents" description="The latest 100 photos added to the collection." currentPath="/recents/">
+<Layout title="Recents" description="The latest 100 photos by capture date." currentPath="/recents/">
    <main>
       <header class="page-header">
          <h1 class="page-header__title">Recents</h1>
-         <p class="page-header__description">The latest 100 photos added to the collection.</p>
+         <p class="page-header__description">The latest 100 photos by capture date.</p>
       </header>
       {galleryImages.length > 0 ? (
          <Gallery images={galleryImages} client:load />

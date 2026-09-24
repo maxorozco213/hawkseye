@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GalleryImage } from '../../../src/components/gallery/Gallery'
-import { Lightbox } from '../../../src/components/gallery/Lightbox'
+import { albumLabel, Lightbox } from '../../../src/components/gallery/Lightbox'
 
 vi.mock('lib/imagePreload', () => ({ preloadImage: vi.fn() }))
 
@@ -13,6 +13,7 @@ const images: GalleryImage[] = [
       alt: 'First photo',
       width: 800,
       height: 600,
+      albums: ['travel/walla-walla-wa'],
    },
    {
       src: '/two.jpg',
@@ -51,6 +52,7 @@ describe('Lightbox', () => {
          '/one.jpg'
       )
       expect(screen.getByText('1 / 2')).toBeInTheDocument()
+      expect(screen.getByText('Walla Walla WA')).toHaveClass('lightbox__album')
       expect(
          screen.getByRole('button', { name: 'Previous image' })
       ).toBeDisabled()
@@ -133,14 +135,23 @@ it('hides idle controls and restores them on tap and image change', () => {
       const dialog = screen.getByRole('dialog')
       act(() => { vi.advanceTimersByTime(3000) })
       expect(dialog).toHaveClass('is-controls-hidden')
+      expect(screen.getByText('Walla Walla WA')).toBeInTheDocument()
       fireEvent.click(screen.getByAltText('First photo'))
       expect(dialog).not.toHaveClass('is-controls-hidden')
       act(() => { vi.advanceTimersByTime(3000) })
       expect(dialog).toHaveClass('is-controls-hidden')
+      fireEvent.pointerMove(dialog)
+      expect(dialog).not.toHaveClass('is-controls-hidden')
+      act(() => { vi.advanceTimersByTime(3000) })
       rerender(<Lightbox {...props} currentIndex={1} />)
       expect(dialog).not.toHaveClass('is-controls-hidden')
       unmount()
    } finally {
       vi.useRealTimers()
    }
+})
+
+it('formats the first album path as a compact label', () => {
+   expect(albumLabel('travel/mexico-city-mx')).toBe('Mexico City MX')
+   expect(albumLabel()).toBeUndefined()
 })
