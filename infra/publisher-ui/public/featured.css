@@ -1,0 +1,150 @@
+.selected-row {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+}
+
+.selected-row img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: var(--panel2);
+}
+
+.wide {
+  width: 100%;
+  margin-bottom: 0.8rem;
+}
+
+.photo.selected {
+  border-color: #ff4fd8;
+  box-shadow:
+    0 0 0 2px #090a09,
+    0 0 0 5px #ff4fd8;
+}
+
+.photo.selected b {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 3px solid #fff;
+  background: #ff1493;
+  color: #090a09;
+  font-size: 1.05rem;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 8px #000, 0 0 0 2px #090a09;
+}
+
+.photo.selected:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 6px;
+}
+
+#folders h2,
+.selection h2 {
+  font-size: 1.35rem;
+}
+
+.tree-node {
+  font-size: 1rem;
+  line-height: 1.35;
+  padding-block: 0.5rem;
+}
+
+.tree-node small {
+  margin-left: auto;
+  font-size: 0.82rem;
+}
+
+.selected-row span {
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.selection .pill,
+.selection button {
+  font-size: 0.9rem;
+}
+
+.workspace {
+  height: calc(100dvh - 190px);
+  min-height: 320px;
+}
+
+.selection {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.selection ol {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.selection .sticky-actions {
+  position: static;
+  flex: 0 0 auto;
+  padding: 0.8rem 0 0;
+  background: var(--bg);
+}
+
+@media (max-width: 850px) {
+  .workspace {
+    height: auto;
+    min-height: 0;
+  }
+
+  .selection {
+    max-height: 70dvh;
+  }
+}
+
+.workspace {
+  --folders-width: 240px;
+  --selection-width: 300px;
+  grid-template-columns: var(--folders-width) 7px minmax(260px, 1fr) 7px var(--selection-width);
+}
+
+.resizer {
+  position: relative;
+  cursor: col-resize;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  touch-action: none;
+}
+
+.resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.resizer:hover::after,
+.resizer:focus-visible::after,
+.resizer.dragging::after {
+  background: var(--accent);
+}
+
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+@media (max-width: 850px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .resizer {
+    display: none;
+  }
+}

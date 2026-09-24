@@ -51,7 +51,9 @@ default SSH target uses ordinary OpenSSH over Tailscale; it does not run
 ## Commands
 
 ```bash
+publish-photos --ui             # open the local visual control panel
 publish-photos --sync-manifest  # download authoritative compact manifest
+publish-photos --sync-featured  # import the production featured selection
 publish-photos --check          # offline local/new/removal counts
 publish-photos --publish        # append only new photos
 publish-photos --full-sync      # authoritative add/update/remove
@@ -60,6 +62,14 @@ publish-photos --refresh-metadata # one-time EXIF refresh for the production cat
 publish-photos --add Oregon     # persist another top-level folder
 publish-photos --exclude Travel/Private
 ```
+
+The local control panel binds only to `127.0.0.1`. It reads originals directly
+from `LOCAL_PHOTO_ROOT`, displays the configured folder hierarchy as a tree,
+and creates cached WebP previews under `.local/publisher-ui`. It never moves or
+copies originals. Featured selections are atomically saved to the existing
+root `featured.json`. If that file is missing, the panel imports the production
+selection and displays it as an ordered thumbnail tray. Production-writing actions require confirmation and run
+through the same publisher commands as the CLI.
 
 `--publish` reads the cached revision and stages only paths absent from the
 manifest. With zero new paths it exits before credentials, SSH, HTTP, lease,

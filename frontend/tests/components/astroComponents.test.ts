@@ -47,11 +47,11 @@ describe('Astro components', () => {
       expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
    })
 
-   it('uses a fresh hawk asset URL so its drawing animation can restart', async () => {
+   it('renders one animated hawk image', async () => {
       const html = await container.renderToString(HawkDrawing)
 
-      expect(html).toMatch(/src="\/hawk-line-art\.svg\?animation=\d+"/)
-      expect(html).not.toContain('prefers-reduced-motion')
+      expect(html).toContain('src="/hawk-low-poly-animated.png"')
+      expect(html.match(/<img\b/g)).toHaveLength(1)
    })
 
    it('renders album details with an accessible missing-cover fallback', async () => {

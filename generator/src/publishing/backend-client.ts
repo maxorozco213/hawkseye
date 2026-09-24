@@ -46,6 +46,9 @@ export class BackendClient {
   private async expect(response: Response, operation: string) {
     if (response.ok) return response
     const body = await response.text().catch(() => '')
+    if (response.status === 401) {
+      throw new Error(`${operation}: 401 unauthorized; SITE_PASSWORD was rejected by ${this.baseURL}`)
+    }
     throw new Error(`${operation}: ${response.status} ${body}`.trim())
   }
 
