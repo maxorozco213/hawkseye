@@ -54,6 +54,14 @@ describe('Astro components', () => {
       expect(html.match(/<img\b/g)).toHaveLength(1)
    })
 
+   it('contains the translated hawk artwork within its mobile section', async () => {
+      const html = await container.renderToString(HawkDrawing)
+
+      expect(html).toMatch(
+         /class="hawk-drawing"[^>]*style="overflow-x: clip"/
+      )
+   })
+
    it('renders album details with an accessible missing-cover fallback', async () => {
       const html = await container.renderToString(AlbumCard, {
          props: {
