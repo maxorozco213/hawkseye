@@ -33,6 +33,14 @@ export function albumLabel(albumPath?: string) {
       .join(' ');
 }
 
+function immediateAlbumPath(albums?: string[]) {
+   return albums?.reduce<string | undefined>((deepest, album) => {
+      const depth = album.split('/').filter(Boolean).length;
+      const deepestDepth = deepest?.split('/').filter(Boolean).length ?? 0;
+      return depth > deepestDepth ? album : deepest;
+   }, undefined);
+}
+
 function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, onNext, onPrev }: Props) {
    const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
    const [isVisible, setIsVisible] = useState(false);
@@ -65,7 +73,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
          : 1;
    const hasPrev = currentIndex > 0;
    const hasNext = currentIndex < images.length - 1;
-   const currentAlbum = albumLabel(currentImage.albums?.[currentImage.albums.length - 1]);
+   const currentAlbum = albumLabel(immediateAlbumPath(currentImage.albums));
 
    useEffect(() => {
       showControls();

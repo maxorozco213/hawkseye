@@ -50,7 +50,7 @@ describe('Astro components', () => {
    it('renders one animated hawk image', async () => {
       const html = await container.renderToString(HawkDrawing)
 
-      expect(html).toContain('src="/hawk-low-poly-animated.png"')
+      expect(html).toContain('src="/hawk-low-poly-animated.webp"')
       expect(html.match(/<img\b/g)).toHaveLength(1)
    })
 

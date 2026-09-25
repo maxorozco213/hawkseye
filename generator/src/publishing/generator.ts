@@ -201,7 +201,10 @@ export class PhotoGenerator {
       return photo
     })
     const removedPaths = mode === 'full'
-      ? [...new Set(entries.map((entry) => entry.sourcePath).filter((sourcePath) => !localSourcePaths.has(sourcePath)))]
+      ? [...new Set(entries
+        .map((entry) => entry.sourcePath)
+        .filter((sourcePath) => normalizedTargets.some((target) => sourceInScope(sourcePath, target)))
+        .filter((sourcePath) => !localSourcePaths.has(sourcePath)))]
       : []
     if (photos.length === 0 && removedPaths.length === 0) return undefined
 

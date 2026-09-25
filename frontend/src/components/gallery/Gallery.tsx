@@ -94,7 +94,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
    const thumbnailRefs = useRef<(HTMLDivElement | null)[]>([]);
    const lightboxTriggerRef = useRef<HTMLDivElement | null>(null);
    const previousImagesRef = useRef(images);
-   
+
    // Sync source data without losing an open photo when pagination appends items.
    useEffect(() => {
       const previousImages = previousImagesRef.current;
@@ -132,16 +132,11 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 
       const wrapperStyles = window.getComputedStyle(wrapper);
       const galleryStyles = window.getComputedStyle(gallery);
-      const horizontalPadding =
-         (parseFloat(wrapperStyles.paddingLeft) || 0) +
-         (parseFloat(wrapperStyles.paddingRight) || 0);
+      const horizontalPadding = (parseFloat(wrapperStyles.paddingLeft) || 0) + (parseFloat(wrapperStyles.paddingRight) || 0);
       const availableWidth = Math.max(0, wrapper.clientWidth - horizontalPadding);
       const gap = parseFloat(galleryStyles.columnGap) || 0;
-      const preferredColumnWidth =
-         parseFloat(galleryStyles.columnWidth) || MIN_GALLERY_COLUMN_WIDTH;
-      const isMobile =
-         window.matchMedia?.('(max-width: 639px)').matches ??
-         window.innerWidth <= 639;
+      const preferredColumnWidth = parseFloat(galleryStyles.columnWidth) || MIN_GALLERY_COLUMN_WIDTH;
+      const isMobile = window.matchMedia?.('(max-width: 639px)').matches ?? window.innerWidth <= 639;
       const maxColumns = isMobile
          ? 2
          : Math.max(
@@ -150,10 +145,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
                (availableWidth + gap) / (preferredColumnWidth + gap)
             )
          );
-      const desiredColumnCount = Math.min(
-         Math.max(visibleImages.length, 1),
-         maxColumns
-      );
+      const desiredColumnCount = Math.min(Math.max(visibleImages.length, 1), maxColumns);
       const maxColumnWidth = isMobile
          ? MOBILE_MAX_GALLERY_COLUMN_WIDTH
          : DESKTOP_MAX_GALLERY_COLUMN_WIDTH;
@@ -241,6 +233,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
             if (current >= next.length) {
                return next.length ? next.length - 1 : null;
             }
+
             return current;
          });
 
@@ -250,7 +243,9 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
 
    const loadNextPage = useCallback(async () => {
       if (!nextPageURL || loadingNextPage) return;
+
       setLoadingNextPage(true);
+
       try {
          const page = await fetchNextGalleryPage(nextPageURL);
          setVisibleImages((current) => [...current, ...page.images]);
@@ -258,6 +253,7 @@ export function Gallery({ images, nextPageURL: initialNextPageURL }: GalleryProp
       } finally {
          setLoadingNextPage(false);
       }
+      
    }, [loadingNextPage, nextPageURL]);
 
    useEffect(() => {
