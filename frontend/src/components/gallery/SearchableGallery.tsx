@@ -77,7 +77,7 @@ export function SearchableGallery({
          return matchesQuery;
       });
    }, [loadedImages, query]);
-   
+
    const showResults = showResultsInitially || query.trim().length > 0;
 
    const loadNextPage = useCallback(async () => {
