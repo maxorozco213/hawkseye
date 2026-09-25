@@ -161,8 +161,10 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 
 | Command                                     | Result                                              |
 | ------------------------------------------- | --------------------------------------------------- |
+| `publish-photos --ui`                       | Open the local visual publisher control panel       |
 | `publish-photos` or `--check`               | Offline counts against the cached manifest          |
 | `publish-photos --sync-manifest`            | Refresh the manifest and print a local comparison   |
+| `publish-photos --sync-featured`            | Import the current production featured selection    |
 | `publish-photos --publish`                  | Append only new photos; no-op offline when none     |
 | `publish-photos --full-sync`                 | Authoritative additions, updates, and removals      |
 | `publish-photos --publish-featured`          | Force local `featured.json` onto the homepage       |
@@ -172,6 +174,19 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 
 The default scopes are `California`, `Family`, `Other`, `Travel`, and
 `Washington`. Unconfigured top-level folders are ignored.
+
+`publish-photos --ui` starts a control panel on `127.0.0.1` and opens it in
+the default browser. Its folder tree mirrors the configured local photo
+directories while hiding excluded subtrees. Select and order featured photos
+from lazy thumbnails, then save `featured.json` or save and publish it. The
+panel automatically imports the current production selection when no local
+`featured.json` exists, and the Featured tray displays those photos as ordered
+thumbnails. The import can also be run again from the panel or with
+`publish-photos --sync-featured`. The
+Publisher tab exposes the existing check, manifest sync, append publish, full
+sync, metadata refresh, and featured publish actions. Every production write
+shows a confirmation before it runs. Opening the UI alone does not connect to
+production.
 
 | Publisher variable                | Default                                               | Purpose                          |
 | --------------------------------- | ----------------------------------------------------- | -------------------------------- |

@@ -4,7 +4,6 @@ interface Props {
 }
 
 const { deferUntilName = false } = Astro.props
-const animationSrc = `/hawk-line-art.svg?animation=${Date.now()}`
 ---
 
 <div
@@ -15,10 +14,10 @@ const animationSrc = `/hawk-line-art.svg?animation=${Date.now()}`
    aria-hidden="true"
 >
    <img
-      src={animationSrc}
+      src="/hawk-low-poly-animated.webp"
       alt=""
-      width="800"
-      height="470"
+      width="1635"
+      height="962"
       decoding="async"
    />
 </div>
@@ -26,7 +25,7 @@ const animationSrc = `/hawk-line-art.svg?animation=${Date.now()}`
 <style>
    .hawk-drawing {
       width: min(94vw, 640px);
-      margin: 0 auto clamp(10px, 2vw, 18px);
+      margin: 0 auto -60px;
       opacity: 0.82;
    }
 
@@ -34,6 +33,7 @@ const animationSrc = `/hawk-line-art.svg?animation=${Date.now()}`
       display: block;
       width: 100%;
       height: auto;
+      transform: translate(clamp(44px, 6vw, 72px), -100px);
    }
 
    .hawk-drawing--after-name {

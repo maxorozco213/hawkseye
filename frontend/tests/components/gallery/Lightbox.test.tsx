@@ -13,7 +13,7 @@ const images: GalleryImage[] = [
       alt: 'First photo',
       width: 800,
       height: 600,
-      albums: ['travel/walla-walla-wa'],
+      albums: ['travel/walla-walla-wa', 'travel'],
    },
    {
       src: '/two.jpg',
@@ -53,6 +53,7 @@ describe('Lightbox', () => {
       )
       expect(screen.getByText('1 / 2')).toBeInTheDocument()
       expect(screen.getByText('Walla Walla WA')).toHaveClass('lightbox__album')
+      expect(screen.queryByText('Travel')).not.toBeInTheDocument()
       expect(
          screen.getByRole('button', { name: 'Previous image' })
       ).toBeDisabled()

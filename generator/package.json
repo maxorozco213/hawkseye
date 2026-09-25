@@ -10,6 +10,7 @@
     "publish": "node --import tsx src/cli/publish.ts",
     "publish-featured": "node --import tsx src/cli/publish-featured.ts",
     "sync-manifest": "node --import tsx src/cli/sync-production-manifest.ts",
+    "sync-featured": "node --import tsx src/cli/sync-featured.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "refresh-metadata": "node --import tsx src/cli/refresh-metadata.ts"

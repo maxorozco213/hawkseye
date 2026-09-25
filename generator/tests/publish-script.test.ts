@@ -114,6 +114,19 @@ afterEach(async () => {
 })
 
 describe('local publisher SSH tunnel', () => {
+  it('launches the local publisher UI without opening a production tunnel', async () => {
+    const fixture = await publisherFixture()
+
+    const result = await execFileAsync(publishScript, ['--ui'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Starting local publisher UI')
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('start')
+    await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('does not connect when append publish has no new paths', async () => {
     const fixture = await publisherFixture()
     await writeV2Manifest(fixture)
@@ -154,6 +167,18 @@ describe('local publisher SSH tunnel', () => {
     expect(result.stdout).toContain('Starting forced homepage featured publication')
     expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run publish-featured')
     expect((await readFile(fixture.modeLog, 'utf8')).trim()).toBe('')
+  })
+
+  it('imports the current production featured selection into the local photo root', async () => {
+    const fixture = await publisherFixture()
+
+    const result = await execFileAsync(publishScript, ['--sync-featured'], {
+      cwd: projectDirectory,
+      env: fixture.environment,
+    })
+
+    expect(result.stdout).toContain('Importing the current production featured selection')
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run sync-featured')
   })
 
   it('persists a root-relative subfolder exclusion without connecting', async () => {

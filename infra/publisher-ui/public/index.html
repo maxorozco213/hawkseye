@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="publisher-csrf" content="__CSRF_TOKEN__">
+  <title>Photo Publisher</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/featured.css">
+</head>
+<body>
+  <header><div><p class="eyebrow">LOCAL CONTROL PANEL</p><h1>Photo Publisher</h1></div><div id="connection" class="pill">Loading…</div></header>
+  <nav aria-label="Sections"><button class="tab active" data-tab="featured">Featured</button><button class="tab" data-tab="publisher">Publisher</button><button class="tab" data-tab="status">Status</button></nav>
+  <main>
+    <section id="featured" class="page active">
+      <div class="toolbar"><button id="folders-toggle" class="secondary">Folders</button><input id="search" type="search" placeholder="Search photos"><label><input id="recursive" type="checkbox" checked> Include subfolders</label><span id="photo-count"></span></div>
+      <div class="workspace">
+        <aside id="folders" aria-label="Photo folders"><h2>Folders</h2><div id="tree" role="tree"></div></aside>
+        <div id="folders-resizer" class="resizer" role="separator" aria-label="Resize folder sidebar" aria-orientation="vertical" tabindex="0"></div>
+        <section class="browser"><div id="grid" class="photo-grid"></div></section>
+        <div id="selection-resizer" class="resizer" role="separator" aria-label="Resize featured sidebar" aria-orientation="vertical" tabindex="0"></div>
+        <aside class="selection"><div class="selection-heading"><h2>Featured</h2><span id="selection-count" class="pill">0</span></div><button id="import-featured" class="secondary wide">Import current production selection</button><div id="invalid" class="warning"></div><ol id="selected"></ol><div class="sticky-actions"><button id="save" class="secondary">Save</button><button id="save-publish">Save &amp; Publish</button></div></aside>
+      </div>
+    </section>
+    <section id="publisher" class="page"><div id="action-groups" class="action-groups"></div><section class="console"><div class="console-heading"><h2>Operation output</h2><span id="operation-state" class="pill">Idle</span></div><pre id="logs" aria-live="polite"></pre></section></section>
+    <section id="status" class="page"><div id="status-content" class="status-grid"></div></section>
+  </main>
+  <dialog id="confirm"><form method="dialog"><p class="eyebrow">CONFIRM PRODUCTION ACTION</p><h2 id="confirm-title"></h2><p id="confirm-description"></p><dl id="confirm-details"></dl><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="confirm-run" value="default">Run action</button></div></form></dialog>
+  <dialog id="publish-progress" class="progress-dialog"><div id="publish-spinner" class="spinner" aria-hidden="true"></div><p id="publish-progress-label" class="eyebrow">PROCESSING</p><h2 id="publish-progress-title">Saving featured selection…</h2><p id="publish-progress-detail">Please keep this window open.</p><button id="publish-progress-close" class="secondary" disabled>Close</button></dialog>
+  <div id="toast" role="status"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

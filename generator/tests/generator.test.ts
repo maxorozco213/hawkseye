@@ -870,6 +870,28 @@ describe('PhotoGenerator', () => {
     expect(backend.counters.thumbnailDeletes).toBe(1)
   })
 
+  it('full delta keeps manifest paths outside the requested directories', async () => {
+    const { backend, config, directory } = await fixture()
+    const targetDirectory = join(directory, 'Washington', 'Bellingham')
+    await mkdir(targetDirectory, { recursive: true })
+    await sharp({ create: { width: 80, height: 60, channels: 3, background: '#336699' } })
+      .jpeg().toFile(join(targetDirectory, 'target.jpg'))
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['Washington/Bellingham'], 'full', manifest, {
+      title: 'Featured',
+      subtitle: 'Latest',
+      photos: [],
+    })
+
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.catalog.map((photo) => photo.sourcePath).sort()).toEqual([
+      'Washington/Bellingham/target.jpg',
+      'lake.jpg',
+    ])
+  })
+
   it('full delta removes excluded production paths while retaining local files', async () => {
     const { backend, config, directory } = await fixture()
     const privateDirectory = join(directory, 'Travel', 'Private')
