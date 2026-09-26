@@ -358,9 +358,6 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
                <ChevronLeftIcon />
             </button>
 
-            {/* Loading indicator */}
-            {isLoading && <div className="lightbox__loader" aria-label="Loading image" />}
-
             {/* Main image */}
             <img
                ref={imageRef}

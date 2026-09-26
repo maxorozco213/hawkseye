@@ -16,12 +16,21 @@ const { deferUntilName = false } = Astro.props
 >
    <img
       src="/hawk-low-poly-animated.webp"
+      data-replay-animation
       alt=""
       width="1635"
       height="962"
       decoding="async"
    />
 </div>
+
+<script>
+   import { replayAnimatedImage } from '../lib/replayAnimatedImage'
+
+   document
+      .querySelectorAll<HTMLImageElement>('[data-replay-animation]')
+      .forEach((image) => void replayAnimatedImage(image).catch(() => undefined))
+</script>
 
 <style>
    .hawk-drawing {
