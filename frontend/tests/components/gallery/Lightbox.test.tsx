@@ -98,6 +98,22 @@ describe('Lightbox', () => {
       expect(onClose).toHaveBeenCalledOnce()
    })
 
+   it('does not show a spinner while the full image loads', () => {
+      render(
+         <Lightbox
+            images={images}
+            currentIndex={0}
+            getThumbnailElement={() => null}
+            onClose={vi.fn()}
+            onNext={vi.fn()}
+            onPrev={vi.fn()}
+         />
+      )
+
+      expect(screen.queryByLabelText('Loading image')).not.toBeInTheDocument()
+      expect(screen.getByAltText('First photo')).toHaveStyle({ opacity: 0 })
+   })
+
    it('navigates with horizontal swipes', () => {
       const onNext = vi.fn()
       render(

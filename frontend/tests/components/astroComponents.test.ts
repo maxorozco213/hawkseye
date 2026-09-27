@@ -51,6 +51,7 @@ describe('Astro components', () => {
       const html = await container.renderToString(HawkDrawing)
 
       expect(html).toContain('src="/hawk-low-poly-animated.webp"')
+      expect(html).toContain('data-replay-animation')
       expect(html.match(/<img\b/g)).toHaveLength(1)
    })
 

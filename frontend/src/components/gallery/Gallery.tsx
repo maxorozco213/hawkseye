@@ -55,16 +55,17 @@ export function calculateMasonryLayout(
    gap: number
 ): MasonryLayout {
    const safeColumnCount = Math.max(1, columnCount);
-   const columnWidth =
-      (width - Math.max(0, safeColumnCount - 1) * gap) / safeColumnCount;
+   const columnWidth = (width - Math.max(0, safeColumnCount - 1) * gap) / safeColumnCount;
    const columnHeights = Array.from({ length: safeColumnCount }, () => 0);
+
    const items = images.map((image) => {
       const shortestHeight = Math.min(...columnHeights);
       const column = columnHeights.indexOf(shortestHeight);
-      const height =
-         image.width > 0 && image.height > 0
+
+      const height = image.width > 0 && image.height > 0
             ? columnWidth * (image.height / image.width)
             : columnWidth;
+
       const item = {
          left: column * (columnWidth + gap),
          top: shortestHeight,
@@ -73,6 +74,7 @@ export function calculateMasonryLayout(
       };
 
       columnHeights[column] += height + gap;
+      
       return item;
    });
 
