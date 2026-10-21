@@ -1,6 +1,7 @@
 import { ChevronLeftIcon } from 'components/icons/ChevronLeftIcon';
 import { ChevronRightIcon } from 'components/icons/ChevronRightIcon';
 import { CloseIcon } from 'components/icons/CloseIcon';
+import { FullscreenIcon } from 'components/icons/FullscreenIcon';
 import { preloadImage } from 'lib/imagePreload';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +18,7 @@ interface Props {
 
 const TRANSITION_DURATION = 360;
 const CONTROLS_HIDE_DELAY = 3000;
+const SLIDE_DURATION = 260;
 
 function invertedTransform(source: DOMRect, target: DOMRect) {
    return `translate(${source.left - target.left}px, ${source.top - target.top}px) scale(${source.width / target.width}, ${source.height / target.height})`;
@@ -46,6 +48,10 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
    const [isVisible, setIsVisible] = useState(false);
    const [isTransitionComplete, setIsTransitionComplete] = useState(false);
    const [isClosing, setIsClosing] = useState(false);
+   const [dragOffset, setDragOffset] = useState(0);
+   const [isSliding, setIsSliding] = useState(false);
+   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+   const [isFullscreen, setIsFullscreen] = useState(false);
    const containerRef = useRef<HTMLDivElement>(null);
    const imageRef = useRef<HTMLImageElement>(null);
    const transitionImageRef = useRef<HTMLImageElement>(null);
@@ -54,8 +60,10 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
    const closingRef = useRef(false);
    const closeFinishedRef = useRef(false);
    const closeTimerRef = useRef<number | null>(null);
+   const slideTimerRef = useRef<number | null>(null);
    const touchStartRef = useRef<{ x: number; y: number; } | null>(null);
    const touchMoveRef = useRef<{ x: number; y: number; } | null>(null);
+   const touchAxisRef = useRef<'horizontal' | 'vertical' | null>(null);
 
    const [controlsHidden, setControlsHidden] = useState(false);
    const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -74,6 +82,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
    const hasPrev = currentIndex > 0;
    const hasNext = currentIndex < images.length - 1;
    const currentAlbum = albumLabel(immediateAlbumPath(currentImage.albums));
+   const fullscreenSupported = document.fullscreenEnabled && typeof containerRef.current?.requestFullscreen !== 'undefined';
 
    useEffect(() => {
       showControls();
@@ -138,6 +147,7 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
    // Keep the transition layer aligned after viewport resize or orientation changes.
    useEffect(() => {
       const syncToViewport = () => {
+         setViewportWidth(window.innerWidth);
          if (closingRef.current) return;
 
          const transitionImage = transitionImageRef.current;
@@ -163,6 +173,12 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
       };
    }, [currentIndex]);
 
+   useEffect(() => {
+      const syncFullscreenState = () => setIsFullscreen(document.fullscreenElement === containerRef.current);
+      document.addEventListener('fullscreenchange', syncFullscreenState);
+      return () => document.removeEventListener('fullscreenchange', syncFullscreenState);
+   }, []);
+
    const finishClose = useCallback(() => {
       if (closeFinishedRef.current) return;
       closeFinishedRef.current = true;
@@ -170,6 +186,9 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
       if (closeTimerRef.current !== null) {
          window.clearTimeout(closeTimerRef.current);
          closeTimerRef.current = null;
+      }
+      if (document.fullscreenElement) {
+         void document.exitFullscreen().catch(() => undefined);
       }
       onClose();
    }, [onClose]);
@@ -232,7 +251,51 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
          if (closeTimerRef.current !== null) {
             window.clearTimeout(closeTimerRef.current);
          }
+         if (slideTimerRef.current !== null) {
+            window.clearTimeout(slideTimerRef.current);
+         }
       };
+   }, []);
+
+   const navigate = useCallback((direction: -1 | 1) => {
+      if (isSliding || (direction < 0 ? !hasPrev : !hasNext)) return;
+
+      const complete = direction < 0 ? onPrev : onNext;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+         complete();
+         return;
+      }
+
+      setIsSliding(true);
+      setDragOffset(direction < 0 ? viewportWidth : -viewportWidth);
+      slideTimerRef.current = window.setTimeout(() => {
+         complete();
+         setIsSliding(false);
+         setDragOffset(0);
+         slideTimerRef.current = null;
+      }, SLIDE_DURATION);
+   }, [hasNext, hasPrev, isSliding, onNext, onPrev, viewportWidth]);
+
+   const snapBack = useCallback(() => {
+      setDragOffset(0);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+         setIsSliding(false);
+         return;
+      }
+
+      setIsSliding(true);
+      slideTimerRef.current = window.setTimeout(() => {
+         setIsSliding(false);
+         slideTimerRef.current = null;
+      }, SLIDE_DURATION);
+   }, []);
+
+   const toggleFullscreen = useCallback(() => {
+      if (document.fullscreenElement) {
+         void document.exitFullscreen().catch(() => undefined);
+      } else {
+         void containerRef.current?.requestFullscreen().catch(() => undefined);
+      }
    }, []);
 
    // Handle keyboard navigation
@@ -243,17 +306,17 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
                requestClose();
                break;
             case 'ArrowLeft':
-               if (hasPrev) onPrev();
+               navigate(-1);
                break;
             case 'ArrowRight':
-               if (hasNext) onNext();
+               navigate(1);
                break;
          }
       };
 
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
-   }, [requestClose, onNext, onPrev, hasPrev, hasNext]);
+   }, [requestClose, navigate]);
 
    // Preload adjacent images
    useEffect(() => {
@@ -277,12 +340,26 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
       const touch = e.touches[0];
       touchStartRef.current = { x: touch.clientX, y: touch.clientY };
       touchMoveRef.current = null;
+      touchAxisRef.current = null;
+      setIsSliding(false);
    }, []);
 
    const handleTouchMove = useCallback((e: TouchEvent<HTMLDivElement>) => {
       const touch = e.touches[0];
       touchMoveRef.current = { x: touch.clientX, y: touch.clientY };
-   }, []);
+      if (!touchStartRef.current) return;
+
+      const deltaX = touch.clientX - touchStartRef.current.x;
+      const deltaY = touch.clientY - touchStartRef.current.y;
+      if (!touchAxisRef.current && Math.max(Math.abs(deltaX), Math.abs(deltaY)) > 8) {
+         touchAxisRef.current = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
+      }
+
+      if (touchAxisRef.current === 'horizontal') {
+         const isPastEdge = (deltaX > 0 && !hasPrev) || (deltaX < 0 && !hasNext);
+         setDragOffset(isPastEdge ? deltaX * 0.25 : deltaX);
+      }
+   }, [hasNext, hasPrev]);
 
    const handleTouchEnd = useCallback(() => {
       if (!touchStartRef.current || !touchMoveRef.current) {
@@ -296,21 +373,26 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
       const minSwipeDistance = 50;
 
       // Horizontal swipe (navigation)
-      if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > minSwipeDistance) {
+      if (touchAxisRef.current === 'horizontal' && Math.abs(deltaX) > minSwipeDistance) {
          if (deltaX > 0 && hasPrev) {
-            onPrev();
+            navigate(-1);
          } else if (deltaX < 0 && hasNext) {
-            onNext();
+            navigate(1);
+         } else {
+            snapBack();
          }
       }
       // Vertical swipe (close)
-      else if (Math.abs(deltaY) > minSwipeDistance) {
+      else if (touchAxisRef.current === 'vertical' && Math.abs(deltaY) > minSwipeDistance) {
          requestClose();
+      } else {
+         snapBack();
       }
 
       touchStartRef.current = null;
       touchMoveRef.current = null;
-   }, [hasPrev, hasNext, onPrev, onNext, requestClose]);
+      touchAxisRef.current = null;
+   }, [hasPrev, hasNext, navigate, requestClose, snapBack]);
 
    // Handle click outside image to close
    const handleBackdropClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
@@ -350,34 +432,59 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
             {/* Previous button */}
             <button
                className="lightbox__nav lightbox__nav--prev"
-               onClick={onPrev}
-               disabled={!hasPrev}
+               onClick={() => navigate(-1)}
+               disabled={!hasPrev || isSliding}
                aria-label="Previous image"
                type="button"
             >
                <ChevronLeftIcon />
             </button>
 
-            {/* Main image */}
-            <img
-               ref={imageRef}
-               className="lightbox__image"
-               src={currentImage.src}
-               alt={currentImage.alt}
-               width={currentImage.width}
-               height={currentImage.height}
-               loading="eager"
-               decoding="async"
-               fetchPriority="high"
-               onLoad={handleImageLoad}
-               onError={handleImageError}
-               style={{
-                  width: `min(100vw, ${aspectRatio * 100}dvh)`,
-                  height: `min(100dvh, ${100 / aspectRatio}vw)`,
-                  opacity: isLoading || isClosing ? 0 : 1,
-               }}
-               draggable={false}
-            />
+            {hasPrev && (
+               <div
+                  className={`lightbox__slide ${isSliding ? 'is-animating' : ''}`}
+                  style={{ transform: `translate3d(${dragOffset - viewportWidth}px, 0, 0)` }}
+                  aria-hidden="true"
+               >
+                  <img className="lightbox__image" src={images[currentIndex - 1].src} alt="" draggable={false} />
+               </div>
+            )}
+
+            <div
+               className={`lightbox__slide ${isSliding ? 'is-animating' : ''}`}
+               style={{ transform: `translate3d(${dragOffset}px, 0, 0)` }}
+            >
+               {/* Main image */}
+               <img
+                  ref={imageRef}
+                  className="lightbox__image"
+                  src={currentImage.src}
+                  alt={currentImage.alt}
+                  width={currentImage.width}
+                  height={currentImage.height}
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority="high"
+                  onLoad={handleImageLoad}
+                  onError={handleImageError}
+                  style={{
+                     width: `min(100vw, ${aspectRatio * 100}dvh)`,
+                     height: `min(100dvh, ${100 / aspectRatio}vw)`,
+                     opacity: isLoading || isClosing ? 0 : 1,
+                  }}
+                  draggable={false}
+               />
+            </div>
+
+            {hasNext && (
+               <div
+                  className={`lightbox__slide ${isSliding ? 'is-animating' : ''}`}
+                  style={{ transform: `translate3d(${dragOffset + viewportWidth}px, 0, 0)` }}
+                  aria-hidden="true"
+               >
+                  <img className="lightbox__image" src={images[currentIndex + 1].src} alt="" draggable={false} />
+               </div>
+            )}
 
             {/* Thumbnail copy used for the expand and collapse transition */}
             <img
@@ -393,8 +500,8 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
             {/* Next button */}
             <button
                className="lightbox__nav lightbox__nav--next"
-               onClick={onNext}
-               disabled={!hasNext}
+               onClick={() => navigate(1)}
+               disabled={!hasNext || isSliding}
                aria-label="Next image"
                type="button"
             >
@@ -405,6 +512,17 @@ function LightboxContent({ images, currentIndex, getThumbnailElement, onClose, o
             <div className="lightbox__counter" aria-live="polite">
                {currentIndex + 1} / {images.length}
             </div>
+
+            {fullscreenSupported && (
+               <button
+                  className="lightbox__fullscreen"
+                  onClick={toggleFullscreen}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  type="button"
+               >
+                  <FullscreenIcon active={isFullscreen} />
+               </button>
+            )}
 
             {currentAlbum && (
                <div
