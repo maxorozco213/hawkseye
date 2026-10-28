@@ -78,6 +78,36 @@ func TestCleanMediaKeyRejectsTraversal(t *testing.T) {
 	}
 }
 
+func TestOnlyFeaturedThumbnailsPermitProxyCaching(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		kind     string
+		featured bool
+		want     string
+	}{
+		{name: "featured thumbnail", kind: "thumbnail", featured: true, want: "1"},
+		{name: "album thumbnail", kind: "thumbnail", featured: false},
+		{name: "featured original", kind: "original", featured: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				mux := http.NewServeMux()
+				registerMediaRoutes(mux, mediaCatalogFixture{media: models.Media{
+					OriginalKey: "photo.jpg", ThumbnailKey: "photo.webp", Featured: test.featured,
+				}}, mediaServiceFixture{body: []byte("photo")}, testLogger{})
+				response := httptest.NewRecorder()
+				mux.ServeHTTP(response, httptest.NewRequest(method, "/media/"+test.kind+"/photo.webp", nil))
+				if response.Code != http.StatusOK {
+					t.Fatalf("status = %d", response.Code)
+				}
+				if got := response.Header().Get("X-Portfolio-Thumbnail-Cache"); got != test.want {
+					t.Errorf("%s cache eligibility = %q, want %q", method, got, test.want)
+				}
+			}
+		})
+	}
+}
+
 func TestScopedMediaRequiresAlbumPermissionUnlessFeatured(t *testing.T) {
 	tests := []struct {
 		name       string
