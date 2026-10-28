@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro,Z
+      - featured_thumbnail_cache:/var/cache/nginx/featured-thumbnails
     # Publish the frontend health endpoint for the external System Health Hub
     # poller on the internal bridge only. Override the bind address with
     # PHOTO_PORTFOLIO_BIND_ADDRESS when this host uses a different interface.
@@ -186,6 +187,7 @@ services:
       start_period: 10s
 
 volumes:
+  featured_thumbnail_cache:
   auth_db_data:
   garage_data:
   generator_state:

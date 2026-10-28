@@ -137,9 +137,133 @@ describe('Lightbox', () => {
       fireEvent.touchMove(content, {
          touches: [{ clientX: 140, clientY: 300 }],
       })
+
+      expect(screen.getByAltText('First photo').parentElement).toHaveStyle({
+         transform: 'translate3d(-100px, 0, 0)',
+      })
+      expect(document.querySelector('img[src="/two.jpg"]')).toBeInTheDocument()
+
       fireEvent.touchEnd(content)
 
       expect(onNext).toHaveBeenCalledOnce()
+   })
+
+   it('snaps back after a short horizontal drag', () => {
+      vi.useFakeTimers()
+      vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as MediaQueryList)
+      const onNext = vi.fn()
+      try {
+         render(
+            <Lightbox
+               images={images}
+               currentIndex={0}
+               getThumbnailElement={() => null}
+               onClose={vi.fn()}
+               onNext={onNext}
+               onPrev={vi.fn()}
+            />
+         )
+
+         const content = document.querySelector('.lightbox__content')
+         expect(content).not.toBeNull()
+         if (!content) return
+
+         fireEvent.touchStart(content, { touches: [{ clientX: 240, clientY: 300 }] })
+         fireEvent.touchMove(content, { touches: [{ clientX: 220, clientY: 300 }] })
+         fireEvent.touchEnd(content)
+
+         expect(onNext).not.toHaveBeenCalled()
+         expect(screen.getByAltText('First photo').parentElement).toHaveStyle({
+            transform: 'translate3d(0px, 0, 0)',
+         })
+         expect(screen.getByRole('button', { name: 'Next image' })).toBeDisabled()
+
+         act(() => { vi.advanceTimersByTime(260) })
+         expect(screen.getByRole('button', { name: 'Next image' })).toBeEnabled()
+      } finally {
+         vi.useRealTimers()
+      }
+   })
+
+   it('slides in the requested direction before button navigation completes', async () => {
+      vi.useFakeTimers()
+      vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as MediaQueryList)
+      try {
+         const onNext = vi.fn()
+         render(
+            <Lightbox
+               images={images}
+               currentIndex={0}
+               getThumbnailElement={() => null}
+               onClose={vi.fn()}
+               onNext={onNext}
+               onPrev={vi.fn()}
+            />
+         )
+
+         fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+
+         expect(screen.getByAltText('First photo').parentElement).toHaveStyle({
+            transform: `translate3d(-${window.innerWidth}px, 0, 0)`,
+         })
+         expect(onNext).not.toHaveBeenCalled()
+
+         act(() => { vi.advanceTimersByTime(260) })
+         expect(onNext).toHaveBeenCalledOnce()
+      } finally {
+         vi.useRealTimers()
+      }
+   })
+
+   it('toggles fullscreen when the browser supports it', async () => {
+      const user = userEvent.setup()
+      const requestFullscreen = vi.fn().mockResolvedValue(undefined)
+      const exitFullscreen = vi.fn().mockResolvedValue(undefined)
+      const originalFullscreenEnabled = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled')
+      const originalFullscreenElement = Object.getOwnPropertyDescriptor(document, 'fullscreenElement')
+      const originalExitFullscreen = Object.getOwnPropertyDescriptor(document, 'exitFullscreen')
+      const originalRequestFullscreen = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'requestFullscreen')
+
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true })
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, writable: true, value: null })
+      Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exitFullscreen })
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: requestFullscreen })
+
+      try {
+         render(
+            <Lightbox
+               images={images}
+               currentIndex={0}
+               getThumbnailElement={() => null}
+               onClose={vi.fn()}
+               onNext={vi.fn()}
+               onPrev={vi.fn()}
+            />
+         )
+
+         const enterButton = screen.getByRole('button', { name: 'Enter fullscreen' })
+         await user.click(enterButton)
+         expect(requestFullscreen).toHaveBeenCalledOnce()
+
+         Object.defineProperty(document, 'fullscreenElement', {
+            configurable: true,
+            writable: true,
+            value: document.querySelector('.lightbox__content'),
+         })
+         fireEvent(document, new Event('fullscreenchange'))
+
+         await user.click(screen.getByRole('button', { name: 'Exit fullscreen' }))
+         expect(exitFullscreen).toHaveBeenCalledOnce()
+      } finally {
+         if (originalFullscreenEnabled) Object.defineProperty(document, 'fullscreenEnabled', originalFullscreenEnabled)
+         else Reflect.deleteProperty(document, 'fullscreenEnabled')
+         if (originalFullscreenElement) Object.defineProperty(document, 'fullscreenElement', originalFullscreenElement)
+         else Reflect.deleteProperty(document, 'fullscreenElement')
+         if (originalExitFullscreen) Object.defineProperty(document, 'exitFullscreen', originalExitFullscreen)
+         else Reflect.deleteProperty(document, 'exitFullscreen')
+         if (originalRequestFullscreen) Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', originalRequestFullscreen)
+         else Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+      }
    })
 })
 

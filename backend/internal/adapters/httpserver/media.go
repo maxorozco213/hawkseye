@@ -79,6 +79,9 @@ func serveMedia(
 	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	if kind == "thumbnail" && media.Featured {
+		w.Header().Set("X-Portfolio-Thumbnail-Cache", "1")
+	}
 	contentType := media.ContentType
 	if contentType == "" {
 		contentType = info.ContentType

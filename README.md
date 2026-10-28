@@ -257,6 +257,8 @@ pnpm --dir generator test
 (cd backend && GOCACHE=/tmp/photo-portfolio-go-cache go test ./...)
 pnpm --dir generator run typecheck
 bash -n scripts/publish-local-photos.sh
+# Requires Nginx with the auth_request module; override its path with NGINX_BINARY.
+python3 -B -m unittest discover -s infra/nginx/tests -v
 ```
 
 These commands do not use `portfolio-host`, production URLs, credentials, tunnels,
@@ -502,3 +504,15 @@ legacy `/search` redirect. Go serves the filtered catalog API at
 `/api/v1/portfolio/*`, browser pagination at `/api/photos`, and authenticated,
 cacheable `/media/original/...` and `/media/thumbnail/...` routes; object keys
 are resolved through Postgres before Garage is opened.
+
+Production Nginx caches featured thumbnails on disk in the
+`featured_thumbnail_cache` volume (1 GiB limit, one-hour freshness, eviction after
+24 hours without use). Every thumbnail request still performs an authenticated
+backend HEAD check before a cached response can be used. Only photos currently
+marked featured are cached; album-only thumbnails and originals pass through.
+The cache key includes the current backend ETag, so changed media uses a new
+cache entry. Browser responses keep their existing private cache policy.
+`X-Thumbnail-Cache: MISS`, `HIT`, or `BYPASS` exposes the proxy cache result.
+Apply this change by rebuilding the backend image and recreating the production
+frontend service with the updated Compose configuration. The development Astro
+server does not use this Nginx cache.
