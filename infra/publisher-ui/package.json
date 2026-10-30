@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@9.12.0",
+  "packageManager": "pnpm@12.16.1",
   "scripts": {
     "prestart": "node check-dependencies.mjs",
     "start": "node --import tsx src/main.ts",

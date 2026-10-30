@@ -6,6 +6,7 @@ import sharp from 'sharp'
 import { BackendClient, type PublishSettings } from './backend-client.js'
 import { readFeaturedConfig, selectKnownFeaturedPaths } from '../library/featured.js'
 import { pathIsExcluded } from '../library/exclusions.js'
+import { selectedPhotoPaths } from '../library/photo-targets.js'
 import { createLogger, errorFields, type GeneratorLogger } from '../shared/logger.js'
 import {
   directoryPath,
@@ -121,8 +122,10 @@ export class PhotoGenerator {
     }
     const revision = requireManifestRevision(manifest)
     const normalizedTargets = collapseTargets(targetDirectories.map(normalizeTarget))
-    const snapshots = await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
-    for (const target of normalizedTargets) {
+    const snapshots = mode === 'photos'
+      ? new Map<string, DirectorySnapshot>()
+      : await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+    for (const target of mode === 'photos' ? [] : normalizedTargets) {
       const targetDirectory = target === '.' ? this.config.imageDirectory : join(this.config.imageDirectory, target)
       const details = await stat(targetDirectory).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
@@ -131,7 +134,9 @@ export class PhotoGenerator {
       if (!details?.isDirectory()) throw new Error(`target is not a directory: ${target}`)
     }
 
-    const imagePaths = [...snapshots.values()]
+    const imagePaths = mode === 'photos'
+      ? await selectedPhotoPaths(this.config.imageDirectory, targetDirectories, this.ignoredDirectories)
+      : [...snapshots.values()]
       .flatMap((snapshot) => snapshot.images)
       .filter((sourcePath) => {
         const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
@@ -157,6 +162,10 @@ export class PhotoGenerator {
         if (!entry) candidatePaths.push(sourcePath)
         continue
       }
+      if (mode === 'photos') {
+        candidatePaths.push(sourcePath)
+        continue
+      }
       const prior = state.photos[sourceRelativePath]
       const metadataSignature = await sourceMetadataSignature(this.config.imageDirectory, sourcePath)
       const unchanged = Boolean(
@@ -174,7 +183,7 @@ export class PhotoGenerator {
     }
 
     const generationID = randomUUID()
-    const photos = await mapWithConcurrency(candidatePaths, maxConcurrentPhotoScans, async (sourcePath) => {
+    const scannedPhotos = await mapWithConcurrency(candidatePaths, maxConcurrentPhotoScans, async (sourcePath) => {
       const sourceRelativePath = relativePath(this.config.imageDirectory, sourcePath)
       const entry = entriesByPath.get(sourceRelativePath)
       const prior = state.photos[sourceRelativePath] || (entry ? catalogState({
@@ -200,6 +209,9 @@ export class PhotoGenerator {
         || entry.thumbnailVersion !== this.config.thumbnailVersion
       return photo
     })
+    const photos = mode === 'photos'
+      ? scannedPhotos.filter((photo) => photo.needsOriginalUpload || photo.needsThumbnail)
+      : scannedPhotos
     const removedPaths = mode === 'full'
       ? [...new Set(entries
         .map((entry) => entry.sourcePath)
@@ -296,7 +308,12 @@ export class PhotoGenerator {
         nextState.manifestReady = true
         nextState.lastError = undefined
         for (const directory of Object.keys(nextState.directories)) {
-          if (!plan.snapshots.has(directory)) delete nextState.directories[directory]
+          if (plan.mode !== 'photos' && !plan.snapshots.has(directory)) delete nextState.directories[directory]
+        }
+        if (plan.mode === 'photos') {
+          // A selected-file update cannot establish a snapshot for its whole
+          // directory. Keep other directory manifests and invalidate this one.
+          for (const photo of plan.photos) delete nextState.directories[directoryPath(photo.sourceRelativePath)]
         }
         for (const [directory, snapshot] of plan.snapshots) {
           const photos = Object.fromEntries(Object.entries(nextState.photos).filter(([sourcePath]) => directoryPath(sourcePath) === directory))

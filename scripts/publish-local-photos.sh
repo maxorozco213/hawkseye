@@ -9,6 +9,7 @@ directory_config_file=${LOCAL_PHOTO_DIRECTORY_FILE:-"$project_directory/.local/p
 exclude_config_file=${LOCAL_PHOTO_EXCLUDE_FILE:-"$project_directory/.local/publisher-excludes"}
 default_target_directories=(California Family Other Travel Washington)
 target_directories=()
+selected_photo_paths=()
 excluded_directories=()
 generator_excluded_directories=''
 publication_succeeded=0
@@ -53,11 +54,13 @@ Usage:
   ./scripts/publish-local-photos.sh [--ui|--check|--publish|--full-sync|--publish-featured|--refresh-metadata|--sync-featured|--sync-manifest]
   ./scripts/publish-local-photos.sh --add DIRECTORY [DIRECTORY...]
   ./scripts/publish-local-photos.sh --exclude SUBFOLDER [SUBFOLDER...]
+  ./scripts/publish-local-photos.sh --sync-photos PATH [PATH...]
 
   --ui             Open the local browser control panel.
   --check          Offline inventory compared with the cached production manifest (default).
   --publish        Append only new photos; stays connection-free when there are none.
   --full-sync      Authoritatively add, update, and remove photos in production.
+  --sync-photos    Check and sync named photos or directories recursively; no removals.
   --refresh-metadata  Refresh production EXIF metadata once; resume safely on retry.
   --publish-featured  Force the local featured.json selection onto the homepage.
   --sync-manifest  Refresh the manifest, then compare it with local photos.
@@ -221,11 +224,14 @@ case "$action" in
       exit 2
     fi
     ;;
-  --add|--exclude)
+  --add|--exclude|--sync-photos)
     shift
     if [[ "$#" -eq 0 ]]; then
       usage >&2
       exit 2
+    fi
+    if [[ "$action" == "--sync-photos" ]]; then
+      selected_photo_paths=("$@")
     fi
     ;;
   -h|--help) usage; exit 0 ;;
@@ -389,7 +395,34 @@ if [[ "$action" == "--publish-featured" || "$action" == "--refresh-metadata" || 
   set_generator_excluded_directories
 fi
 
-if [[ "$action" != "--sync-manifest" && "$action" != "--sync-featured" && "$action" != "--publish-featured" && "$action" != "--refresh-metadata" && "$action" != "--ui" ]]; then
+if [[ "$action" == "--sync-photos" ]]; then
+  set_generator_excluded_directories
+  for photo in "${selected_photo_paths[@]}"; do
+    if [[ "$photo" == /* || "$photo" == *\\* || "$photo" == *$'\n'* || "$photo" == *$'\r'* || "$photo" == *//* || "$photo" == .* || "$photo" == */.* ]]; then
+      echo "Invalid root-relative photo path: $photo" >&2
+      exit 1
+    fi
+    selected_path=${photo%/}
+    if ! target_is_configured "${selected_path%%/*}" || path_is_excluded "$selected_path"; then
+      echo "Photo is outside the included folders or is excluded: $photo" >&2
+      exit 1
+    fi
+    if [[ -d "$photo_root/$photo" ]]; then
+      continue
+    fi
+    case "${photo,,}" in
+      *.jpg|*.jpeg|*.png|*.webp|*.avif|*.gif) ;;
+      *) echo "Unsupported photo path: $photo" >&2; exit 1 ;;
+    esac
+    if [[ ! -f "$photo_root/$photo" ]]; then
+      echo "Photo file or directory is missing: $photo_root/$photo" >&2
+      exit 1
+    fi
+  done
+  printf 'Selected photo or directory: %s\n' "${selected_photo_paths[@]}"
+fi
+
+if [[ "$action" != "--sync-manifest" && "$action" != "--sync-featured" && "$action" != "--publish-featured" && "$action" != "--refresh-metadata" && "$action" != "--ui" && "$action" != "--sync-photos" ]]; then
   if ! command -v find >/dev/null 2>&1; then
     echo "Required command is missing: find" >&2
     exit 1
@@ -572,6 +605,10 @@ if [[ "$action" == "--publish-featured" ]]; then
 elif [[ "$action" == "--publish" ]]; then
   GENERATOR_PUBLISH_MODE=append
   echo "Starting append publication for new photos only."
+elif [[ "$action" == "--sync-photos" ]]; then
+  GENERATOR_PUBLISH_MODE=photos
+  target_directories=("${selected_photo_paths[@]}")
+  echo "Starting synchronization of selected photos only."
 else
   GENERATOR_PUBLISH_MODE=full
   echo "Starting full authoritative synchronization (add, update, remove)."

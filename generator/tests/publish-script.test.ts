@@ -155,6 +155,45 @@ describe('local publisher SSH tunnel', () => {
     expect(await readFile(fixture.modeLog, 'utf8')).toContain('full')
   })
 
+  it('routes exact photo paths without requiring other configured folders', async () => {
+    const fixture = await publisherFixture()
+    await writeV2Manifest(fixture, ['Travel/edit one.jpg', 'Travel/edit two.jpg'])
+    await writeFile(join(fixture.photoRoot, 'Travel', 'edit one.jpg'), 'photo')
+    await writeFile(join(fixture.photoRoot, 'Travel', 'edit two.jpg'), 'photo')
+    await rm(join(fixture.photoRoot, 'California'), { recursive: true })
+
+    await execFileAsync(publishScript, ['--sync-photos', 'Travel/edit one.jpg', 'Travel/edit two.jpg'], {
+      cwd: projectDirectory, env: fixture.environment,
+    })
+
+    expect(await readFile(fixture.modeLog, 'utf8')).toContain('photos')
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run publish Travel/edit one.jpg Travel/edit two.jpg')
+  })
+
+  it('accepts a directory and a specific file in one targeted sync', async () => {
+    const fixture = await publisherFixture()
+    await writeV2Manifest(fixture)
+    await writeFile(join(fixture.photoRoot, 'Family', 'one.jpg'), 'photo')
+    await rm(join(fixture.photoRoot, 'California'), { recursive: true })
+
+    await execFileAsync(publishScript, ['--sync-photos', 'Travel/', 'Family/one.jpg'], {
+      cwd: projectDirectory, env: fixture.environment,
+    })
+
+    expect(await readFile(fixture.pnpmLog, 'utf8')).toContain('run publish Travel/ Family/one.jpg')
+    expect(await readFile(fixture.modeLog, 'utf8')).toContain('photos')
+  })
+
+  it.each(['../escape.jpg', '/absolute.jpg', 'Travel/missing.jpg', 'Other/unconfigured.jpg'])(
+    'rejects invalid exact photo selections before connecting: %s', async (target) => {
+      const fixture = await publisherFixture()
+      await expect(execFileAsync(publishScript, ['--sync-photos', target], {
+        cwd: projectDirectory, env: fixture.environment,
+      })).rejects.toThrow()
+      await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    },
+  )
+
   it('routes a manual featured.json update without entering photo publish mode', async () => {
     const fixture = await publisherFixture()
     await writeFile(join(fixture.photoRoot, 'featured.json'), '["Travel/photo.jpg"]')

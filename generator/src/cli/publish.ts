@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pathIsExcluded } from '../library/exclusions.js';
+import { selectedPhotoPaths } from '../library/photo-targets.js';
 import { BackendClient } from '../publishing/backend-client.js';
 import { configFromEnvironment, PhotoGenerator, type DeltaPublishMode } from '../publishing/generator.js';
 import { loadProductionManifest } from '../publishing/production-manifest.js';
@@ -71,7 +72,7 @@ async function main() {
   const targets = cleanTargets(process.argv.slice(2))
   const config = configFromEnvironment()
   const mode = (process.env.GENERATOR_PUBLISH_MODE?.trim() || 'append') as DeltaPublishMode
-  if (mode !== 'append' && mode !== 'full') throw new Error(`invalid GENERATOR_PUBLISH_MODE: ${mode}`)
+  if (mode !== 'append' && mode !== 'full' && mode !== 'photos') throw new Error(`invalid GENERATOR_PUBLISH_MODE: ${mode}`)
   const manifest = await loadProductionManifest(config.stateDirectory)
   const logger = createLogger(config.logLevel)
   logger.info('local-publisher-start', {
@@ -82,7 +83,11 @@ async function main() {
     logLevel: config.logLevel,
   })
 
-  await validateLocalTargets(config.imageDirectory, targets)
+  if (mode === 'photos') {
+    await selectedPhotoPaths(config.imageDirectory, targets, new Set(config.excludedDirectories ?? []))
+  } else {
+    await validateLocalTargets(config.imageDirectory, targets)
+  }
   const client = new BackendClient(config)
   await client.withPublicationLease(async () => {
     const settings = await client.siteSettings()

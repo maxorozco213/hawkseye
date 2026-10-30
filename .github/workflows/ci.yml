@@ -47,16 +47,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+      - name: Set up pnpm and Node.js
+        uses: pnpm/setup@v1
         with:
-          package_json_file: generator/package.json
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
+          package-json-file: generator/package.json
+          runtime: node@22
+          install: false
+          cache: true
           cache-dependency-path: generator/pnpm-lock.yaml
 
       - name: Install dependencies
@@ -78,16 +75,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+      - name: Set up pnpm and Node.js
+        uses: pnpm/setup@v1
         with:
-          package_json_file: frontend/package.json
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
+          package-json-file: frontend/package.json
+          runtime: node@22
+          install: false
+          cache: true
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies

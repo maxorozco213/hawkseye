@@ -36,11 +36,17 @@ remains installed but stopped.
 | Tool                        | Used for                                      |
 | --------------------------- | --------------------------------------------- |
 | Docker Engine and Compose   | Local and production services                 |
-| Node.js 22 and pnpm 9       | Frontend, generator, and WSL publisher checks |
+| Node.js 22 and pnpm 12.16.1  | Frontend, generator, and WSL publisher checks   |
 | Go 1.26                     | Backend checks outside Docker                 |
 | WSL, OpenSSH, and Tailscale | Publishing the Windows photo library          |
 | Cloudflare Tunnel           | Public production ingress                     |
 | `rsync`                     | Optional watch-mode import transfer           |
+
+Install the pinned package manager with `npm install --global pnpm@12.16.1`.
+The frontend, generator, and local publisher UI each keep their own lockfile and
+`pnpm-workspace.yaml`; run `pnpm install --frozen-lockfile` in each package you
+use. Their build allowlists approve only esbuild and Sharp. The lockfiles also
+record pnpm itself, so keep the package-manager pin and lockfile updates together.
 
 Local development runs without an `.env` file. Compose supplies development
 credentials, including the site password `local`. Use an ignored root `.env`
@@ -167,6 +173,7 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 | `publish-photos --sync-featured`            | Import the current production featured selection    |
 | `publish-photos --publish`                  | Append only new photos; no-op offline when none     |
 | `publish-photos --full-sync`                 | Authoritative additions, updates, and removals      |
+| `publish-photos --sync-photos PATH [PATH...]` | Check and update selected photos or directories by content |
 | `publish-photos --publish-featured`          | Force local `featured.json` onto the homepage       |
 | `publish-photos --refresh-metadata`          | Backfill production capture dates and EXIF metadata |
 | `publish-photos --add Oregon "New York"`    | Add top-level folders locally                       |
@@ -222,6 +229,22 @@ signatures to avoid opening unchanged images. It stages changed/new paths and
 every production path missing from the included local tree, including excluded
 subtrees. Exclusions keep local files but omit them from the authoritative
 local set, so full sync removes their production rows.
+
+For one or two re-edited photos, use paths relative to `LOCAL_PHOTO_ROOT`:
+
+```bash
+publish-photos --sync-photos 'Travel/photo one.jpg' 'Family/photo two.jpg'
+publish-photos --sync-photos 'Travel/Trip' 'Family/photo two.jpg'
+```
+
+`--sync-photos` accepts files and directories together. Directories are checked
+recursively, respecting exclusions and ignoring hidden files. Overlapping targets
+are deduplicated. It reads only photos within the selection and their sidecars,
+compares their content fingerprints, and uploads changed originals with fresh thumbnails.
+It detects same-name overwrites even when file size and timestamps are preserved.
+Unchanged selections are skipped. It can also add a selected new photo, and never
+removes other photos. Selected files must exist in included, non-excluded folders.
+The existing `--full-sync` behavior is unchanged.
 
 `--publish-featured` manually triggers the paused `featured.json` watcher
 behavior. It updates only homepage featured settings; it does not scan, upload,

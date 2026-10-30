@@ -662,6 +662,125 @@ describe('PhotoGenerator', () => {
     expect(backend.objects.has(backend.catalog[0]?.originalKey || '')).toBe(true)
   })
 
+  it('syncs an exact photo by content even when its size and timestamps are preserved', async () => {
+    const { backend, config, imagePath } = await fixture()
+    const original = await readFile(imagePath)
+    const edited = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#993366' } }).jpeg().toBuffer()
+    // JPEG permits trailing padding. Keep both valid images exactly the same size.
+    const size = Math.max(original.length, edited.length)
+    const originalBytes = Buffer.concat([original, Buffer.alloc(size - original.length)])
+    const editedBytes = Buffer.concat([edited, Buffer.alloc(size - edited.length)])
+    const timestamp = new Date('2026-01-01T00:00:00Z')
+    await writeFile(imagePath, originalBytes)
+    await utimes(imagePath, timestamp, timestamp)
+    await new PhotoGenerator(config).reconcile()
+    const manifest = manifestFromBackend(backend)
+    const oldOriginal = backend.catalog[0]!.originalKey!
+    const oldThumbnail = backend.catalog[0]!.thumbnailKey!
+    const before = await stat(imagePath)
+
+    await writeFile(imagePath, editedBytes)
+    await utimes(imagePath, timestamp, timestamp)
+    const after = await stat(imagePath)
+    expect(after.size).toBe(before.size)
+    expect(after.mtimeMs).toBe(before.mtimeMs)
+    expect(after.birthtimeMs).toBe(before.birthtimeMs)
+
+    const sync = () => new PhotoGenerator(config).reconcileDelta(['lake.jpg'], 'photos', manifestFromBackend(backend), {
+      title: 'Featured', subtitle: 'Latest', photos: [],
+    })
+    const result = await sync()
+
+    expect(result.changed).toBe(true)
+    expect(result.uploadedPhotos).toEqual(['lake.jpg'])
+    expect(backend.counters.originalUploads).toBe(2)
+    expect(backend.counters.thumbnailUploads).toBe(2)
+    expect(backend.catalog[0]!.fingerprint).not.toBe(manifest.entries[0]!.fingerprint)
+    expect(backend.catalog[0]!.originalKey).not.toBe(oldOriginal)
+    expect(backend.catalog[0]!.thumbnailKey).not.toBe(oldThumbnail)
+    expect(backend.objects.has(backend.catalog[0]!.originalKey!)).toBe(true)
+    expect(backend.objects.has(oldOriginal)).toBe(false)
+    expect(backend.objects.has(oldThumbnail)).toBe(false)
+    expect((await sync()).changed).toBe(false)
+  })
+
+  it('syncs mixed directories and files recursively without removing absent photos', async () => {
+    const { backend, config, directory, imagePath } = await fixture()
+    await mkdir(join(directory, 'selected', 'nested'), { recursive: true })
+    await mkdir(join(directory, 'unrelated'))
+    await mkdir(join(directory, 'selected', 'excluded'))
+    config.excludedDirectories = ['selected/excluded']
+    const otherPath = join(directory, 'selected', 'nested', 'other.jpg')
+    await writeFile(otherPath, await readFile(imagePath))
+    await writeFile(join(directory, 'unrelated', 'missing.jpg'), await readFile(imagePath))
+    await writeFile(join(directory, 'selected', 'missing.jpg'), await readFile(imagePath))
+    await writeFile(join(directory, 'selected', 'unchanged.jpg'), await readFile(imagePath))
+    await writeFile(join(directory, 'selected', 'excluded', 'broken.jpg'), 'not an image')
+    await writeFile(join(directory, 'selected', '.hidden.jpg'), 'not an image')
+    await new PhotoGenerator(config).reconcile()
+    const untouched = structuredClone(backend.catalog.find((photo) => photo.sourcePath === 'unrelated/missing.jpg'))
+    const beforeState = JSON.parse(await readFile(join(config.stateDirectory, 'generator-state.json'), 'utf8'))
+    await rm(join(directory, 'unrelated'), { recursive: true })
+    await rm(join(directory, 'selected', 'missing.jpg'))
+    await writeFile(join(directory, 'broken.jpg'), 'not an image')
+    const edited = await sharp({ create: { width: 100, height: 70, channels: 3, background: '#993366' } }).jpeg().toBuffer()
+    await writeFile(imagePath, edited)
+    await writeFile(otherPath, edited)
+
+    const result = await new PhotoGenerator(config).reconcileDelta(
+      ['lake.jpg', 'selected/', 'selected/nested/other.jpg', 'lake.jpg'], 'photos', manifestFromBackend(backend),
+      { title: 'Featured', subtitle: 'Latest', photos: ['lake.jpg'] },
+    )
+
+    expect(result.changedPhotos).toEqual(['lake.jpg', 'selected/nested/other.jpg'])
+    expect(result.uploadedPhotos).toEqual(['lake.jpg', 'selected/nested/other.jpg'])
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.publishedSources.at(-1)).toEqual(['lake.jpg', 'selected/nested/other.jpg'])
+    expect(backend.catalog.some((photo) => photo.sourcePath === 'selected/missing.jpg')).toBe(true)
+    expect(backend.catalog.find((photo) => photo.sourcePath === 'unrelated/missing.jpg')).toEqual(untouched)
+    expect(backend.publishedFeaturedPaths.at(-1)).toEqual(['lake.jpg'])
+    const afterState = JSON.parse(await readFile(join(config.stateDirectory, 'generator-state.json'), 'utf8'))
+    expect(afterState.directories.unrelated).toEqual(beforeState.directories.unrelated)
+  })
+
+  it('adds a selected new photo while preserving existing catalog photos', async () => {
+    const { backend, config, directory, imagePath } = await fixture()
+    await new PhotoGenerator(config).reconcile()
+    const existing = structuredClone(backend.catalog[0])
+    await writeFile(join(directory, 'new.jpg'), await readFile(imagePath))
+
+    const result = await new PhotoGenerator(config).reconcileDelta(['new.jpg'], 'photos', manifestFromBackend(backend))
+
+    expect(result.newPhotos).toEqual(['new.jpg'])
+    expect(result.changedPhotos).toEqual([])
+    expect(result.removedPhotos).toEqual([])
+    expect(backend.catalog).toHaveLength(2)
+    expect(backend.catalog.find((photo) => photo.sourcePath === 'lake.jpg')).toEqual(existing)
+  })
+
+  it('rejects an excluded selected photo before acquiring a publication lease', async () => {
+    const { backend, config, directory, imagePath } = await fixture()
+    await mkdir(join(directory, 'excluded'))
+    await writeFile(join(directory, 'excluded', 'photo.jpg'), await readFile(imagePath))
+
+    await expect(new PhotoGenerator({ ...config, excludedDirectories: ['excluded'] }).reconcileDelta(
+      ['excluded/photo.jpg'], 'photos', manifestFromBackend(backend),
+    )).rejects.toThrow('photo path is excluded')
+    expect(backend.counters.leaseAcquisitions).toBe(0)
+    expect(backend.counters.publications).toBe(0)
+  })
+
+  it.each(['missing.jpg', '../escape.jpg', '/absolute.jpg', 'notes.txt', '.hidden.jpg'])(
+    'rejects an invalid photo target before publishing: %s', async (target) => {
+      const { backend, config } = await fixture()
+      await mkdir(join(config.imageDirectory, 'selected'))
+      await writeFile(join(config.imageDirectory, 'notes.txt'), 'notes')
+      await expect(new PhotoGenerator(config).reconcileDelta([target], 'photos', manifestFromBackend(backend))).rejects.toThrow()
+      expect(backend.counters.leaseAcquisitions).toBe(0)
+      expect(backend.counters.publications).toBe(0)
+    },
+  )
+
   it('matches a moved photo by fingerprint without uploading it again', async () => {
     const { backend, config, directory, imagePath } = await fixture()
     await new PhotoGenerator(config).reconcile()

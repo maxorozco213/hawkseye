@@ -17,7 +17,7 @@ export interface ScopePlan {
   photos: DiscoveredPhoto[]
 }
 
-export type DeltaPublishMode = 'append' | 'full'
+export type DeltaPublishMode = 'append' | 'full' | 'photos'
 
 export interface DeltaPublishResult {
   changed: boolean
