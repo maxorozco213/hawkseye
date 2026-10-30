@@ -17,7 +17,14 @@ pnpm-debug.log*
 
 # environment variables
 .env
-.env.production
+.env.*
+.env-*
+.env~
+# Sanitized environment templates may be committed.
+!.env.example
+!.env.*.example
+!.env.template
+!.env.*.template
 /config/album-access.json
 
 # local agent/tool state
