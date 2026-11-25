@@ -1,0 +1,46 @@
+name: Repository exposure
+
+on:
+  push:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  exposure:
+    name: Exposure check
+    if: >-
+      ${{ !github.event.deleted && (github.event.repository.visibility == 'public'
+          || vars.PRIVATE_EXPOSURE_CI == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install checksum-pinned TruffleHog
+        run: |
+          bash scripts/install-trufflehog.sh "$RUNNER_TEMP/exposure-bin"
+          echo "$RUNNER_TEMP/exposure-bin" >> "$GITHUB_PATH"
+
+      - name: Scan committed files and metadata
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          args=(--head "$HEAD_SHA")
+          if [[ "$BASE" =~ ^0+$ && "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            BASE="refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            args+=(--snapshot)
+          elif [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            args+=(--base "$BASE")
+          fi
+          python3 scripts/check-exposure.py "${args[@]}"

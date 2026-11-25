@@ -12,7 +12,16 @@ permissions:
   packages: write
 
 jobs:
+  exposure:
+    uses: ./.github/workflows/exposure.yml
+    permissions:
+      contents: read
+
   build_backend:
+    needs: exposure
+    if: >-
+      ${{ !cancelled() && (needs.exposure.result == 'success' ||
+          (needs.exposure.result == 'skipped' && github.event.repository.private && vars.PRIVATE_EXPOSURE_CI != 'true')) }}
     name: Build and publish backend
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -60,6 +69,10 @@ jobs:
           min-versions-to-keep: 5
 
   build_generator:
+    needs: exposure
+    if: >-
+      ${{ !cancelled() && (needs.exposure.result == 'success' ||
+          (needs.exposure.result == 'skipped' && github.event.repository.private && vars.PRIVATE_EXPOSURE_CI != 'true')) }}
     name: Build and publish generator
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -107,6 +120,10 @@ jobs:
           min-versions-to-keep: 5
 
   build_frontend:
+    needs: exposure
+    if: >-
+      ${{ !cancelled() && (needs.exposure.result == 'success' ||
+          (needs.exposure.result == 'skipped' && github.event.repository.private && vars.PRIVATE_EXPOSURE_CI != 'true')) }}
     name: Build and publish frontend
     runs-on: ubuntu-latest
     timeout-minutes: 30
