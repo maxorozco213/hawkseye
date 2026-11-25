@@ -3,11 +3,29 @@ set -euo pipefail
 
 script_directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 project_directory=$(cd -- "$script_directory/.." && pwd)
-photo_root=${LOCAL_PHOTO_ROOT:-'/mnt/c/path/to/photos'}
+read_env_value() {
+  local key=$1
+  local line value
+  [[ -f "$project_directory/.env" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
+    [[ "$line" == "$key="* ]] || continue
+    value=${line#*=}
+    if [[ ${#value} -ge 2 && "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
+      value=${value:1:${#value}-2}
+    elif [[ ${#value} -ge 2 && "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
+      value=${value:1:${#value}-2}
+    fi
+    printf '%s' "$value"
+    return 0
+  done < "$project_directory/.env"
+  return 1
+}
+
+photo_root=${LOCAL_PHOTO_ROOT:-$(read_env_value LOCAL_PHOTO_ROOT || true)}
 state_directory=${LOCAL_GENERATOR_STATE_DIRECTORY:-"$project_directory/.local/generator-state"}
 directory_config_file=${LOCAL_PHOTO_DIRECTORY_FILE:-"$project_directory/.local/publisher-directories"}
 exclude_config_file=${LOCAL_PHOTO_EXCLUDE_FILE:-"$project_directory/.local/publisher-excludes"}
-default_target_directories=(California Family Other Travel Washington)
 target_directories=()
 excluded_directories=()
 generator_excluded_directories=''
@@ -65,8 +83,8 @@ Usage:
   --add            Persist additional top-level folders locally without publishing.
   --exclude        Persist root-relative subfolders to remove from publication.
 
-Quote directory names containing spaces. The five original folders always remain
-configured; local additions and exclusions are stored in the ignored .local directory.
+Use --add to select folders. Quote names containing spaces. Selections and
+exclusions are stored in the ignored .local directory.
 EOF
 }
 
@@ -126,7 +144,7 @@ path_is_excluded() {
 
 load_target_directories() {
   local directory
-  target_directories=("${default_target_directories[@]}")
+  target_directories=()
   [[ -f "$directory_config_file" ]] || return 0
   while IFS= read -r directory || [[ -n "$directory" ]]; do
     directory=${directory%$'\r'}
@@ -197,7 +215,7 @@ print_refreshed_local_comparison() {
     echo "Local comparison skipped because the photo root is unavailable: $photo_root"
     return 0
   fi
-  if ! load_target_directories || ! load_excluded_directories; then
+  if ! load_target_directories || (( ${#target_directories[@]} == 0 )) || ! load_excluded_directories; then
     echo "Local comparison skipped because the local publisher configuration is invalid." >&2
     return 0
   fi
@@ -237,8 +255,17 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if [[ "$action" != "--sync-manifest" && -z "$photo_root" ]]; then
+  echo "Set LOCAL_PHOTO_ROOT in the environment or root .env" >&2
+  exit 1
+fi
+
 if [[ "$action" != "--sync-manifest" && "$action" != "--sync-featured" ]]; then
   load_target_directories
+  if [[ "$action" != "--add" && ${#target_directories[@]} -eq 0 ]]; then
+    echo "Select at least one photo folder with --add before continuing" >&2
+    exit 1
+  fi
   load_excluded_directories
 fi
 
@@ -462,25 +489,6 @@ if [[ "$action" != "--sync-manifest" && "$action" != "--sync-featured" && "$acti
   fi
 fi
 
-read_env_value() {
-  local key=$1
-  local line value
-  [[ -f "$project_directory/.env" ]] || return 1
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line=${line%$'\r'}
-    [[ "$line" == "$key="* ]] || continue
-    value=${line#*=}
-    if [[ ${#value} -ge 2 && "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
-      value=${value:1:${#value}-2}
-    elif [[ ${#value} -ge 2 && "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
-      value=${value:1:${#value}-2}
-    fi
-    printf '%s' "$value"
-    return 0
-  done < "$project_directory/.env"
-  return 1
-}
-
 if [[ -z ${SITE_PASSWORD:-} ]]; then
   SITE_PASSWORD=$(read_env_value SITE_PASSWORD || true)
 fi
@@ -496,7 +504,11 @@ if [[ -z ${GENERATOR_BACKEND_URL:-} ]]; then
     fi
   done
 
-  ssh_target=${LOCAL_PUBLISH_SSH_TARGET:-deploy@portfolio-host}
+  ssh_target=${LOCAL_PUBLISH_SSH_TARGET:-$(read_env_value LOCAL_PUBLISH_SSH_TARGET || true)}
+  if [[ -z "$ssh_target" || "$ssh_target" == -* ]]; then
+    echo "Set LOCAL_PUBLISH_SSH_TARGET to an SSH destination in the environment or root .env" >&2
+    exit 1
+  fi
   local_backend_port=${LOCAL_PUBLISH_LOCAL_PORT:-44000}
   remote_backend_port=${LOCAL_PUBLISH_REMOTE_PORT:-44000}
   for port in "$local_backend_port" "$remote_backend_port"; do

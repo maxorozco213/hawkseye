@@ -103,7 +103,7 @@ Readiness is available without login at `/healthz` through the frontend and
 directly on the backend. It checks PostgreSQL connectivity and access to the
 Garage bucket, returning JSON service statuses with HTTP 200 when ready or
 503 when degraded. The frontend also checks backend reachability. Point System
-Health Hub at `http://health-hub:5000/healthz` (or the public `/healthz` URL), not
+Health Hub at `http://portfolio-host:5000/healthz` (or the public `/healthz` URL), not
 the homepage/login page. Deploy the matching Hub poller update to display
 dependency failures as **Degraded**.
 
@@ -138,6 +138,8 @@ uses the System Health Hub API key as a bearer token. Its default URL targets
 the hub ingestion endpoint on port `5000` of the Docker host. The hub stores
 frontend, backend, generator, and other Docker services as separate streams.
 
+Set `PORTFOLIO_SITE_NAME` in the root `.env` to customize the site header.
+
 ## Local WSL publisher
 
 Production photos come from a one-shot publisher in WSL. The production watch
@@ -147,16 +149,19 @@ generator remains stopped while this workflow owns the catalog.
 
 ```bash
 pnpm --dir generator install --frozen-lockfile
-ssh deploy@portfolio-host true
+export LOCAL_PUBLISH_SSH_TARGET=deploy@portfolio-host
+export LOCAL_PHOTO_ROOT="/path/to/photo-library"
+ssh "$LOCAL_PUBLISH_SSH_TARGET" true
+./scripts/publish-local-photos.sh --add Travel
 ```
 
-The WSL shell must reach the production tailnet and resolve `portfolio-host`.
+The WSL shell must reach the production tailnet and resolve the configured SSH host.
 The publisher uses normal OpenSSH, not the `tailscale ssh` command.
 
 Optional alias:
 
 ```bash
-alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
+alias publish-photos="$(printf '%q' "$PWD/scripts/publish-local-photos.sh")"
 ```
 
 | Command                                     | Result                                              |
@@ -172,8 +177,7 @@ alias publish-photos='/path/to/photo-portfolio/scripts/publish-local-photos.sh'
 | `publish-photos --add Oregon "New York"`    | Add top-level folders locally                       |
 | `publish-photos --exclude "Travel/Private"` | Exclude a subtree locally                           |
 
-The default scopes are `California`, `Family`, `Other`, `Travel`, and
-`Washington`. Unconfigured top-level folders are ignored.
+Select each top-level folder with `--add`. Only selected folders are included.
 
 `publish-photos --ui` starts a control panel on `127.0.0.1` and opens it in
 the default browser. Its folder tree mirrors the configured local photo
@@ -191,11 +195,11 @@ production.
 | Publisher variable                | Default                                               | Purpose                          |
 | --------------------------------- | ----------------------------------------------------- | -------------------------------- |
 | `SITE_PASSWORD`                   | Root `.env`                                           | Production owner credential      |
-| `LOCAL_PHOTO_ROOT`                | `/mnt/c/path/to/photos` | Windows photo library            |
+| `LOCAL_PHOTO_ROOT`                | Root `.env` or environment | Windows photo library            |
 | `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state`                              | State and manifest directory     |
 | `LOCAL_PHOTO_DIRECTORY_FILE`      | `.local/publisher-directories`                        | Added top-level folders          |
 | `LOCAL_PHOTO_EXCLUDE_FILE`        | `.local/publisher-excludes`                           | Excluded subtrees                |
-| `LOCAL_PUBLISH_SSH_TARGET`        | `deploy@portfolio-host`                                    | SSH tunnel target                |
+| `LOCAL_PUBLISH_SSH_TARGET`        | Root `.env` or environment                                    | SSH tunnel target                |
 | `LOCAL_PUBLISH_LOCAL_PORT`        | `44000`                                               | Local tunnel port                |
 | `LOCAL_PUBLISH_REMOTE_PORT`       | `44000`                                               | Production backend port          |
 | `GENERATOR_BACKEND_URL`           | Unset                                                 | Private direct URL; bypasses SSH |
@@ -261,7 +265,7 @@ bash -n scripts/publish-local-photos.sh
 python3 -B -m unittest discover -s infra/nginx/tests -v
 ```
 
-These commands do not use `portfolio-host`, production URLs, credentials, tunnels,
+These commands do not use the deployment host, production URLs, credentials, tunnels,
 or volumes.
 
 ## Watch-mode generator
@@ -364,13 +368,13 @@ deploys the exact revision through Tailscale SSH.
 | --------------- | --------------------------------------------------------------------------- |
 | Production host | Online in the tailnet with Tailscale SSH enabled                            |
 | OAuth client    | Writable `auth_keys` scope and permission for `tag:runner`                  |
-| Tailnet policy  | Allow `tag:runner` to reach the host and SSH as `core`                      |
-| GitHub secrets  | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `TS_DEPLOY_HOST`, `TS_DEPLOY_PATH` |
+| Tailnet policy  | Allow `tag:runner` to reach the host and SSH as the configured deployment user                      |
+| GitHub secrets  | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `TS_DEPLOY_HOST`, `TS_DEPLOY_PATH`, `TS_DEPLOY_USER` |
 | Remote checkout | Clean `master` checkout at `TS_DEPLOY_PATH`                                 |
-| Remote user     | `core`, with Docker access or passwordless sudo                             |
+| Remote user     | `TS_DEPLOY_USER`, with Docker access or passwordless sudo                             |
 
-The remote deploy key is `~/.ssh/photo-deploy-key`. Its GitHub host key must
-exist in `~/.ssh/known_hosts`. The workflow does not run the migration smoke
+Configure the deploy account’s SSH client to select its repository key for
+`github.com` and verify GitHub’s host key in `~/.ssh/known_hosts`. The workflow does not run the migration smoke
 test.
 
 To return source authority to the watch generator, first synchronize

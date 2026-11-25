@@ -31,6 +31,8 @@ pnpm-debug.log*
 /.agents/
 /.codex/
 /.local/
+superpowers/
+.superpowers/
 
 # macOS-specific files
 .DS_Store
@@ -40,6 +42,7 @@ pnpm-debug.log*
 
 # content
 photos/
+!backend/internal/core/services/photos/
 imports/
 frontend/src/content/
 scripts/photo-sync.conf

@@ -17,23 +17,22 @@ Run in WSL:
 ```bash
 cd /path/to/photo-portfolio
 pnpm --dir generator install --frozen-lockfile
-alias publish-photos="$PWD/scripts/publish-local-photos.sh"
+alias publish-photos="$(printf '%q' "$PWD/scripts/publish-local-photos.sh")"
 ```
 
-The default photo root is
-`/mnt/c/path/to/photos`. The default included
-folders are `California`, `Family`, `Other`, `Travel`, and `Washington`.
+Set `LOCAL_PHOTO_ROOT` to your photo library in the environment or the ignored
+root `.env`. Select existing top-level folders with `publish-photos --add Travel`.
 
 Publisher variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SITE_PASSWORD` | root `.env` | Production publisher credential |
-| `LOCAL_PHOTO_ROOT` | Windows path above | Photo library root |
+| `LOCAL_PHOTO_ROOT` | root `.env` or environment | Photo library root |
 | `LOCAL_GENERATOR_STATE_DIRECTORY` | `.local/generator-state` | Local state and manifest |
 | `LOCAL_PHOTO_DIRECTORY_FILE` | `.local/publisher-directories` | Added top-level folders |
 | `LOCAL_PHOTO_EXCLUDE_FILE` | `.local/publisher-excludes` | Excluded subtrees |
-| `LOCAL_PUBLISH_SSH_TARGET` | `deploy@portfolio-host` | SSH tunnel target |
+| `LOCAL_PUBLISH_SSH_TARGET` | root `.env` or environment | SSH tunnel target |
 | `LOCAL_PUBLISH_LOCAL_PORT` | `44000` | Local tunnel port |
 | `LOCAL_PUBLISH_REMOTE_PORT` | `44000` | Backend port on the host |
 | `GENERATOR_BACKEND_URL` | unset | Direct private URL; skips SSH |
@@ -45,7 +44,7 @@ The script supplies `IMAGE_DIRECTORY`, `GENERATOR_STATE_DIRECTORY`,
 generator; set those only when invoking the generator directly.
 
 Keep `.env`, the state directory, and publisher config files private. The
-default SSH target uses ordinary OpenSSH over Tailscale; it does not run
+configured SSH target uses ordinary OpenSSH over Tailscale; it does not run
 `tailscale ssh`.
 
 ## Commands
@@ -105,7 +104,7 @@ If a write succeeds but the local merge fails, correct the local error and run
 Removing an exclusion means deleting its exact line from
 `.local/publisher-excludes`, then running `--full-sync` (or `--publish` for
 new-only additions). Exclusion values are root-relative, for example
-`Travel/Private` or `Other/Jade/Raw`.
+`Travel/Private` or `Projects/Session/Raw`.
 
 The backend allows one publication lease at a time; a second publisher fails
 immediately. A stale catalog revision is rejected before delta staging and
@@ -114,7 +113,7 @@ requires `--sync-manifest`.
 ## Harmless verification
 
 These commands use temporary files and fake HTTP/SSH services. They do not use
-`portfolio-host`, production URLs, credentials, tunnels, or production volumes:
+the deployment host, production URLs, credentials, tunnels, or production volumes:
 
 ```bash
 pnpm --dir generator test

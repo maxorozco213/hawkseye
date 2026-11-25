@@ -5,7 +5,7 @@ interface Props {
 }
 
 const { currentPath = '/', showNavigation = true } = Astro.props
-const siteName = 'Maximilian Hawk Orozco'
+const siteName = process.env.PORTFOLIO_SITE_NAME?.trim() || 'Photo Portfolio'
 ---
 
 <header class="site-header">

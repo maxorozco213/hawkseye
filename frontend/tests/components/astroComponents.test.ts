@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { experimental_AstroContainer as AstroContainer } from 'astro/container'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from '../../src/components/Header.astro'
 import HawkDrawing from '../../src/components/HawkDrawing.astro'
 import AlbumCard from '../../src/components/albums/AlbumCard.astro'
@@ -10,8 +10,11 @@ describe('Astro components', () => {
    let container: AstroContainer
 
    beforeEach(async () => {
+      vi.stubEnv('PORTFOLIO_SITE_NAME', '')
       container = await AstroContainer.create()
    })
+
+   afterEach(() => vi.unstubAllEnvs())
 
    it('renders navigation and marks the current section active', async () => {
       const html = await container.renderToString(Header, {
@@ -19,7 +22,7 @@ describe('Astro components', () => {
       })
 
       expect(html).toContain('aria-label="Main navigation"')
-      expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
+      expect(html).toContain('aria-label="Photo Portfolio"')
       expect(html).not.toContain('site-header__name--animated')
       expect(html).toMatch(
          /href="\/albums\/"\s+class="site-header__link is-active"/
@@ -28,13 +31,15 @@ describe('Astro components', () => {
    })
 
    it('animates the site name on the home page', async () => {
+      vi.stubEnv('PORTFOLIO_SITE_NAME', 'Sample Studio')
       const html = await container.renderToString(Header, {
          props: { currentPath: '/' },
       })
 
       expect(html).toContain('site-header__name--animated')
       expect(html).toContain('style="--letter-index: 0"')
-      expect(html).toMatch(/>\s*M\s+<\/span>/)
+      expect(html).toContain('aria-label="Sample Studio"')
+      expect(html).toMatch(/>\s*S\s+<\/span>/)
    })
 
    it('hides navigation for home-only access', async () => {
@@ -44,7 +49,7 @@ describe('Astro components', () => {
 
       expect(html).not.toContain('aria-label="Main navigation"')
       expect(html).not.toContain('href="/albums/"')
-      expect(html).toContain('aria-label="Maximilian Hawk Orozco"')
+      expect(html).toContain('aria-label="Photo Portfolio"')
    })
 
    it('renders one animated hawk image', async () => {

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 5 ]; then
-  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE GENERATOR_IMAGE FRONTEND_IMAGE" >&2
+if [ "$#" -ne 7 ]; then
+  echo "Usage: remote-deploy.sh DEPLOY_PATH SOURCE_REVISION BACKEND_IMAGE GENERATOR_IMAGE FRONTEND_IMAGE DEPLOY_USER REPOSITORY_URL" >&2
   exit 2
 fi
 
@@ -11,18 +11,14 @@ source_revision=$2
 backend_image=$3
 generator_image=$4
 frontend_image=$5
-repository_url=git@github.com:maxorozco213/photo-portfolio.git
+expected_user=$6
+repository_url=$7
 deploy_user=$(id -un)
-if [ "$deploy_user" != "core" ]; then
-  echo "Production deployment must run as core, found: $deploy_user" >&2
+if [ "$deploy_user" != "$expected_user" ]; then
+  echo "Production deployment must run as the configured deployment user, found: $deploy_user" >&2
   exit 2
 fi
-deploy_home=$(getent passwd "$deploy_user" | cut -d: -f6)
-if [ -z "$deploy_home" ]; then
-  echo "Could not determine the home directory for $deploy_user" >&2
-  exit 2
-fi
-git_ssh_command="ssh -i $deploy_home/.ssh/photo-deploy-key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$deploy_home/.ssh/known_hosts"
+git_ssh_command="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
 
 case "$source_revision" in
   ''|*[!0-9a-fA-F]*)

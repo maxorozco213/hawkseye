@@ -175,7 +175,8 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.TS_DEPLOY_HOST }}
           DEPLOY_PATH: ${{ secrets.TS_DEPLOY_PATH }}
-          DEPLOY_USER: core
+          DEPLOY_USER: ${{ secrets.TS_DEPLOY_USER }}
+          DEPLOY_REPOSITORY: ${{ github.repository }}
           SOURCE_REVISION: ${{ github.sha }}
           BACKEND_IMAGE: ghcr.io/${{ github.repository }}-backend@${{ needs.build_backend.outputs.digest }}
           GENERATOR_IMAGE: ghcr.io/${{ github.repository }}-generator@${{ needs.build_generator.outputs.digest }}
@@ -194,11 +195,13 @@ jobs:
           printf -v backend_image_q '%q' "$BACKEND_IMAGE"
           printf -v generator_image_q '%q' "$GENERATOR_IMAGE"
           printf -v frontend_image_q '%q' "$FRONTEND_IMAGE"
+          printf -v deploy_user_q '%q' "$DEPLOY_USER"
+          printf -v repository_url_q '%q' "git@github.com:$DEPLOY_REPOSITORY.git"
           # Read the complete script before executing it. If `sh -s` executes
           # directly from the SSH stream, Docker Compose can consume the
           # script's remaining stdin and make the deploy exit successfully
           # after an intermediate build.
-          remote_command="script=\$(cat); exec sh -c \"\$script\" sh $deploy_path_q $source_revision_q $backend_image_q $generator_image_q $frontend_image_q"
+          remote_command="script=\$(cat); exec sh -c \"\$script\" sh $deploy_path_q $source_revision_q $backend_image_q $generator_image_q $frontend_image_q $deploy_user_q $repository_url_q"
 
           tailscale ssh "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command" \
             < scripts/remote-deploy.sh

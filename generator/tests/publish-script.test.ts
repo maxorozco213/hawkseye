@@ -24,9 +24,10 @@ async function publisherFixture() {
   const stateDirectory = join(root, 'state')
   const directoryConfigFile = join(root, 'directories')
   const excludeConfigFile = join(root, 'exclusions')
+  const folders = ['Landscape', 'Portraits', 'Other', 'Travel']
+  await writeFile(directoryConfigFile, folders.join('\n') + '\n')
   await Promise.all([
-    ...['California', 'Family', 'Other', 'Travel', 'Washington']
-      .map((directory) => mkdir(join(photoRoot, directory), { recursive: true })),
+    ...folders.map((directory) => mkdir(join(photoRoot, directory), { recursive: true })),
     mkdir(binaryDirectory, { recursive: true }),
   ])
 
@@ -54,6 +55,7 @@ async function publisherFixture() {
     ...process.env,
     PATH: `${binaryDirectory}:${process.env.PATH ?? ''}`,
     LOCAL_PHOTO_ROOT: photoRoot,
+    LOCAL_PUBLISH_SSH_TARGET: 'deploy@fixture',
     LOCAL_GENERATOR_STATE_DIRECTORY: stateDirectory,
     LOCAL_PHOTO_DIRECTORY_FILE: directoryConfigFile,
     LOCAL_PHOTO_EXCLUDE_FILE: excludeConfigFile,
@@ -102,7 +104,7 @@ async function writeV2Manifest(
 }
 
 async function prepareAppendPublish(fixture: Awaited<ReturnType<typeof publisherFixture>>) {
-  await writeFile(join(fixture.photoRoot, 'California', 'new.jpg'), 'photo')
+  await writeFile(join(fixture.photoRoot, 'Landscape', 'new.jpg'), 'photo')
   await writeV2Manifest(fixture)
 }
 
@@ -210,8 +212,8 @@ describe('local publisher SSH tunnel', () => {
 
   it('reports local counts as unknown when no production manifest exists', async () => {
     const fixture = await publisherFixture()
-    await mkdir(join(fixture.photoRoot, 'California', 'Trips'), { recursive: true })
-    await writeFile(join(fixture.photoRoot, 'California', 'Trips', 'new.jpg'), '')
+    await mkdir(join(fixture.photoRoot, 'Landscape', 'Trips'), { recursive: true })
+    await writeFile(join(fixture.photoRoot, 'Landscape', 'Trips', 'new.jpg'), '')
 
     const result = await execFileAsync(publishScript, ['--check'], {
       cwd: projectDirectory,
@@ -219,13 +221,13 @@ describe('local publisher SSH tunnel', () => {
     })
 
     expect(result.stdout).toContain('Production manifest unavailable:')
-    expect(result.stdout).toContain('California: 1 local, new unknown')
+    expect(result.stdout).toContain('Landscape: 1 local, new unknown')
     expect(result.stdout).toContain('Total: 1 local, new unknown')
   })
 
   it('rejects a missing configured folder during an offline check', async () => {
     const fixture = await publisherFixture()
-    await rm(join(fixture.photoRoot, 'Family'), { recursive: true })
+    await rm(join(fixture.photoRoot, 'Portraits'), { recursive: true })
 
     await expect(execFileAsync(publishScript, ['--check'], {
       cwd: projectDirectory,
@@ -239,17 +241,17 @@ describe('local publisher SSH tunnel', () => {
   it('reports nested new photos from the cached production manifest', async () => {
     const fixture = await publisherFixture()
     await Promise.all([
-      mkdir(join(fixture.photoRoot, 'California', 'Trips'), { recursive: true }),
+      mkdir(join(fixture.photoRoot, 'Landscape', 'Trips'), { recursive: true }),
       mkdir(fixture.stateDirectory, { recursive: true }),
     ])
     await Promise.all([
-      writeFile(join(fixture.photoRoot, 'California', 'existing.jpg'), ''),
-      writeFile(join(fixture.photoRoot, 'California', 'Trips', 'new.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'Landscape', 'existing.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'Landscape', 'Trips', 'new.jpg'), ''),
       writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
         version: 1,
         source: 'production-catalog',
         syncedAt: '2026-08-30T15:00:00.000Z',
-        sourcePaths: ['California/existing.jpg'],
+        sourcePaths: ['Landscape/existing.jpg'],
       })),
     ])
 
@@ -259,7 +261,7 @@ describe('local publisher SSH tunnel', () => {
     })
 
     expect(result.stdout).toContain('Production manifest synced: 2026-08-30T15:00:00.000Z')
-    expect(result.stdout).toContain('California: 2 local, 1 new')
+    expect(result.stdout).toContain('Landscape: 2 local, 1 new')
     expect(result.stdout).toContain('Total: 2 local, 1 new')
     await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -267,20 +269,20 @@ describe('local publisher SSH tunnel', () => {
   it('excludes a subtree and reports the production photos it will remove', async () => {
     const fixture = await publisherFixture()
     await Promise.all([
-      mkdir(join(fixture.photoRoot, 'California', 'Private'), { recursive: true }),
+      mkdir(join(fixture.photoRoot, 'Landscape', 'Private'), { recursive: true }),
       mkdir(fixture.stateDirectory, { recursive: true }),
     ])
     await Promise.all([
-      writeFile(join(fixture.photoRoot, 'California', 'public.jpg'), ''),
-      writeFile(join(fixture.photoRoot, 'California', 'Private', 'hidden.jpg'), ''),
-      writeFile(fixture.excludeConfigFile, 'California/Private\n'),
+      writeFile(join(fixture.photoRoot, 'Landscape', 'public.jpg'), ''),
+      writeFile(join(fixture.photoRoot, 'Landscape', 'Private', 'hidden.jpg'), ''),
+      writeFile(fixture.excludeConfigFile, 'Landscape/Private\n'),
       writeFile(join(fixture.stateDirectory, 'production-manifest.json'), JSON.stringify({
         version: 1,
         source: 'production-catalog',
         syncedAt: '2026-08-30T15:00:00.000Z',
         sourcePaths: [
-          'California/public.jpg',
-          'California/Private/hidden.jpg',
+          'Landscape/public.jpg',
+          'Landscape/Private/hidden.jpg',
         ],
       })),
     ])
@@ -290,7 +292,7 @@ describe('local publisher SSH tunnel', () => {
       env: fixture.environment,
     })
 
-    expect(result.stdout).toContain('California: 1 local, 0 new, 1 production removal')
+    expect(result.stdout).toContain('Landscape: 1 local, 0 new, 1 production removal')
     expect(result.stdout).toContain('Total: 1 local, 0 new, 1 production removal')
     await expect(readFile(fixture.sshLog, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -304,14 +306,14 @@ describe('local publisher SSH tunnel', () => {
       env: fixture.environment,
     })
 
-    expect(result.stdout).toContain('Opening production SSH tunnel through deploy@portfolio-host')
+    expect(result.stdout).toContain('Opening production SSH tunnel through deploy@fixture')
     expect(await readFile(fixture.backendURLLog, 'utf8')).toBe('http://127.0.0.1:44000\n')
     const sshCalls = (await readFile(fixture.sshLog, 'utf8')).trim().split('\n')
     expect(sshCalls).toHaveLength(2)
     expect(sshCalls[0]).toContain('-L 127.0.0.1:44000:127.0.0.1:44000')
     expect(sshCalls[0]).not.toContain('ProxyCommand=')
-    expect(sshCalls[0]).toMatch(/deploy@portfolio-host$/)
-    expect(sshCalls[1]).toContain('-O exit deploy@portfolio-host')
+    expect(sshCalls[0]).toMatch(/deploy@fixture$/)
+    expect(sshCalls[1]).toContain('-O exit deploy@fixture')
   })
 
   it('publishes without an extra authority confirmation', async () => {
@@ -472,6 +474,6 @@ describe('local publisher SSH tunnel', () => {
 
     const sshCalls = (await readFile(fixture.sshLog, 'utf8')).trim().split('\n')
     expect(sshCalls).toHaveLength(2)
-    expect(sshCalls[1]).toContain('-O exit deploy@portfolio-host')
+    expect(sshCalls[1]).toContain('-O exit deploy@fixture')
   })
 })

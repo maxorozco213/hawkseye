@@ -32,6 +32,7 @@ services:
       dockerfile: Dockerfile
       target: frontend
     environment:
+      PORTFOLIO_SITE_NAME: ${PORTFOLIO_SITE_NAME:-Photo Portfolio}
       API_PROXY_TARGET: http://backend:4000
     expose:
       - "4321"
