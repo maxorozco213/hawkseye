@@ -1,4 +1,5 @@
 ---
+import { formatAlbumDate } from 'lib/albumDate'
 import ChildAlbumSection from '../../components/albums/ChildAlbumSection.astro'
 import { SearchableGallery } from '../../components/gallery/SearchableGallery'
 import Layout from '../../layouts/Layout.astro'
@@ -26,13 +27,7 @@ const children = page.children ?? []
 const hasChildren = children.length > 0
 const hasPhotos = galleryImages.length > 0
 
-const formattedDate = page.album.date
-   ? new Intl.DateTimeFormat('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-     }).format(new Date(page.album.date))
-   : ''
+const formattedDate = formatAlbumDate(page.album.date, page.album.endDate)
 ---
 
 <Layout
@@ -65,7 +60,7 @@ const formattedDate = page.album.date
       <header class="page-header">
          <h1 class="page-header__title">{page.album.title}</h1>
          <p class="page-header__description">
-            {formattedDate && <time datetime={page.album.date}>{formattedDate}</time>}
+            {formattedDate && <span>{formattedDate}</span>}
          </p>
       </header>
 

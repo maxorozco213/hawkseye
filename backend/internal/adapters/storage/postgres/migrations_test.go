@@ -20,7 +20,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 		}
 	}
 
-	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql", "0007_publication_lease.sql", "0008_catalog_revision_delta.sql", "0009_recent_photos.sql", "0010_capture_date_order.sql"}
+	want := []string{"0001_photo_library.sql", "0002_garage_photo_catalog.sql", "0003_generation_aware_catalog.sql", "0004_targeted_generation_scope.sql", "0005_config_only_featured_photos.sql", "0006_photo_filesystem_album.sql", "0007_publication_lease.sql", "0008_catalog_revision_delta.sql", "0009_recent_photos.sql", "0010_capture_date_order.sql", "0011_album_thumbnail_pools.sql"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("embedded migrations = %v, want %v", names, want)
 	}
