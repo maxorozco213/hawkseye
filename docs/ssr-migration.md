@@ -98,10 +98,11 @@ startup, watcher readiness, target scopes, progress, publication, and errors.
 Set `GENERATOR_LOG_LEVEL=debug` in the deployment environment and recreate the
 generator for per-photo scan, media reuse/upload, and database-stage events.
 
-Alloy stores Docker log read positions in the `alloy_data` volume. Keep that
-volume across deployments so a collector restart can resume from its previous
-positions. Check `docker compose -f docker-compose.prod.yml logs alloy` if the
-remote Loki endpoint is unreachable or rejects authentication.
+Alloy sends logs to the Hub in smaller batches to reduce the number of entries
+in a single push. The deploy script validates the Alloy config and recreates
+the collector so it reads the updated bind-mounted file. Alloy keeps its Docker
+log read positions in the `alloy_data` volume. Run
+`docker compose -f docker-compose.prod.yml logs alloy` to check delivery errors.
 
 ## CPU compatibility and warning suppression
 

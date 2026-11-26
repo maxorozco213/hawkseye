@@ -84,11 +84,16 @@ else
   compose build backend generator astro
 fi
 
+echo "Validating the Alloy configuration..."
+compose run --rm --no-deps alloy validate /etc/alloy/config.alloy
+
 echo "Starting Postgres, Garage, Go API, Nginx, and Astro SSR frontend..."
 compose up -d --no-build --wait --wait-timeout 180 db garage backend frontend
 
 echo "Starting the log collector and tunnel..."
-compose up -d --no-build --remove-orphans alloy cloudflared
+# Git can replace the bind-mounted config file, so recreate Alloy to load it.
+compose up -d --no-build --no-deps --force-recreate alloy
+compose up -d --no-build --remove-orphans cloudflared
 
 for service in backend frontend astro alloy cloudflared; do
   container=$(compose ps -q "$service")

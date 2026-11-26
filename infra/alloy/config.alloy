@@ -20,7 +20,7 @@ discovery.relabel "compose" {
 }
 
 // These rules turn Docker metadata into Loki labels on each log entry.
-	discovery.relabel "logs" {
+discovery.relabel "logs" {
 	targets = []
 
 	rule {
@@ -70,7 +70,8 @@ loki.write "remote" {
 	}
 
 	endpoint {
-		url = sys.env("SYSTEM_HEALTH_HUB_CONNECTION_URL")
+		url        = sys.env("SYSTEM_HEALTH_HUB_CONNECTION_URL")
+		batch_size = "64KiB"
 
 		authorization {
 			type        = "Bearer"

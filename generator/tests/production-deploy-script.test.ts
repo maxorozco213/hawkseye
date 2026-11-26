@@ -54,6 +54,13 @@ fi
     const dockerCalls = await readFile(dockerLog, 'utf8')
     expect(dockerCalls).toContain('compose -f docker-compose.prod.yml stop generator')
     expect(dockerCalls).toContain('pull backend generator frontend astro alloy')
+    const commands = dockerCalls.split('\n')
+    const validateAlloy = 'compose -f docker-compose.prod.yml run --rm --no-deps alloy validate /etc/alloy/config.alloy'
+    const recreateAlloy = 'compose -f docker-compose.prod.yml up -d --no-build --no-deps --force-recreate alloy'
+    expect(commands).toContain(validateAlloy)
+    expect(commands).toContain(recreateAlloy)
+    expect(commands.indexOf(validateAlloy)).toBeLessThan(commands.indexOf(recreateAlloy))
+    expect(commands).toContain('compose -f docker-compose.prod.yml up -d --no-build --remove-orphans cloudflared')
     expect(dockerCalls).not.toMatch(/ up .* generator(?:\n|$)/)
     expect(result.stdout).toContain('generator is stopped and retained')
   })
