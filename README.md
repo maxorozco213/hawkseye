@@ -462,7 +462,7 @@ private IPv4 addresses, SSH targets, EXIF image metadata, and production
 credential settings. Findings show Git object IDs and categories. To locate
 a flagged file locally, run `git ls-tree -r COMMIT | grep OBJECT_ID`.
 
-Enable the pre-push check in a fresh Linux x86-64 checkout:
+Enable the pre-commit check in a fresh Linux x86-64 checkout:
 
 ```bash
 bash scripts/install-trufflehog.sh "$HOME/.local/bin"
@@ -472,18 +472,18 @@ git config --local core.hooksPath .githooks
 Use your GitHub noreply email for public commits. To check an outgoing range
 manually, run `python3 scripts/check-exposure.py --base origin/master`.
 Omit `--base` to check the entire branch before its first publication.
-`--snapshot` checks the current commit only. The hook checks the outgoing
-commits for each ref, including intermediate commits whose files were deleted.
-For a new ref it excludes the destination’s current default-branch history when
-that commit is available locally. An empty destination gets a full history scan.
+`--snapshot` checks the current commit only. The `pre-commit` hook runs
+`--staged`, which checks files that differ from `HEAD` in the index and the
+configured author and committer emails. The `commit-msg` hook runs `--message`
+on the pending commit message, since it does not exist yet during pre-commit.
 
 On public repositories the **Exposure check** job runs on standard Ubuntu
 runners for pushes, pull requests, and merge queues. Container publication
 also requires a passing snapshot check. Require **Exposure check** for merging
 to the default branch in GitHub rulesets. CI reports an exposure after upload;
-the local hook can stop it before transfer.
+the local hooks stop it before it is committed.
 
-Private clones can run the hook for free. Hosted scanning on private repos
+Private clones can run the hooks for free. Hosted scanning on private repos
 is opt-in. Set the repository variable `PRIVATE_EXPOSURE_CI=true` after
 configuring a GitHub Actions spending limit that blocks paid overages.
 

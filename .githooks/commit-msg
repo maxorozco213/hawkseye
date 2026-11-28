@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The message does not exist yet during pre-commit, so check it here.
+set -euo pipefail
+exec python3 scripts/check-exposure.py --message "$1" </dev/null

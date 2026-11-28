@@ -81,26 +81,63 @@ def inspect_blob(path, data, report):
         report("embedded Garage credential")
 
 
-def scan(head, base, snapshot, directory):
+def ident_email(variable):
+    ident = git("var", variable).strip()
+    return ident[ident.rfind(b"<") + 1:ident.rfind(b">")]
+
+
+def tree_entries(treeish):
+    return {tuple(entry.split(b"\t", 1)) for entry in git("ls-tree", "-r", "-z", treeish).split(b"\0") if entry}
+
+
+def staged_scan(directory, message_file):
+    """Check what the next commit would contain: the index, identity, and optional message."""
+    if message_file:
+        # Without comment lines, the message file holds exactly the text Git will commit.
+        with open(message_file, "rb") as source:
+            message = subprocess.run(["git", "stripspace", "--strip-comments"], stdin=source,
+                                     stdout=subprocess.PIPE, check=True).stdout
+        return scan([("message", None, None, message)], set(), directory)
+    tree = git("write-tree").decode().strip()
+    emails = (ident_email("GIT_AUTHOR_IDENT"), ident_email("GIT_COMMITTER_IDENT"))
+    # Entries already committed in HEAD were checked when they were committed or pushed.
+    has_head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+                              stdout=subprocess.DEVNULL).returncode == 0
+    known = tree_entries("HEAD") if has_head else set()
+    return scan([("staged", tree, emails, None)], known, directory)
+
+
+def history_scan(head, base, snapshot, directory):
     if not snapshot and git("rev-parse", "--is-shallow-repository").strip() == b"true":
         print("Fetch the full history before checking outgoing commits.", file=sys.stderr)
         return False
     revision = f"{base}..{head}" if base else head
     commits = [head] if snapshot else git("rev-list", revision).decode().splitlines()
-    if not commits:
+    targets = []
+    for commit in commits:
+        author, committer, message = git("show", "-s", "--format=%ae%x00%ce%x00%B", commit).split(b"\0", 2)
+        targets.append((commit, commit, (author, committer), message))
+    return scan(targets, set(), directory)
+
+
+def scan(targets, known, directory):
+    """targets: (label, tree-ish or None, identity emails or None, message or None)."""
+    if not targets:
         return True
     issues = set()
     blobs = {}
     paths = {}
     inspected = set()
-    for commit in commits:
-        author, committer, message = git("show", "-s", "--format=%ae%x00%ce%x00%B", commit).split(b"\0", 2)
-        if not all(public_email(email) for email in (author, committer)):
+    for commit, treeish, emails, message in targets:
+        if emails and not all(public_email(email) for email in emails):
             issues.add((commit[:12], "commit identity", "use a public noreply email"))
-        inspect_text(message, lambda issue: issues.add((commit[:12], "commit message", issue)))
-        (directory / commit).write_bytes(message)
-        for entry in git("ls-tree", "-r", "-z", commit).split(b"\0"):
-            if not entry:
+        if message is not None:
+            inspect_text(message, lambda issue: issues.add((commit[:12], "commit message", issue)))
+            (directory / commit).write_bytes(message)
+        if treeish is None:
+            continue
+        for entry in git("ls-tree", "-r", "-z", treeish).split(b"\0"):
+            if not entry or tuple(entry.split(b"\t", 1)) in known:
                 continue
             info, raw_path = entry.split(b"\t", 1)
             _, kind, raw_oid = info.split()
@@ -146,7 +183,7 @@ def scan(head, base, snapshot, directory):
         print(*location, sep="  ")
     if issues or (result.returncode and not result.stdout.strip()):
         return False
-    print(f"Exposure check passed ({len(commits)} commits, {len(blobs)} distinct file contents).")
+    print(f"Exposure check passed ({len(targets)} {'target' if len(targets) == 1 else 'targets'}, {len(blobs)} distinct file contents).")
     return True
 
 
@@ -156,11 +193,17 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--base", help="exclude history already reachable from this commit")
     mode.add_argument("--snapshot", action="store_true", help="check only the selected commit")
+    mode.add_argument("--staged", action="store_true",
+                      help="check staged changes and the configured identity (pre-commit)")
+    mode.add_argument("--message", metavar="FILE", help="check a pending commit message (commit-msg)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="exposure-check-") as temp:
         try:
-            passed = scan(commit_id(args.head), commit_id(args.base) if args.base else None,
-                          args.snapshot, Path(temp))
+            if args.staged or args.message:
+                passed = staged_scan(Path(temp), args.message)
+            else:
+                passed = history_scan(commit_id(args.head), commit_id(args.base) if args.base else None,
+                                      args.snapshot, Path(temp))
         except FileNotFoundError as error:
             parser.exit(2, f"Required executable unavailable: {error.filename}\n")
     sys.exit(0 if passed else 1)
