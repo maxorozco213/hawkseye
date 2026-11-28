@@ -562,6 +562,20 @@ describe('PhotoGenerator', () => {
     expect(backend.counters.publications).toBe(1)
   })
 
+  it('treats a deleted target directory as empty instead of failing', async () => {
+    const { directory, imagePath, config } = await fixture()
+    await mkdir(join(directory, 'Gone'))
+    await rename(imagePath, join(directory, 'Gone', 'lake.jpg'))
+    const first = await new PhotoGenerator(config).reconcile()
+    expect(first.photos).toBe(1)
+
+    await rm(join(directory, 'Gone'), { recursive: true })
+    const second = await new PhotoGenerator(config).reconcile(['Gone'])
+
+    expect(second.changed).toBe(true)
+    expect(second.photos).toBe(0)
+  })
+
   it('regenerates only the thumbnail when the thumbnail version changes', async () => {
     const { backend, config } = await fixture()
     await new PhotoGenerator(config).reconcile()

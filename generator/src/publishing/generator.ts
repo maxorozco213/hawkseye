@@ -572,8 +572,9 @@ export class PhotoGenerator {
       if (pathIsExcluded(scopePath, this.excludedDirectories)) {
         return new Map<string, DirectorySnapshot>()
       }
-      if (scopePath === '') return snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
-      return snapshotDirectory(this.config.imageDirectory, scopePath === '.' ? '' : scopePath, scopePath !== '.', this.ignoredDirectories)
+      // Await inside try so a scope deleted since the last run lands in the ENOENT catch.
+      if (scopePath === '') return await snapshotDirectories(this.config.imageDirectory, this.ignoredDirectories)
+      return await snapshotDirectory(this.config.imageDirectory, scopePath === '.' ? '' : scopePath, scopePath !== '.', this.ignoredDirectories)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map<string, DirectorySnapshot>()
       throw error

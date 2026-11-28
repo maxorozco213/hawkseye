@@ -2,7 +2,7 @@ name: photo-portfolio-prod
 
 services:
   frontend:
-    image: nginx:1.27-alpine
+    image: nginx:1.30-alpine
     restart: unless-stopped
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro,Z
@@ -122,7 +122,7 @@ services:
         condition: service_healthy
 
   alloy:
-    image: grafana/alloy:v1.18.0
+    image: grafana/alloy:v1.22.0
     restart: unless-stopped
     # Fedora CoreOS otherwise blocks container_t from connecting to the host
     # Docker socket. The socket itself already grants Docker API privileges.
@@ -161,7 +161,7 @@ services:
       retries: 20
 
   garage:
-    image: dxflrs/garage:v2.3.0
+    image: dxflrs/garage:v2.6.0
     restart: unless-stopped
     entrypoint: ["/garage"]
     command: ["server", "--single-node", "--default-bucket"]

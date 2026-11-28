@@ -4,11 +4,10 @@
       "jsx": "react-jsx",
       "jsxImportSource": "react",
       "verbatimModuleSyntax": false,
-      "baseUrl": ".",
       "paths": {
-         "lib/*": ["src/lib/*"],
-         "components/*": ["src/components/*"],
-         "pages/*": ["src/pages/*"]
+         "lib/*": ["./src/lib/*"],
+         "components/*": ["./src/components/*"],
+         "pages/*": ["./src/pages/*"]
       }
    },
    "include": [".astro/types.d.ts", "**/*"],

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Check staged changes and the commit identity before the commit is created.
+set -euo pipefail
+exec python3 scripts/check-exposure.py --staged </dev/null

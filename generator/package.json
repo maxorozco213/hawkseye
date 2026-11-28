@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@9.12.0",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "start": "tsx src/cli/watch.ts",
     "dev": "tsx src/cli/watch.ts",
@@ -16,14 +16,14 @@
     "refresh-metadata": "node --import tsx src/cli/refresh-metadata.ts"
   },
   "dependencies": {
-    "chokidar": "4.0.3",
+    "chokidar": "6.0.0",
     "exifr": "7.1.3",
-    "sharp": "0.34.5"
+    "sharp": "0.35.5"
   },
   "devDependencies": {
-    "@types/node": "22.10.2",
-    "tsx": "4.21.0",
-    "typescript": "5.9.3",
-    "vitest": "4.1.10"
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }
