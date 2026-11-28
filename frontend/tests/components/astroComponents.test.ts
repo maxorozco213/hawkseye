@@ -39,7 +39,7 @@ describe('Astro components', () => {
       expect(html).toContain('site-header__name--animated')
       expect(html).toContain('style="--letter-index: 0"')
       expect(html).toContain('aria-label="Sample Studio"')
-      expect(html).toMatch(/>\s*S\s+<\/span>/)
+      expect(html).toMatch(/>\s*S\s*<\/span>/)
    })
 
    it('hides navigation for home-only access', async () => {
