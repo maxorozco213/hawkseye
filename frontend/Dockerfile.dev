@@ -2,7 +2,7 @@
 
 FROM node:26-alpine AS dev
 RUN apk add --no-cache su-exec \
-    && npm install --global "pnpm@9.12.0"
+    && npm install --global "pnpm@12.23.0"
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ WORKDIR /app
 ENV ASTRO_TELEMETRY_DISABLED=1
 
 # Install dependencies first for better layer caching
-COPY pnpm-lock.yaml package.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 RUN pnpm install --frozen-lockfile
 
 # Bring in the source

@@ -2,22 +2,22 @@
 
 FROM node:26-alpine AS dependencies
 
-RUN npm install --global "pnpm@9.12.0"
+RUN npm install --global "pnpm@12.23.0"
 
 WORKDIR /app
 
-COPY pnpm-lock.yaml package.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 RUN pnpm install --frozen-lockfile
 
 FROM node:26-alpine AS application
 
-RUN npm install --global "pnpm@9.12.0"
+RUN npm install --global "pnpm@12.23.0"
 
 WORKDIR /app
 
 ENV ASTRO_TELEMETRY_DISABLED=1
 
-COPY pnpm-lock.yaml package.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 

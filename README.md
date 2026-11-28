@@ -36,7 +36,7 @@ remains installed but stopped.
 | Tool                        | Used for                                      |
 | --------------------------- | --------------------------------------------- |
 | Docker Engine and Compose   | Local and production services                 |
-| Node.js 26 and pnpm 9       | Frontend, generator, and WSL publisher checks |
+| Node.js 26 and pnpm 12      | Frontend, generator, and WSL publisher checks |
 | Go 1.27                     | Backend checks outside Docker                 |
 | WSL, OpenSSH, and Tailscale | Publishing the Windows photo library          |
 | Cloudflare Tunnel           | Public production ingress                     |
