@@ -82,7 +82,7 @@ services:
     restart: unless-stopped
 
   alloy:
-    image: grafana/alloy:v1.18.0
+    image: grafana/alloy:v1.22.0
     restart: unless-stopped
     # The Docker socket is equivalent to host-level Docker control.
     security_opt:
@@ -135,7 +135,7 @@ services:
         condition: service_healthy
 
   garage:
-    image: dxflrs/garage:v2.3.0
+    image: dxflrs/garage:v2.6.0
     entrypoint: ["/garage"]
     command: ["server", "--single-node", "--default-bucket"]
     ports:
