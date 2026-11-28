@@ -18,7 +18,8 @@ const { albums } = Astro.props
          <AlbumCard
             slug={album.path}
             title={album.title}
-            date={album.date ? new Date(album.date) : undefined}
+            date={album.date}
+            endDate={album.endDate}
             cover={album.coverKey}
             photoCount={album.photoCount}
             priority={index < 2}

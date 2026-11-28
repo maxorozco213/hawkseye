@@ -233,6 +233,9 @@ func (r *Repository) IndexPhotos(ctx context.Context, index models.PhotoIndex) e
 		return fmt.Errorf("advance catalog revision: %w", err)
 	}
 
+	if err := refreshAlbumThumbnailPools(ctx, tx); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit photo index: %w", err)
 	}

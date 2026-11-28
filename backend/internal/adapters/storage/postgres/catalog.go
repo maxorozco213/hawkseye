@@ -10,6 +10,15 @@ import (
 	"photo-portfolio/auth/internal/core/models"
 )
 
+// Refresh in the publishing transaction so readers see matching memberships
+// and covers, and can keep reading the previous catalog until commit.
+func refreshAlbumThumbnailPools(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "REFRESH MATERIALIZED VIEW CONCURRENTLY album_thumbnail_pools"); err != nil {
+		return fmt.Errorf("refresh album thumbnail pools: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) ListAlbums(ctx context.Context) ([]models.CatalogAlbum, error) {
 	return r.listAlbums(ctx, "", nil)
 }
@@ -52,54 +61,20 @@ func (r *Repository) ListScopedAlbums(ctx context.Context, albumPaths []string) 
 		SELECT
 			a.id, a.path, a.title, COALESCE(parent.path, ''),
 			CASE WHEN access.full_access THEN COALESCE(a.description, '') ELSE '' END,
-			CASE WHEN access.full_access THEN a.date ELSE NULL END,
-			CASE WHEN access.full_access THEN a.end_date ELSE NULL END,
+			pick.first_capture,
+			pick.last_capture,
 			CASE WHEN access.full_access THEN COALESCE(a.location, '') ELSE '' END,
-			COALESCE(
-				(
-					SELECT a.cover_key FROM photos configured_cover
-					WHERE (configured_cover.thumbnail_key = a.cover_key OR configured_cover.original_key = a.cover_key OR configured_cover.storage_key = a.cover_key)
-						AND EXISTS (
-							SELECT 1 FROM permitted granted
-							WHERE configured_cover.filesystem_album_path = granted.path
-								OR configured_cover.filesystem_album_path LIKE granted.path || '/%'
-						)
-					LIMIT 1
-				),
-				(
-					SELECT fallback_cover.thumbnail_key
-					FROM photo_albums membership
-					JOIN photos fallback_cover ON fallback_cover.id = membership.photo_id
-					WHERE membership.album_id = a.id
-						AND fallback_cover.thumbnail_key <> ''
-						AND EXISTS (
-							SELECT 1 FROM permitted granted
-							WHERE fallback_cover.filesystem_album_path = granted.path
-								OR fallback_cover.filesystem_album_path LIKE granted.path || '/%'
-						)
-					ORDER BY fallback_cover.source_path, fallback_cover.id
-					LIMIT 1
-				),
-				''
-			),
+			COALESCE(cover.thumbnail_key, ''),
 			a.depth,
 			CASE WHEN access.full_access THEN a.featured ELSE FALSE END,
 			COALESCE(a.source, 'filesystem'),
 			CASE WHEN access.full_access THEN a.tags ELSE '[]'::jsonb END,
-			(
-				SELECT COUNT(*)
-				FROM photo_albums membership
-				JOIN photos visible_photo ON visible_photo.id = membership.photo_id
-				WHERE membership.album_id = a.id
-					AND EXISTS (
-						SELECT 1 FROM permitted granted
-						WHERE visible_photo.filesystem_album_path = granted.path
-							OR visible_photo.filesystem_album_path LIKE granted.path || '/%'
-					)
-			)
+			pick.photo_count
 		FROM albums a
 		LEFT JOIN albums parent ON parent.id = a.parent_id
 		JOIN album_access access ON access.id = a.id
+		CROSS JOIN LATERAL album_thumbnail_pick(a.id, ARRAY(SELECT path FROM permitted), random()) pick
+		LEFT JOIN photos cover ON cover.id = pick.cover_photo_id
 		WHERE access.full_access OR access.navigation_access
 		ORDER BY a.depth, LOWER(a.title), a.path
 	`, string(permissions))
@@ -137,12 +112,14 @@ func (r *Repository) listAlbums(ctx context.Context, where string, args []any) (
 	query := `
 		SELECT
 			a.id, a.path, a.title, COALESCE(parent.path, ''),
-			COALESCE(a.description, ''), a.date, a.end_date,
-			COALESCE(a.location, ''), COALESCE(a.cover_key, ''), a.depth,
+			COALESCE(a.description, ''), pick.first_capture, pick.last_capture,
+			COALESCE(a.location, ''), COALESCE(cover.thumbnail_key, ''), a.depth,
 			a.featured, COALESCE(a.source, 'filesystem'), a.tags,
-			(SELECT COUNT(*) FROM photo_albums pa WHERE pa.album_id = a.id)
+			pick.photo_count
 		FROM albums a
 		LEFT JOIN albums parent ON parent.id = a.parent_id
+		CROSS JOIN LATERAL album_thumbnail_pick(a.id, NULL, random()) pick
+		LEFT JOIN photos cover ON cover.id = pick.cover_photo_id
 	`
 	if where != "" {
 		query += " WHERE " + where

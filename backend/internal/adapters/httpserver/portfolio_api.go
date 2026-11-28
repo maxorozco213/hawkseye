@@ -142,44 +142,24 @@ func registerPortfolioAPIRoutes(mux *http.ServeMux, catalog interfaces.Portfolio
 		var allAlbums []models.CatalogAlbum
 		if scoped {
 			allAlbums, err = catalog.ListScopedAlbums(r.Context(), principal.albumPaths())
-			if err != nil {
-				writePortfolioAPIError(w, logger, err)
-				return
-			}
-			found := false
-			for _, candidate := range allAlbums {
-				if candidate.Path == albumPath {
-					album = candidate
-					found = true
-				}
-				if candidate.Parent == albumPath {
-					children = append(children, candidate)
-				}
-			}
-			if !found {
-				http.NotFound(w, r)
-				return
-			}
 		} else {
-			album, err = catalog.FindAlbum(r.Context(), albumPath)
-			if err != nil {
-				if errors.Is(err, models.ErrNotFound) {
-					http.NotFound(w, r)
-					return
-				}
-				writePortfolioAPIError(w, logger, err)
-				return
-			}
-			children, err = catalog.ListAlbumChildren(r.Context(), albumPath)
-			if err != nil {
-				writePortfolioAPIError(w, logger, err)
-				return
-			}
 			allAlbums, err = catalog.ListAlbums(r.Context())
-			if err != nil {
-				writePortfolioAPIError(w, logger, err)
-				return
+		}
+		if err != nil {
+			writePortfolioAPIError(w, logger, err)
+			return
+		}
+		for _, candidate := range allAlbums {
+			if candidate.Path == albumPath {
+				album = candidate
 			}
+			if candidate.Parent == albumPath {
+				children = append(children, candidate)
+			}
+		}
+		if album.Path == "" {
+			http.NotFound(w, r)
+			return
 		}
 		ancestors, parentValue := albumAncestors(allAlbums, albumPath)
 		var parent *models.CatalogAlbum

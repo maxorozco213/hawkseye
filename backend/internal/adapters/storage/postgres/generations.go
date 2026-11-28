@@ -403,6 +403,9 @@ func (r *Repository) PublishGeneration(ctx context.Context, id string, settings 
 	if err := tx.QueryRowContext(ctx, "UPDATE catalog_revision SET revision = revision + 1 WHERE id = 1 RETURNING revision").Scan(&revision); err != nil {
 		return 0, fmt.Errorf("advance catalog revision: %w", err)
 	}
+	if err := refreshAlbumThumbnailPools(ctx, tx); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit generation publication: %w", err)
 	}

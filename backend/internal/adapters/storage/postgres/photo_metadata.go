@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"photo-portfolio/auth/internal/core/models"
@@ -18,7 +19,8 @@ func (r *Repository) UpdatePhotoMetadata(ctx context.Context, update models.Phot
 	}
 	defer tx.Rollback()
 	var fingerprint string
-	if err = tx.QueryRowContext(ctx, `SELECT source_fingerprint FROM photos WHERE source_path=$1 FOR UPDATE`, update.SourcePath).Scan(&fingerprint); err != nil {
+	var capturedAt sql.NullTime
+	if err = tx.QueryRowContext(ctx, `SELECT source_fingerprint, captured_at FROM photos WHERE source_path=$1 FOR UPDATE`, update.SourcePath).Scan(&fingerprint, &capturedAt); err != nil {
 		return err
 	}
 	if fingerprint != update.Fingerprint {
@@ -40,6 +42,17 @@ func (r *Repository) UpdatePhotoMetadata(ctx context.Context, update models.Phot
 	if count > 0 {
 		if _, err = tx.ExecContext(ctx, `UPDATE catalog_revision SET revision=revision+1 WHERE id=1`); err != nil {
 			return err
+		}
+		if update.CapturedAt != "" {
+			var captureChanged bool
+			if err := tx.QueryRowContext(ctx, `SELECT captured_at IS DISTINCT FROM $2 FROM photos WHERE source_path = $1`, update.SourcePath, capturedAt).Scan(&captureChanged); err != nil {
+				return err
+			}
+			if captureChanged {
+				if err := refreshAlbumThumbnailPools(ctx, tx); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return tx.Commit()
