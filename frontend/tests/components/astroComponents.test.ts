@@ -22,7 +22,7 @@ describe('Astro components', () => {
       })
 
       expect(html).toContain('aria-label="Main navigation"')
-      expect(html).toContain('aria-label="Photo Portfolio"')
+      expect(html).toContain(`aria-label="Hawk's Eye"`)
       expect(html).not.toContain('site-header__name--animated')
       expect(html).toMatch(
          /href="\/albums\/"\s+class="site-header__link is-active"/
@@ -49,7 +49,7 @@ describe('Astro components', () => {
 
       expect(html).not.toContain('aria-label="Main navigation"')
       expect(html).not.toContain('href="/albums/"')
-      expect(html).toContain('aria-label="Photo Portfolio"')
+      expect(html).toContain(`aria-label="Hawk's Eye"`)
    })
 
    it('renders one animated hawk image', async () => {

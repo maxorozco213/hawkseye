@@ -1,5 +1,6 @@
 ---
 import { formatAlbumDate } from 'lib/albumDate'
+import { pageTitle } from '../../lib/site'
 import ChildAlbumSection from '../../components/albums/ChildAlbumSection.astro'
 import { SearchableGallery } from '../../components/gallery/SearchableGallery'
 import Layout from '../../layouts/Layout.astro'
@@ -31,7 +32,7 @@ const formattedDate = formatAlbumDate(page.album.date, page.album.endDate)
 ---
 
 <Layout
-   title={`${page.album.title} | Photo Portfolio`}
+   title={pageTitle(page.album.title)}
    description={page.album.description}
    currentPath={`/albums/${page.album.path}`}
 >

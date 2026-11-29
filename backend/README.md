@@ -1,4 +1,4 @@
-# Photo Portfolio Backend
+# Hawk's Eye Backend
 
 The Go backend is the private API, catalog, and media runtime behind the Astro
 SSR frontend. It owns access control, Postgres catalog queries, generation

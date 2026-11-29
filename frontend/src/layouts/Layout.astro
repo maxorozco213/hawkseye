@@ -1,5 +1,6 @@
 ---
 import Header from '../components/Header.astro'
+import { siteName } from '../lib/site'
 
 interface Props {
    title: string
@@ -10,7 +11,7 @@ interface Props {
 
 const {
    title,
-   description = 'A minimal photo portfolio showcasing beautiful photography',
+   description = `${siteName()}: a minimal photography collection`,
    currentPath = '/',
    showNavigation = true,
 } = Astro.props

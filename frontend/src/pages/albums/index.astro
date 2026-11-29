@@ -3,6 +3,7 @@ import AlbumCard from '../../components/albums/AlbumCard.astro'
 import Layout from '../../layouts/Layout.astro'
 import { galleryImage } from '../../lib/photoImages'
 import { fetchPortfolio } from '../../lib/portfolioServer'
+import { pageTitle } from '../../lib/site'
 import type { AlbumsPage } from '../../lib/portfolioTypes'
 
 const response = await fetchPortfolio(Astro, '/api/v1/portfolio/albums')
@@ -14,7 +15,7 @@ const galleryImages = (page.photos ?? []).map(galleryImage)
 ---
 
 <Layout
-   title="Albums | Photo Portfolio"
+   title={pageTitle('Albums')}
    description="Browse photo albums"
    currentPath="/albums"
 >

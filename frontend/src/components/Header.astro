@@ -1,11 +1,13 @@
 ---
+import { siteName as getSiteName } from '../lib/site'
+
 interface Props {
    currentPath?: string
    showNavigation?: boolean
 }
 
 const { currentPath = '/', showNavigation = true } = Astro.props
-const siteName = process.env.PORTFOLIO_SITE_NAME?.trim() || 'Photo Portfolio'
+const siteName = getSiteName()
 ---
 
 <header class="site-header">

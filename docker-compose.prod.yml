@@ -32,7 +32,7 @@ services:
       dockerfile: Dockerfile
       target: frontend
     environment:
-      PORTFOLIO_SITE_NAME: ${PORTFOLIO_SITE_NAME:-Photo Portfolio}
+      PORTFOLIO_SITE_NAME: "${PORTFOLIO_SITE_NAME:-Hawk's Eye}"
       API_PROXY_TARGET: http://backend:4000
     expose:
       - "4321"

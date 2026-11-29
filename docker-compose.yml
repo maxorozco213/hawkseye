@@ -7,7 +7,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.dev
     environment:
-      PORTFOLIO_SITE_NAME: ${PORTFOLIO_SITE_NAME:-Photo Portfolio}
+      PORTFOLIO_SITE_NAME: "${PORTFOLIO_SITE_NAME:-Hawk's Eye}"
       API_PROXY_TARGET: http://backend:4000
       ASTRO_USE_POLLING: ${ASTRO_USE_POLLING:-true}
       HOST_UID: ${HOST_UID:-1000}

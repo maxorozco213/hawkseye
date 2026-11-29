@@ -1,4 +1,4 @@
-# Photo Portfolio
+# Hawk's Eye
 
 A private, server-rendered photo portfolio with authenticated albums and atomic
 photo publication. Astro renders the site, Go protects the data, and Node/Sharp

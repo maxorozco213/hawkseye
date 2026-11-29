@@ -31,7 +31,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Private portfolio</title>
+  <title>Hawk's Eye</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #111; color: #f5f5f5; }
@@ -47,7 +47,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 </head>
 <body>
   <main>
-    <h1>Private portfolio</h1>
+    <h1>Hawk's Eye</h1>
     <p>Enter the password to continue.</p>
     {{if .Invalid}}<p class="error" role="alert">Incorrect password.</p>{{end}}
     <form method="post" action="/access/login">
