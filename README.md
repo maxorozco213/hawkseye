@@ -519,14 +519,19 @@ frontend never reads the password file or performs the authorization query.
 
 ```mermaid
 flowchart LR
-    I["imports/ folder tree"] -->|slugged album paths| G[Generator]
-    G -->|publishes| DB[("Postgres catalog<br/>albums.path<br/>photos.filesystem_album_path")]
-    C["config/album-access.json<br/>grant.albums[] / allAlbums"] --> A["Go auth middleware"]
-    P["SITE_PASSWORD or grant password"] --> A
-    A -->|principal + scoped SQL| DB
-    A -->|filtered JSON<br/>showNavigation / albums / photos| SSR["Astro SSR"]
-    SSR --> UI[Frontend]
-    A -->|authorized lookup| M[Garage media]
+    subgraph Local["Local machine"]
+        I["Photo folder tree"] -->|slugged album paths| G[Generator]
+        G -->|Sharp| T["1600px WebP thumbnails<br/>reused when unchanged"]
+    end
+    B[Browser] -->|access cookie| SSR["Astro SSR"]
+    B -->|"/media/* via Nginx"| A["Go auth middleware"]
+    SSR -->|forwarded cookie| A
+    G -->|"publish over SSH tunnel<br/>SITE_PASSWORD"| A
+    T -->|"upload with originals"| A
+    A -->|principal + scoped SQL| DB[("Postgres catalog<br/>albums.path<br/>photos.filesystem_album_path")]
+    A -->|filtered JSON<br/>showNavigation / albums / photos| SSR
+    SSR -->|rendered HTML| B
+    A -->|"store uploads<br/>authorized lookup"| M[Garage media]
 ```
 
 `albums` values are folder paths, not absolute filesystem paths, URLs, or
