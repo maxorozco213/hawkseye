@@ -43,6 +43,7 @@ superpowers/
 # content
 photos/
 !backend/internal/core/services/photos/
+!backend/internal/adapters/httpserver/photos/
 imports/
 frontend/src/content/
 scripts/photo-sync.conf

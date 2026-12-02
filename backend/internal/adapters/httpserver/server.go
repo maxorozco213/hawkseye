@@ -1,5 +1,6 @@
-// Package httpserver is the HTTP adapter: it builds the application services
-// for each route area and mounts their routes behind access control.
+// Package httpserver is the HTTP adapter: it mounts each route area's
+// routes, backed by the application services it is given, behind access
+// control.
 package httpserver
 
 import (
@@ -20,28 +21,50 @@ import (
 	portfoliosvc "photo-portfolio/auth/internal/core/services/portfolio"
 )
 
-func New(port string, sitePassword string, cookieSecret string, accessConfig accesssvc.Config, healthChecker interfaces.HealthChecker, photoService interfaces.PhotoService, logger shared.Logger, catalogs ...interfaces.PortfolioCatalog) (*http.Server, error) {
+// Config is the HTTP server's own configuration.
+type Config struct {
+	Port         string
+	SitePassword string
+	// CookieSecret signs access cookies; at least 32 characters.
+	CookieSecret string
+	Access       accesssvc.Config
+}
+
+// Services are the application services the routes call. Portfolio and
+// Media default to an empty catalog; a nil Generations disables the private
+// generator API.
+type Services struct {
+	Health      interfaces.HealthChecker
+	Photos      interfaces.PhotoService
+	Portfolio   *portfoliosvc.Service
+	Media       *mediasvc.Service
+	Generations *generations.Service
+}
+
+func New(config Config, services Services, logger shared.Logger) (*http.Server, error) {
 	mux := http.NewServeMux()
-	control, err := access.New(sitePassword, cookieSecret, accessConfig)
+	control, err := access.New(config.SitePassword, config.CookieSecret, config.Access)
 	if err != nil {
 		return nil, err
 	}
 	control.Register(mux)
 
-	catalog := interfaces.PortfolioCatalog(portfolio.NewEmptyCatalog())
-	if len(catalogs) > 0 && catalogs[0] != nil {
-		catalog = catalogs[0]
+	if services.Portfolio == nil {
+		services.Portfolio = portfoliosvc.NewService(portfolio.NewEmptyCatalog())
 	}
-	portfolio.Register(mux, portfoliosvc.NewService(catalog), logger)
-	media.Register(mux, mediasvc.NewService(catalog), photoService, logger)
-	if repository, ok := catalog.(interfaces.GenerationRepository); ok {
-		generation.Register(mux, generations.NewService(repository), photoService, logger)
+	if services.Media == nil {
+		services.Media = mediasvc.NewService(portfolio.NewEmptyCatalog())
 	}
-	photos.Register(mux, photoService, logger)
-	mux.HandleFunc("GET /healthz", healthHandler(healthChecker, logger))
+	portfolio.Register(mux, services.Portfolio, logger)
+	media.Register(mux, services.Media, services.Photos, logger)
+	if services.Generations != nil {
+		generation.Register(mux, services.Generations, services.Photos, logger)
+	}
+	photos.Register(mux, services.Photos, logger)
+	mux.HandleFunc("GET /healthz", healthHandler(services.Health, logger))
 
 	return &http.Server{
-		Addr:              ":" + port,
+		Addr:              ":" + config.Port,
 		Handler:           control.Protect(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
