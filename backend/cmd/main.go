@@ -20,7 +20,10 @@ import (
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
 	accesssvc "photo-portfolio/auth/internal/core/services/access"
+	"photo-portfolio/auth/internal/core/services/generations"
+	"photo-portfolio/auth/internal/core/services/media"
 	"photo-portfolio/auth/internal/core/services/photos"
+	"photo-portfolio/auth/internal/core/services/portfolio"
 )
 
 func main() {
@@ -55,7 +58,18 @@ func main() {
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 	healthChecker := dependencyHealth{database: dbRepo, storage: storage}
 
-	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, cfg.AccessCookieSecret, accessConfig, healthChecker, photoService, rootLogger.With("component", "http"), dbRepo)
+	server, err := httpserver.New(httpserver.Config{
+		Port:         cfg.HTTPPort,
+		SitePassword: cfg.SitePassword,
+		CookieSecret: cfg.AccessCookieSecret,
+		Access:       accessConfig,
+	}, httpserver.Services{
+		Health:      healthChecker,
+		Photos:      photoService,
+		Portfolio:   portfolio.NewService(dbRepo),
+		Media:       media.NewService(dbRepo),
+		Generations: generations.NewService(dbRepo),
+	}, rootLogger.With("component", "http"))
 	if err != nil {
 		log.Fatalf("configure access control: %v", err)
 	}
