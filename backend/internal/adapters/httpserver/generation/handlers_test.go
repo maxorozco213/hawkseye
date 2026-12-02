@@ -1,4 +1,4 @@
-package httpserver
+package generation
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"photo-portfolio/auth/internal/adapters/httpserver/internal/testutil"
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
 	"photo-portfolio/auth/internal/core/services/generations"
@@ -18,7 +19,7 @@ import (
 func TestPublicationLeaseFailsFastAndCanBeReleased(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 
 	first := httptest.NewRecorder()
 	mux.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/private/v1/publication-lease", nil))
@@ -65,7 +66,7 @@ func TestGeneratorWritesRequirePublicationLease(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	service := &generationObjectServiceFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), service, testLogger{})
+	Register(mux, generations.NewService(repository), service, testutil.Logger{})
 
 	begin := httptest.NewRecorder()
 	beginRequest := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"generation-1","fingerprint":"fingerprint-1","expectedPhotos":0}`))
@@ -87,7 +88,7 @@ func TestGeneratorWritesRequirePublicationLease(t *testing.T) {
 func TestFeaturedSettingsWriteRequiresPublicationLease(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 
 	unleased := httptest.NewRecorder()
 	unleasedRequest := httptest.NewRequest(http.MethodPut, "/private/v1/site-settings", bytes.NewBufferString(`{"title":"Featured","subtitle":"Latest","photos":["Travel/photo.jpg"]}`))
@@ -126,7 +127,7 @@ func TestExpiredLeaseCannotBeReacquiredDuringAnInFlightMutation(t *testing.T) {
 		allowStore:   allowStore,
 	}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), service, testLogger{})
+	Register(mux, generations.NewService(repository), service, testutil.Logger{})
 	token := acquireTestPublicationLease(t, mux)
 
 	uploadResponse := make(chan *httptest.ResponseRecorder, 1)
@@ -160,7 +161,7 @@ func TestExpiredLeaseCannotBeReacquiredDuringAnInFlightMutation(t *testing.T) {
 }
 
 type generationRepositoryFixture struct {
-	portfolioCatalogFixture
+	testutil.PortfolioCatalog
 	begin             models.Generation
 	generation        models.Generation
 	photo             models.GenerationPhoto
@@ -313,7 +314,7 @@ func (f *generationRepositoryFixture) FailGeneration(_ context.Context, _, messa
 }
 
 type generationObjectServiceFixture struct {
-	mediaServiceFixture
+	testutil.BlobService
 	statKey           string
 	storedKey         string
 	storedBody        []byte
@@ -327,7 +328,7 @@ type generationObjectServiceFixture struct {
 
 func (f *generationObjectServiceFixture) Stat(_ context.Context, key string) (interfaces.BlobInfo, error) {
 	f.statKey = key
-	return interfaces.BlobInfo{ContentType: "image/webp", ContentLength: int64(len(f.body))}, nil
+	return interfaces.BlobInfo{ContentType: "image/webp", ContentLength: int64(len(f.Body))}, nil
 }
 
 func (f *generationObjectServiceFixture) Store(_ context.Context, key string, body io.Reader, size int64, contentType string) (models.Photo, error) {
@@ -357,7 +358,7 @@ func TestGenerationRoutesForwardLifecyclePayloads(t *testing.T) {
 		generation: models.Generation{ID: "generation-1", Status: "building", ExpectedPhotos: 1},
 	}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 	leaseToken := acquireTestPublicationLease(t, mux)
 
 	begin := httptest.NewRecorder()
@@ -423,7 +424,7 @@ func TestCatalogRouteForwardsDirectoryScope(t *testing.T) {
 		directoryPhotos: []models.CatalogPhoto{{SourcePath: "seattle/photo.jpg", OriginalKey: "library/seattle/photo.jpg"}},
 	}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 
 	request := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/photos?directory=seattle", nil)
 	response := httptest.NewRecorder()
@@ -448,7 +449,7 @@ func TestCatalogManifestRouteReturnsCompactSnapshot(t *testing.T) {
 		}},
 	}}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 
 	request := httptest.NewRequest(http.MethodGet, "/private/v1/catalog/manifest", nil)
 	response := httptest.NewRecorder()
@@ -480,7 +481,7 @@ func TestCatalogManifestRouteReturnsCompactSnapshot(t *testing.T) {
 func TestDeltaGenerationRejectsStaleRevisionBeforeWrites(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 	leaseToken := acquireTestPublicationLease(t, mux)
 
 	request := httptest.NewRequest(http.MethodPost, "/private/v1/generations", bytes.NewBufferString(`{"id":"delta-1","fingerprint":"fingerprint-1","expectedPhotos":0,"mode":"append","expectedCatalogRevision":999,"expectedDeletions":0}`))
@@ -499,7 +500,7 @@ func TestDeltaGenerationRejectsStaleRevisionBeforeWrites(t *testing.T) {
 func TestDeltaGenerationStagesDeletionAndReturnsRevision(t *testing.T) {
 	repository := &generationRepositoryFixture{manifest: models.CatalogManifest{Revision: 1}}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 	leaseToken := acquireTestPublicationLease(t, mux)
 
 	begin := httptest.NewRecorder()
@@ -541,9 +542,9 @@ func TestDeltaGenerationStagesDeletionAndReturnsRevision(t *testing.T) {
 
 func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T) {
 	repository := &generationRepositoryFixture{}
-	service := &generationObjectServiceFixture{mediaServiceFixture: mediaServiceFixture{body: []byte("stored")}}
+	service := &generationObjectServiceFixture{BlobService: testutil.BlobService{Body: []byte("stored")}}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), service, testLogger{})
+	Register(mux, generations.NewService(repository), service, testutil.Logger{})
 	leaseToken := acquireTestPublicationLease(t, mux)
 
 	contents := []byte("original bytes")
@@ -605,7 +606,7 @@ func TestGenerationObjectRoutesUseSeekableBodiesAndValidateUploads(t *testing.T)
 func TestGenerationRoutesRejectIncompletePayloads(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 	leaseToken := acquireTestPublicationLease(t, mux)
 
 	for _, test := range []struct {
@@ -644,7 +645,7 @@ func TestGenerationRoutesRejectIncompletePayloads(t *testing.T) {
 func TestGenerationRouteErrorMapping(t *testing.T) {
 	repository := &generationRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 
 	request := httptest.NewRequest(http.MethodGet, "/private/v1/generations/missing", nil)
 	response := httptest.NewRecorder()

@@ -1,4 +1,4 @@
-package httpserver
+package access
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadAccessConfigAllowsMissingFile(t *testing.T) {
-	config, err := LoadAccessConfig(filepath.Join(t.TempDir(), "missing.json"))
+	config, err := LoadConfig(filepath.Join(t.TempDir(), "missing.json"))
 	if err != nil {
 		t.Fatalf("load missing config: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestLoadAccessConfigValidatesAndNormalizesGrants(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	config, err := LoadAccessConfig(filename)
+	config, err := LoadConfig(filename)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestLoadAccessConfigAllowsHomeOnlyGrantWithoutAlbums(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	config, err := LoadAccessConfig(filename)
+	config, err := LoadConfig(filename)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestLoadAccessConfigAllowsAllAlbumsGrantWithoutAlbums(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	config, err := LoadAccessConfig(filename)
+	config, err := LoadConfig(filename)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestLoadAccessConfigRejectsInvalidGrants(t *testing.T) {
 			if err := os.WriteFile(filename, []byte(contents), 0o600); err != nil {
 				t.Fatalf("write config: %v", err)
 			}
-			if _, err := LoadAccessConfig(filename); err == nil || !strings.Contains(err.Error(), "album access") && name != "unknown field" {
+			if _, err := LoadConfig(filename); err == nil || !strings.Contains(err.Error(), "album access") && name != "unknown field" {
 				t.Fatalf("error = %v, want invalid config", err)
 			}
 		})

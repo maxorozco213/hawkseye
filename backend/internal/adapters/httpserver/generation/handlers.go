@@ -1,15 +1,15 @@
-package httpserver
+package generation
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
+	"photo-portfolio/auth/internal/adapters/httpserver/shared"
 	"photo-portfolio/auth/internal/core/models"
 	"photo-portfolio/auth/internal/core/services/generations"
 )
 
-func (h generationHandlers) listCatalogPhotos(w http.ResponseWriter, r *http.Request) {
+func (h handlers) listCatalogPhotos(w http.ResponseWriter, r *http.Request) {
 	photos, err := h.service.ListCatalogPhotos(r.Context(), r.URL.Query().Get("directory"))
 	if writeServiceRefusal(w, err) {
 		return
@@ -19,22 +19,22 @@ func (h generationHandlers) listCatalogPhotos(w http.ResponseWriter, r *http.Req
 		http.Error(w, "could not load catalog", http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"photos": photos})
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"photos": photos})
 }
 
-func (h generationHandlers) catalogManifest(w http.ResponseWriter, r *http.Request) {
+func (h handlers) catalogManifest(w http.ResponseWriter, r *http.Request) {
 	manifest, err := h.service.CatalogManifest(r.Context())
 	if err != nil {
 		h.logger.Warn("generator catalog manifest fetch failed", "error", err)
 		http.Error(w, "could not load catalog manifest", http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, manifest)
+	shared.WriteJSON(w, http.StatusOK, manifest)
 }
 
-func (h generationHandlers) updatePhotoMetadata(w http.ResponseWriter, r *http.Request) {
+func (h handlers) updatePhotoMetadata(w http.ResponseWriter, r *http.Request) {
 	var update models.PhotoMetadataUpdate
-	if err := decodeJSON(w, r, &update, 1<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &update, 1<<20); err != nil {
 		http.Error(w, "invalid photo metadata", http.StatusBadRequest)
 		return
 	}
@@ -50,9 +50,9 @@ func (h generationHandlers) updatePhotoMetadata(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h generationHandlers) updateSiteSettings(w http.ResponseWriter, r *http.Request) {
+func (h handlers) updateSiteSettings(w http.ResponseWriter, r *http.Request) {
 	var settings models.SiteSettings
-	if err := decodeJSON(w, r, &settings, 1<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &settings, 1<<20); err != nil {
 		http.Error(w, "invalid site settings", http.StatusBadRequest)
 		return
 	}
@@ -68,9 +68,9 @@ func (h generationHandlers) updateSiteSettings(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h generationHandlers) beginGeneration(w http.ResponseWriter, r *http.Request) {
+func (h handlers) begin(w http.ResponseWriter, r *http.Request) {
 	var generation models.Generation
-	if err := decodeJSON(w, r, &generation, 1<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &generation, 1<<20); err != nil {
 		http.Error(w, "invalid generation", http.StatusBadRequest)
 		return
 	}
@@ -88,21 +88,21 @@ func (h generationHandlers) beginGeneration(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "could not start generation", http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, generation)
+	shared.WriteJSON(w, http.StatusAccepted, generation)
 }
 
-func (h generationHandlers) getGeneration(w http.ResponseWriter, r *http.Request) {
+func (h handlers) get(w http.ResponseWriter, r *http.Request) {
 	generation, err := h.service.Get(r.Context(), r.PathValue("generationID"))
 	if err != nil {
-		writeGenerationError(w, err)
+		writeLookupError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, generation)
+	shared.WriteJSON(w, http.StatusOK, generation)
 }
 
-func (h generationHandlers) stageGenerationPhoto(w http.ResponseWriter, r *http.Request) {
+func (h handlers) stagePhoto(w http.ResponseWriter, r *http.Request) {
 	var photo models.GenerationPhoto
-	if err := decodeJSON(w, r, &photo, 10<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &photo, 10<<20); err != nil {
 		http.Error(w, "invalid generation photo", http.StatusBadRequest)
 		return
 	}
@@ -119,9 +119,9 @@ func (h generationHandlers) stageGenerationPhoto(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h generationHandlers) stageGenerationDeletion(w http.ResponseWriter, r *http.Request) {
+func (h handlers) stageDeletion(w http.ResponseWriter, r *http.Request) {
 	var deletion models.GenerationDeletion
-	if err := decodeJSON(w, r, &deletion, 1<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &deletion, 1<<20); err != nil {
 		http.Error(w, "invalid generation deletion", http.StatusBadRequest)
 		return
 	}
@@ -137,9 +137,9 @@ func (h generationHandlers) stageGenerationDeletion(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h generationHandlers) stageGenerationAlbum(w http.ResponseWriter, r *http.Request) {
+func (h handlers) stageAlbum(w http.ResponseWriter, r *http.Request) {
 	var album models.GenerationAlbum
-	if err := decodeJSON(w, r, &album, 2<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &album, 2<<20); err != nil {
 		http.Error(w, "invalid generation album", http.StatusBadRequest)
 		return
 	}
@@ -156,10 +156,10 @@ func (h generationHandlers) stageGenerationAlbum(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h generationHandlers) publishGeneration(w http.ResponseWriter, r *http.Request) {
+func (h handlers) publish(w http.ResponseWriter, r *http.Request) {
 	var settings models.SiteSettings
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := decodeJSON(w, r, &settings, 1<<20); err != nil {
+		if err := shared.DecodeJSON(w, r, &settings, 1<<20); err != nil {
 			http.Error(w, "invalid generation settings", http.StatusBadRequest)
 			return
 		}
@@ -174,14 +174,14 @@ func (h generationHandlers) publishGeneration(w http.ResponseWriter, r *http.Req
 		http.Error(w, err.Error(), status)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"revision": revision})
+	shared.WriteJSON(w, http.StatusOK, map[string]int64{"revision": revision})
 }
 
-func (h generationHandlers) failGeneration(w http.ResponseWriter, r *http.Request) {
+func (h handlers) fail(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		Error string `json:"error"`
 	}
-	if err := decodeJSON(w, r, &payload, 1<<20); err != nil {
+	if err := shared.DecodeJSON(w, r, &payload, 1<<20); err != nil {
 		http.Error(w, "invalid generation error", http.StatusBadRequest)
 		return
 	}
@@ -211,12 +211,7 @@ func writeServiceRefusal(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, value any, limit int64) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	return decoder.Decode(value)
-}
-
-func writeGenerationError(w http.ResponseWriter, err error) {
+func writeLookupError(w http.ResponseWriter, err error) {
 	status := http.StatusServiceUnavailable
 	if errors.Is(err, models.ErrNotFound) {
 		status = http.StatusNotFound

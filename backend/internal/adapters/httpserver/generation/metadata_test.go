@@ -1,9 +1,10 @@
-package httpserver
+package generation
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"photo-portfolio/auth/internal/adapters/httpserver/internal/testutil"
 	"photo-portfolio/auth/internal/core/models"
 	"photo-portfolio/auth/internal/core/services/generations"
 	"strings"
@@ -22,7 +23,7 @@ func (f *metadataRepositoryFixture) UpdatePhotoMetadata(_ context.Context, updat
 func TestMetadataRefreshRequiresLeaseAndValidDate(t *testing.T) {
 	repository := &metadataRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
+	Register(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testutil.Logger{})
 	lease := acquireTestPublicationLease(t, mux)
 	for _, tc := range []struct {
 		date, token string

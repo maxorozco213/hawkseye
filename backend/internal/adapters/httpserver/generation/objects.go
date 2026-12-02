@@ -1,4 +1,4 @@
-package httpserver
+package generation
 
 import (
 	"bytes"
@@ -13,8 +13,8 @@ const (
 	maxGeneratorThumbnailBytes = 32 << 20
 )
 
-// generatorObjectKind describes one class of blob the generator uploads.
-type generatorObjectKind struct {
+// objectKind describes one class of blob the generator uploads.
+type objectKind struct {
 	name     string
 	maxBytes int64
 	// contentType, when set, overrides the request's Content-Type.
@@ -22,11 +22,11 @@ type generatorObjectKind struct {
 }
 
 var (
-	originalObjects  = generatorObjectKind{name: "original", maxBytes: maxGeneratorOriginalBytes}
-	thumbnailObjects = generatorObjectKind{name: "thumbnail", maxBytes: maxGeneratorThumbnailBytes, contentType: "image/webp"}
+	originalObjects  = objectKind{name: "original", maxBytes: maxGeneratorOriginalBytes}
+	thumbnailObjects = objectKind{name: "thumbnail", maxBytes: maxGeneratorThumbnailBytes, contentType: "image/webp"}
 )
 
-func (h generationHandlers) headObject(w http.ResponseWriter, r *http.Request) {
+func (h handlers) headObject(w http.ResponseWriter, r *http.Request) {
 	info, err := h.photoService.Stat(r.Context(), r.PathValue("key"))
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
@@ -41,7 +41,7 @@ func (h generationHandlers) headObject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h generationHandlers) putObject(kind generatorObjectKind) http.HandlerFunc {
+func (h handlers) putObject(kind objectKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
 		if r.ContentLength <= 0 || r.ContentLength > kind.maxBytes {
@@ -74,7 +74,7 @@ func (h generationHandlers) putObject(kind generatorObjectKind) http.HandlerFunc
 	}
 }
 
-func (h generationHandlers) deleteObject(kind generatorObjectKind) http.HandlerFunc {
+func (h handlers) deleteObject(kind objectKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
 		if err := h.photoService.Delete(r.Context(), key); err != nil {

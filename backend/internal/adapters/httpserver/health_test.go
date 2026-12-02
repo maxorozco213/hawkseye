@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"photo-portfolio/auth/internal/adapters/httpserver/internal/testutil"
+	accesssvc "photo-portfolio/auth/internal/core/services/access"
 )
 
 type serviceHealthFixture struct{ failed bool }
@@ -24,7 +27,7 @@ func (h serviceHealthFixture) HealthChecks(ctx context.Context) map[string]error
 
 func TestReadinessReportsDependencyFailuresWithoutExposingErrors(t *testing.T) {
 	for _, failed := range []bool{false, true} {
-		server, err := New("0", "password", strings.Repeat("s", 32), AccessConfig{}, serviceHealthFixture{failed}, nil, testLogger{})
+		server, err := New("0", "password", strings.Repeat("s", 32), accesssvc.Config{}, serviceHealthFixture{failed}, nil, testutil.Logger{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,16 +1,17 @@
-package httpserver
+package generation
 
 import (
 	"errors"
 	"net/http"
 
+	"photo-portfolio/auth/internal/adapters/httpserver/shared"
 	"photo-portfolio/auth/internal/core/models"
 	"photo-portfolio/auth/internal/core/services/generations"
 )
 
 const publicationLeaseHeader = "X-Photo-Publication-Lease"
 
-func (h generationHandlers) acquirePublicationLease(w http.ResponseWriter, r *http.Request) {
+func (h handlers) acquireLease(w http.ResponseWriter, r *http.Request) {
 	lease, err := h.service.AcquireLease(r.Context())
 	if errors.Is(err, generations.ErrLeaseToken) {
 		h.logger.Warn("publication lease token generation failed", "error", err)
@@ -21,19 +22,19 @@ func (h generationHandlers) acquirePublicationLease(w http.ResponseWriter, r *ht
 		writePublicationLeaseError(w, err, "acquire", h.logger)
 		return
 	}
-	writeJSON(w, http.StatusCreated, lease)
+	shared.WriteJSON(w, http.StatusCreated, lease)
 }
 
-func (h generationHandlers) renewPublicationLease(w http.ResponseWriter, r *http.Request) {
+func (h handlers) renewLease(w http.ResponseWriter, r *http.Request) {
 	lease, err := h.service.RenewLease(r.Context(), r.Header.Get(publicationLeaseHeader))
 	if err != nil {
 		writePublicationLeaseError(w, err, "renew", h.logger)
 		return
 	}
-	writeJSON(w, http.StatusOK, lease)
+	shared.WriteJSON(w, http.StatusOK, lease)
 }
 
-func (h generationHandlers) releasePublicationLease(w http.ResponseWriter, r *http.Request) {
+func (h handlers) releaseLease(w http.ResponseWriter, r *http.Request) {
 	if err := h.service.ReleaseLease(r.Context(), r.Header.Get(publicationLeaseHeader)); err != nil {
 		writePublicationLeaseError(w, err, "release", h.logger)
 		return
@@ -43,7 +44,7 @@ func (h generationHandlers) releasePublicationLease(w http.ResponseWriter, r *ht
 
 // leased wraps a mutating handler so it runs only while the caller holds the
 // publication lease, keeping the mutation lock for the whole request.
-func (h generationHandlers) leased(next http.HandlerFunc) http.HandlerFunc {
+func (h handlers) leased(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		guard, err := h.service.LockMutation(r.Context(), r.Header.Get(publicationLeaseHeader))
 		if err != nil {
@@ -59,7 +60,7 @@ func (h generationHandlers) leased(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func writePublicationLeaseError(w http.ResponseWriter, err error, operation string, logger Logger) {
+func writePublicationLeaseError(w http.ResponseWriter, err error, operation string, logger shared.Logger) {
 	if errors.Is(err, models.ErrPublicationLeaseHeld) || errors.Is(err, models.ErrPublicationLeaseLost) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
