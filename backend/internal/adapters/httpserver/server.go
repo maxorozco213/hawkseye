@@ -15,6 +15,7 @@ import (
 
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
+	"photo-portfolio/auth/internal/core/services/generations"
 	"photo-portfolio/auth/internal/core/services/photos"
 )
 
@@ -38,7 +39,7 @@ func New(port string, sitePassword string, cookieSecret string, accessConfig Acc
 	registerPortfolioAPIRoutes(mux, portfolioCatalog, logger)
 	registerMediaRoutes(mux, portfolioCatalog, photoService, logger)
 	if generationRepository, ok := portfolioCatalog.(interfaces.GenerationRepository); ok {
-		registerGenerationRoutes(mux, generationRepository, photoService, logger)
+		registerGenerationRoutes(mux, generations.NewService(generationRepository), photoService, logger)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

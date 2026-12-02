@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"photo-portfolio/auth/internal/core/models"
+	"photo-portfolio/auth/internal/core/services/generations"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,7 @@ func (f *metadataRepositoryFixture) UpdatePhotoMetadata(_ context.Context, updat
 func TestMetadataRefreshRequiresLeaseAndValidDate(t *testing.T) {
 	repository := &metadataRepositoryFixture{}
 	mux := http.NewServeMux()
-	registerGenerationRoutes(mux, repository, &generationObjectServiceFixture{}, testLogger{})
+	registerGenerationRoutes(mux, generations.NewService(repository), &generationObjectServiceFixture{}, testLogger{})
 	lease := acquireTestPublicationLease(t, mux)
 	for _, tc := range []struct {
 		date, token string
