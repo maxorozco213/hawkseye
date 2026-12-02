@@ -480,15 +480,15 @@ It also rejects AI tool attribution in that message (`Co-Authored-By: Claude`,
 `Generated with [Claude Code]`, `Claude-Session:`); `.claude/settings.json`
 turns that attribution off in Claude Code for every clone.
 
-On public repositories the **Exposure check** job runs on standard Ubuntu
-runners for pushes, pull requests, and merge queues. Container publication
-also requires a passing snapshot check. Require **Exposure check** for merging
-to the default branch in GitHub rulesets. CI reports an exposure after upload;
-the local hooks stop it before it is committed.
+Generic patterns cannot know your own hostnames, names, or folder names. List
+those in `.git/info/exposure-denylist`, one per line (case-insensitive, `#`
+comments allowed). The file is inside `.git`, so it is never committed, and
+both hooks block any staged file or message that contains an entry.
 
-Private clones can run the hooks for free. Hosted scanning on private repos
-is opt-in. Set the repository variable `PRIVATE_EXPOSURE_CI=true` after
-configuring a GitHub Actions spending limit that blocks paid overages.
+The check runs only locally, through these hooks, so it stops an exposure
+before the commit exists. There is no CI exposure job: by the time CI runs,
+a commit is already on GitHub, and on a public repository that is too late.
+Enable the hooks in every clone you commit from.
 
 ## Access and media routes
 
@@ -562,3 +562,9 @@ cache entry. Browser responses keep their existing private cache policy.
 Apply this change by rebuilding the backend image and recreating the production
 frontend service with the updated Compose configuration. The development Astro
 server does not use this Nginx cache.
+
+## License
+
+The source code is available under the [MIT License](LICENSE). The hawk artwork
+and favicon in `frontend/public/` and all photographs are not covered by that
+license; all rights reserved.
