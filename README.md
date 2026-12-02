@@ -477,15 +477,15 @@ Omit `--base` to check the entire branch before its first publication.
 configured author and committer emails. The `commit-msg` hook runs `--message`
 on the pending commit message, since it does not exist yet during pre-commit.
 
-On public repositories the **Exposure check** job runs on standard Ubuntu
-runners for pushes, pull requests, and merge queues. Container publication
-also requires a passing snapshot check. Require **Exposure check** for merging
-to the default branch in GitHub rulesets. CI reports an exposure after upload;
-the local hooks stop it before it is committed.
+Generic patterns cannot know your own hostnames, names, or folder names. List
+those in `.git/info/exposure-denylist`, one per line (case-insensitive, `#`
+comments allowed). The file is inside `.git`, so it is never committed, and
+both hooks block any staged file or message that contains an entry.
 
-Private clones can run the hooks for free. Hosted scanning on private repos
-is opt-in. Set the repository variable `PRIVATE_EXPOSURE_CI=true` after
-configuring a GitHub Actions spending limit that blocks paid overages.
+The check runs only locally, through these hooks, so it stops an exposure
+before the commit exists. There is no CI exposure job: by the time CI runs,
+a commit is already on GitHub, and on a public repository that is too late.
+Enable the hooks in every clone you commit from.
 
 ## Access and media routes
 
