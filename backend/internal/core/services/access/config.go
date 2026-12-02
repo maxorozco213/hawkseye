@@ -1,15 +1,14 @@
-package httpserver
+package access
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
+
+	"photo-portfolio/auth/internal/core/models"
 )
 
-type AccessGrant struct {
+// Grant is one extra password and the portfolio scope it unlocks.
+type Grant struct {
 	Name      string   `json:"name"`
 	Password  string   `json:"password"`
 	Albums    []string `json:"albums"`
@@ -17,37 +16,15 @@ type AccessGrant struct {
 	HomeOnly  bool     `json:"homeOnly,omitempty"`
 }
 
-type AccessConfig struct {
-	Grants []AccessGrant `json:"grants"`
+type Config struct {
+	Grants []Grant `json:"grants"`
 }
 
-func LoadAccessConfig(filename string) (AccessConfig, error) {
-	contents, err := os.ReadFile(filename)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return AccessConfig{Grants: []AccessGrant{}}, nil
-		}
-		return AccessConfig{}, fmt.Errorf("read album access config: %w", err)
-	}
-
-	var config AccessConfig
-	decoder := json.NewDecoder(strings.NewReader(string(contents)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
-		return AccessConfig{}, fmt.Errorf("decode album access config: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return AccessConfig{}, errors.New("decode album access config: trailing content")
-	}
-	if err := validateAccessConfig(&config); err != nil {
-		return AccessConfig{}, err
-	}
-	return config, nil
-}
-
-func validateAccessConfig(config *AccessConfig) error {
+// Validate checks grants for duplicates and conflicting scopes, and
+// normalizes names and album paths in place.
+func (config *Config) Validate() error {
 	if config.Grants == nil {
-		config.Grants = []AccessGrant{}
+		config.Grants = []Grant{}
 	}
 	names := make(map[string]struct{}, len(config.Grants))
 	passwords := make(map[string]struct{}, len(config.Grants))
@@ -88,7 +65,7 @@ func validateAccessConfig(config *AccessConfig) error {
 			if strings.Contains(trimmed, "\\") {
 				return fmt.Errorf("album access grant %q has invalid album path %q", grant.Name, album)
 			}
-			cleaned, err := cleanAlbumPath(trimmed)
+			cleaned, err := models.CleanAlbumPath(trimmed)
 			if err != nil || cleaned != strings.Trim(trimmed, "/") {
 				return fmt.Errorf("album access grant %q has invalid album path %q", grant.Name, album)
 			}

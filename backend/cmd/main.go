@@ -13,12 +13,17 @@ import (
 	"time"
 
 	"photo-portfolio/auth/internal/adapters/httpserver"
+	"photo-portfolio/auth/internal/adapters/httpserver/access"
 	"photo-portfolio/auth/internal/adapters/logger"
 	"photo-portfolio/auth/internal/adapters/storage/garage"
 	"photo-portfolio/auth/internal/adapters/storage/postgres"
 	"photo-portfolio/auth/internal/core/interfaces"
 	"photo-portfolio/auth/internal/core/models"
+	accesssvc "photo-portfolio/auth/internal/core/services/access"
+	"photo-portfolio/auth/internal/core/services/generations"
+	"photo-portfolio/auth/internal/core/services/media"
 	"photo-portfolio/auth/internal/core/services/photos"
+	"photo-portfolio/auth/internal/core/services/portfolio"
 )
 
 func main() {
@@ -29,7 +34,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid configuration: %v", err)
 	}
-	accessConfig, err := httpserver.LoadAccessConfig(cfg.AlbumAccessFile)
+	accessConfig, err := access.LoadConfig(cfg.AlbumAccessFile)
 	if err != nil {
 		log.Fatalf("invalid album access configuration: %v", err)
 	}
@@ -53,7 +58,18 @@ func main() {
 	photoService := photos.NewService(storage, dbRepo, cfg.GarageBucket, rootLogger.With("component", "photo-service"))
 	healthChecker := dependencyHealth{database: dbRepo, storage: storage}
 
-	server, err := httpserver.New(cfg.HTTPPort, cfg.SitePassword, cfg.AccessCookieSecret, accessConfig, healthChecker, photoService, rootLogger.With("component", "http"), dbRepo)
+	server, err := httpserver.New(httpserver.Config{
+		Port:         cfg.HTTPPort,
+		SitePassword: cfg.SitePassword,
+		CookieSecret: cfg.AccessCookieSecret,
+		Access:       accessConfig,
+	}, httpserver.Services{
+		Health:      healthChecker,
+		Photos:      photoService,
+		Portfolio:   portfolio.NewService(dbRepo),
+		Media:       media.NewService(dbRepo),
+		Generations: generations.NewService(dbRepo),
+	}, rootLogger.With("component", "http"))
 	if err != nil {
 		log.Fatalf("configure access control: %v", err)
 	}
@@ -76,7 +92,7 @@ func main() {
 	}
 }
 
-func warnMissingAccessAlbums(ctx context.Context, config httpserver.AccessConfig, catalog interfaces.PortfolioCatalog, log *slog.Logger) {
+func warnMissingAccessAlbums(ctx context.Context, config accesssvc.Config, catalog interfaces.PortfolioCatalog, log *slog.Logger) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	albums, err := catalog.ListAlbums(checkCtx)
@@ -89,7 +105,7 @@ func warnMissingAccessAlbums(ctx context.Context, config httpserver.AccessConfig
 	}
 }
 
-func missingAccessAlbums(config httpserver.AccessConfig, albums []models.CatalogAlbum) []string {
+func missingAccessAlbums(config accesssvc.Config, albums []models.CatalogAlbum) []string {
 	existing := make(map[string]struct{}, len(albums))
 	for _, album := range albums {
 		existing[album.Path] = struct{}{}

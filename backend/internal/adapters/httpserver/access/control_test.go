@@ -1,4 +1,4 @@
-package httpserver
+package access
 
 import (
 	"net/http"
@@ -7,21 +7,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	accesssvc "photo-portfolio/auth/internal/core/services/access"
 )
 
 const testCookieSecret = "0123456789abcdef0123456789abcdef"
 
 func TestAccessControlLoginAndProtection(t *testing.T) {
-	access, err := newAccessControl("correct horse battery staple", testCookieSecret, AccessConfig{})
+	access, err := New("correct horse battery staple", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 	mux.HandleFunc("GET /private", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := access.protect(mux)
+	handler := access.Protect(mux)
 
 	unauthorized := httptest.NewRecorder()
 	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/private", nil))
@@ -59,18 +61,18 @@ func TestAccessControlLoginAndProtection(t *testing.T) {
 }
 
 func TestAccessControlRejectsWrongPassword(t *testing.T) {
-	access, err := newAccessControl("right", testCookieSecret, AccessConfig{})
+	access, err := New("right", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 
 	form := url.Values{"password": {"wrong"}}
 	request := httptest.NewRequest(http.MethodPost, "/access/login", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
-	access.protect(mux).ServeHTTP(response, request)
+	access.Protect(mux).ServeHTTP(response, request)
 
 	if response.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusSeeOther)
@@ -84,13 +86,13 @@ func TestAccessControlRejectsWrongPassword(t *testing.T) {
 }
 
 func TestAccessControlRateLimitsRepeatedLogins(t *testing.T) {
-	access, err := newAccessControl("right", testCookieSecret, AccessConfig{})
+	access, err := New("right", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
-	handler := access.protect(mux)
+	access.Register(mux)
+	handler := access.Protect(mux)
 
 	for attempt := 0; attempt < loginAttemptLimit; attempt++ {
 		response := performLogin(handler, "wrong", "192.0.2.10:1234", "")
@@ -137,7 +139,7 @@ func TestLoginAttemptLimiterResetsAfterSuccess(t *testing.T) {
 }
 
 func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
-	access, err := newAccessControl("secret", testCookieSecret, AccessConfig{})
+	access, err := New("secret", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +150,7 @@ func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 	mux.HandleFunc("GET /api/v1/photos", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := access.protect(mux)
+	handler := access.Protect(mux)
 
 	health := httptest.NewRecorder()
 	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -166,19 +168,19 @@ func TestAccessControlAllowsHealthAndSyncPassword(t *testing.T) {
 }
 
 func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
-	access, err := newAccessControl("secret", testCookieSecret, AccessConfig{})
+	access, err := New("secret", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 
 	form := url.Values{"password": {"secret"}}
 	request := httptest.NewRequest(http.MethodPost, "/access/login", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("X-Forwarded-Proto", "https")
 	response := httptest.NewRecorder()
-	access.protect(mux).ServeHTTP(response, request)
+	access.Protect(mux).ServeHTTP(response, request)
 
 	cookies := response.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].Secure {
@@ -187,17 +189,17 @@ func TestAccessCookieUsesForwardedHTTPS(t *testing.T) {
 }
 
 func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
-	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+	access, err := New("owner-secret", testCookieSecret, accesssvc.Config{Grants: []accesssvc.Grant{{
 		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 	mux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := requestPrincipal(r)
-		if !ok || principal.name != "client" {
+		principal, ok := accesssvc.FromContext(r.Context())
+		if !ok || principal.Name() != "client" {
 			t.Fatalf("principal = %#v, %v", principal, ok)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -205,7 +207,7 @@ func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
 	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := access.protect(mux)
+	handler := access.Protect(mux)
 	cookie := loginCookie(t, handler, "client-secret")
 
 	portfolioRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
@@ -234,17 +236,17 @@ func TestScopedAccessAllowsPortfolioAndBlocksOperatorRoutes(t *testing.T) {
 }
 
 func TestAllAlbumsAccessAllowsPortfolioButNotOperatorRoutes(t *testing.T) {
-	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+	access, err := New("owner-secret", testCookieSecret, accesssvc.Config{Grants: []accesssvc.Grant{{
 		Name: "all-albums", Password: "all-albums-secret", AllAlbums: true,
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 	mux.HandleFunc("GET /api/v1/portfolio/albums", func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := requestPrincipal(r)
-		if !ok || principal.name != "all-albums" || !principal.allAlbums || principal.unrestricted {
+		principal, ok := accesssvc.FromContext(r.Context())
+		if !ok || principal.Name() != "all-albums" || !principal.AllAlbums() || principal.Unrestricted() {
 			t.Fatalf("principal = %#v, %v", principal, ok)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -252,7 +254,7 @@ func TestAllAlbumsAccessAllowsPortfolioButNotOperatorRoutes(t *testing.T) {
 	mux.HandleFunc("GET /private/v1/catalog/photos", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := access.protect(mux)
+	handler := access.Protect(mux)
 	cookie := loginCookie(t, handler, "all-albums-secret")
 
 	portfolioRequest := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
@@ -281,14 +283,14 @@ func TestAllAlbumsAccessAllowsPortfolioButNotOperatorRoutes(t *testing.T) {
 }
 
 func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
-	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+	access, err := New("owner-secret", testCookieSecret, accesssvc.Config{Grants: []accesssvc.Grant{{
 		Name: "featured", Password: "featured-secret", HomeOnly: true,
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
+	access.Register(mux)
 	for _, route := range []string{
 		"GET /api/v1/portfolio/home",
 		"GET /api/v1/portfolio/albums",
@@ -300,7 +302,7 @@ func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		})
 	}
-	handler := access.protect(mux)
+	handler := access.Protect(mux)
 	cookie := loginCookie(t, handler, "featured-secret")
 
 	for _, target := range []string{"/api/v1/portfolio/home", "/media/original/photo.jpg"} {
@@ -324,17 +326,17 @@ func TestHomeOnlyAccessAllowsHomeAndFeaturedMedia(t *testing.T) {
 }
 
 func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
-	configured, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+	configured, err := New("owner-secret", testCookieSecret, accesssvc.Config{Grants: []accesssvc.Grant{{
 		Name: "client", Password: "client-secret", Albums: []string{"clients/smith"},
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	configuredMux := http.NewServeMux()
-	configured.register(configuredMux)
-	cookie := loginCookie(t, configured.protect(configuredMux), "client-secret")
+	configured.Register(configuredMux)
+	cookie := loginCookie(t, configured.Protect(configuredMux), "client-secret")
 
-	restarted, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{})
+	restarted, err := New("owner-secret", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,14 +347,14 @@ func TestScopedCookieIsInvalidAfterGrantRemoval(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/albums", nil)
 	request.AddCookie(cookie)
 	response := httptest.NewRecorder()
-	restarted.protect(restartedMux).ServeHTTP(response, request)
+	restarted.Protect(restartedMux).ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("removed grant status = %d, want 401", response.Code)
 	}
 }
 
 func TestAccessControlRejectsOwnerPasswordInGrant(t *testing.T) {
-	_, err := newAccessControl("same", testCookieSecret, AccessConfig{Grants: []AccessGrant{{
+	_, err := New("same", testCookieSecret, accesssvc.Config{Grants: []accesssvc.Grant{{
 		Name: "client", Password: "same", Albums: []string{"clients/smith"},
 	}}})
 	if err == nil {
@@ -361,11 +363,11 @@ func TestAccessControlRejectsOwnerPasswordInGrant(t *testing.T) {
 }
 
 func TestAccessCookieDependsOnIndependentSecret(t *testing.T) {
-	first, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{})
+	first, err := New("owner-secret", testCookieSecret, accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := newAccessControl("owner-secret", "abcdef0123456789abcdef0123456789", AccessConfig{})
+	second, err := New("owner-secret", "abcdef0123456789abcdef0123456789", accesssvc.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +377,7 @@ func TestAccessCookieDependsOnIndependentSecret(t *testing.T) {
 }
 
 func TestAccessControlRejectsShortCookieSecret(t *testing.T) {
-	if _, err := newAccessControl("owner-secret", "too-short", AccessConfig{}); err == nil {
+	if _, err := New("owner-secret", "too-short", accesssvc.Config{}); err == nil {
 		t.Fatal("expected short cookie secret error")
 	}
 }
@@ -392,7 +394,7 @@ func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
 		"/media/thumbnail/photo.webp",
 	}
 	for _, target := range allowed {
-		if !scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accessPrincipal{}) {
+		if !scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accesssvc.Principal{}) {
 			t.Errorf("GET %s should allow scoped access", target)
 		}
 	}
@@ -402,11 +404,11 @@ func TestScopedPortfolioRouteUsesAnExplicitAllowlist(t *testing.T) {
 		"/private/v1/catalog/photos",
 	}
 	for _, target := range denied {
-		if scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accessPrincipal{}) {
+		if scopedPortfolioRoute(httptest.NewRequest(http.MethodGet, target, nil), accesssvc.Principal{}) {
 			t.Errorf("GET %s should deny scoped access", target)
 		}
 	}
-	if scopedPortfolioRoute(httptest.NewRequest(http.MethodPost, "/api/v1/portfolio/albums", nil), accessPrincipal{}) {
+	if scopedPortfolioRoute(httptest.NewRequest(http.MethodPost, "/api/v1/portfolio/albums", nil), accesssvc.Principal{}) {
 		t.Error("POST portfolio route should deny scoped access")
 	}
 }

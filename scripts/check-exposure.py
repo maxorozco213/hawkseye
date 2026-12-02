@@ -66,6 +66,14 @@ def local_denylist():
 DENYLIST = local_denylist()
 
 
+# AI tool attribution added to commit messages, such as Claude Code's trailers.
+AI_ATTRIBUTION = re.compile(
+    rb"(?im)^\s*co-authored-by:[^\n]*(?:claude|anthropic)"
+    rb"|generated with \[?claude"
+    rb"|^\s*claude-session:"
+)
+
+
 def public_email(address):
     user, _, domain = address.lower().rpartition(b"@")
     return (domain in {b"users.noreply.github.com", b"example.invalid", b"example.org",
@@ -155,6 +163,9 @@ def scan(targets, known, directory):
             issues.add((commit[:12], "commit identity", "use a public noreply email"))
         if message is not None:
             inspect_text(message, lambda issue: issues.add((commit[:12], "commit message", issue)))
+            # Only the pending message: commits already made keep their attribution.
+            if commit == "message" and AI_ATTRIBUTION.search(message):
+                issues.add((commit, "commit message", "AI tool attribution"))
             (directory / commit).write_bytes(message)
         if treeish is None:
             continue

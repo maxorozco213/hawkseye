@@ -3,23 +3,29 @@ package httpserver
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"photo-portfolio/auth/internal/adapters/httpserver/access"
+	"photo-portfolio/auth/internal/adapters/httpserver/internal/testutil"
+	"photo-portfolio/auth/internal/adapters/httpserver/portfolio"
 	"photo-portfolio/auth/internal/core/models"
+	accesssvc "photo-portfolio/auth/internal/core/services/access"
+	portfoliosvc "photo-portfolio/auth/internal/core/services/portfolio"
 )
 
 func TestRecentsRespectsPasswordsAndFiltersBeforeLimit(t *testing.T) {
-	catalog := portfolioCatalogFixture{}
+	catalog := testutil.PortfolioCatalog{}
 	// The newest 100 are inaccessible, even though they are featured and
 	// have a sidecar album membership pointing at the permitted album.
 	for i := 0; i < 100; i++ {
-		catalog.photos = append(catalog.photos, models.CatalogPhoto{SourcePath: "Private/photo.jpg", Albums: []string{"clients/smith"}})
+		catalog.Photos = append(catalog.Photos, models.CatalogPhoto{SourcePath: "Private/photo.jpg", Albums: []string{"clients/smith"}})
 	}
-	catalog.settings.FeaturedPhotos = []string{"Private/photo.jpg"}
+	catalog.Settings.FeaturedPhotos = []string{"Private/photo.jpg"}
 	for i := 0; i < 101; i++ {
-		catalog.photos = append(catalog.photos, models.CatalogPhoto{SourcePath: "Clients/Smith/Nested/photo.jpg", Key: "photo.jpg"})
+		catalog.Photos = append(catalog.Photos, models.CatalogPhoto{SourcePath: "Clients/Smith/Nested/photo.jpg", Key: "photo.jpg"})
 	}
-	access, err := newAccessControl("owner-secret", testCookieSecret, AccessConfig{Grants: []AccessGrant{
+	control, err := access.New("owner-secret", strings.Repeat("s", 32), accesssvc.Config{Grants: []accesssvc.Grant{
 		{Name: "client", Password: "client-secret", Albums: []string{"clients/smith"}},
 		{Name: "home", Password: "home-secret", HomeOnly: true},
 		{Name: "empty", Password: "empty-secret", Albums: []string{"other"}},
@@ -28,9 +34,9 @@ func TestRecentsRespectsPasswordsAndFiltersBeforeLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	access.register(mux)
-	registerPortfolioAPIRoutes(mux, catalog, testLogger{})
-	handler := access.protect(mux)
+	control.Register(mux)
+	portfolio.Register(mux, portfoliosvc.NewService(catalog), testutil.Logger{})
+	handler := control.Protect(mux)
 	for _, tc := range []struct {
 		password      string
 		status, count int
@@ -44,7 +50,7 @@ func TestRecentsRespectsPasswordsAndFiltersBeforeLimit(t *testing.T) {
 		t.Run(tc.password, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/v1/portfolio/recents", nil)
 			if tc.password != "" {
-				request.AddCookie(loginCookie(t, handler, tc.password))
+				request.AddCookie(testutil.LoginCookie(t, handler, tc.password))
 			}
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
@@ -54,8 +60,12 @@ func TestRecentsRespectsPasswordsAndFiltersBeforeLimit(t *testing.T) {
 			if tc.status != http.StatusOK {
 				return
 			}
-			var page portfolioPageResponse
-			decodeResponse(t, response, &page)
+			var page struct {
+				Photos   []models.CatalogPhoto `json:"photos"`
+				HasMore  bool                  `json:"hasMore"`
+				NextPage string                `json:"nextPage"`
+			}
+			testutil.DecodeResponse(t, response, &page)
 			if page.Photos == nil || len(page.Photos) != tc.count || page.HasMore || page.NextPage != "" {
 				t.Fatalf("unexpected page: %#v", page)
 			}
