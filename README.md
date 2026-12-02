@@ -559,3 +559,9 @@ cache entry. Browser responses keep their existing private cache policy.
 Apply this change by rebuilding the backend image and recreating the production
 frontend service with the updated Compose configuration. The development Astro
 server does not use this Nginx cache.
+
+## License
+
+The source code is available under the [MIT License](LICENSE). The hawk artwork
+and favicon in `frontend/public/` and all photographs are not covered by that
+license; all rights reserved.
