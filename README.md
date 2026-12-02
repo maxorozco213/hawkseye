@@ -476,6 +476,9 @@ Omit `--base` to check the entire branch before its first publication.
 `--staged`, which checks files that differ from `HEAD` in the index and the
 configured author and committer emails. The `commit-msg` hook runs `--message`
 on the pending commit message, since it does not exist yet during pre-commit.
+It also rejects AI tool attribution in that message (`Co-Authored-By: Claude`,
+`Generated with [Claude Code]`, `Claude-Session:`); `.claude/settings.json`
+turns that attribution off in Claude Code for every clone.
 
 On public repositories the **Exposure check** job runs on standard Ubuntu
 runners for pushes, pull requests, and merge queues. Container publication
