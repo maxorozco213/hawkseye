@@ -46,6 +46,26 @@ SSH_TARGET = re.compile(
 )
 
 
+def local_denylist():
+    """Literal strings from the clone's untracked .git/info/exposure-denylist.
+
+    Use it for values only you know, such as hostnames or real names. It lives
+    inside .git, so the list itself can never be committed. One entry per line;
+    blank lines and lines starting with # are ignored; matching ignores case.
+    """
+    try:
+        path = git("rev-parse", "--git-path", "info/exposure-denylist").decode().strip()
+        with open(path, "rb") as source:
+            lines = source.read().splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return ()
+    return tuple(line.strip().lower() for line in lines
+                 if line.strip() and not line.lstrip().startswith(b"#"))
+
+
+DENYLIST = local_denylist()
+
+
 def public_email(address):
     user, _, domain = address.lower().rpartition(b"@")
     return (domain in {b"users.noreply.github.com", b"example.invalid", b"example.org",
@@ -63,6 +83,8 @@ def inspect_text(data, report):
         report("literal SSH deployment target")
     if PRIVATE_IP.search(data):
         report("private network address")
+    if DENYLIST and any(entry in data.lower() for entry in DENYLIST):
+        report("entry from local exposure denylist")
 
 
 def inspect_blob(path, data, report):
